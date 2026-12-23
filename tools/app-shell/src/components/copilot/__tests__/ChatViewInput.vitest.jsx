@@ -29,10 +29,10 @@ function clipboard({ files = [], text = '' } = {}) {
 }
 
 describe('ChatView text box', () => {
-  it('is a multi-line box that shows at least three rows', () => {
+  it('is a multi-line box that shows two rows', () => {
     render(<ChatView messages={[]} />);
     expect(box().tagName).toBe('TEXTAREA');
-    expect(box()).toHaveAttribute('rows', '3');
+    expect(box()).toHaveAttribute('rows', '2');
   });
 
   it('Enter sends and does not add a line break', () => {
@@ -65,6 +65,38 @@ describe('ChatView text box', () => {
     fireEvent.keyDown(box(), { key: 'Enter', altKey: true });
     expect(onSubmit).not.toHaveBeenCalled();
     expect(box()).toHaveValue('hola\nmundo');
+  });
+
+  it.each([
+    ['at the end', 'hola', 4, 'hola\nmundo'],
+    ['in the middle', 'holafin', 4, 'hola\nmundofin'],
+  ])('typing after Alt+Enter %s keeps the letters in order', async (_, initial, at, expected) => {
+    const user = userEvent.setup();
+    render(<Host initial={initial} />);
+    box().setSelectionRange(at, at);
+    await user.keyboard('{Alt>}{Enter}{/Alt}mundo');
+    expect(box()).toHaveValue(expected);
+    expect(box().selectionStart).toBe('hola\nmundo'.length);
+  });
+
+  it('typing after Shift+Enter keeps the letters in order', async () => {
+    const user = userEvent.setup();
+    render(<Host />);
+    await user.type(box(), 'hola{Shift>}{Enter}{/Shift}mundo');
+    expect(box()).toHaveValue('hola\nmundo');
+    expect(box().selectionStart).toBe('hola\nmundo'.length);
+  });
+
+  it('drops the pending caret when the text is cleared or replaced after Alt+Enter', () => {
+    const props = { messages: [], onInputChange: vi.fn() };
+    const { rerender } = render(<ChatView {...props} input="hola" />);
+    box().setSelectionRange(2, 2);
+    fireEvent.mouseUp(box());
+    fireEvent.keyDown(box(), { key: 'Enter', altKey: true });
+    rerender(<ChatView {...props} input={'ho\nla'} />);
+    rerender(<ChatView {...props} input="" />); // sent
+    rerender(<ChatView {...props} input="otro borrador" />);
+    expect(box().selectionStart).toBe('otro borrador'.length);
   });
 
   it('does not send while an IME composition is active', () => {

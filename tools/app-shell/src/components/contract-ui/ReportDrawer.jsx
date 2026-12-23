@@ -8,152 +8,33 @@ import {
   CircleNotchIcon,
   EyeIcon,
 } from '@phosphor-icons/react';
-import { resolveIdentifier } from '@/lib/resolveIdentifier.js';
 import { escapeHtml } from '@/lib/escapeHtml.js';
-import { statusLabel } from '@/lib/statusBadge.js';
+import { createGridDateFormatter, gridCellText } from '@/lib/gridCellText.js';
+import { useCurrency } from '@/hooks/useCurrency.jsx';
 import { useAnimatedOpen } from '@/lib/useAnimatedOpen.js';
-import { useUI, getStoredLocale } from '@/i18n';
-import { buildJsreportHelpersString } from '../../../../../templates/reports/helpers/report-html-helpers.js';
-import { getCurrencyFormatConfig } from '@/lib/currencyFormatConfig.js';
+import { useUI, useLocale, useLocaleSwitch, useMenuLabel } from '@/i18n';
+import { requestPrintable } from '@/lib/printables.js';
+import { REPORT_CSS } from '../../../../../templates/reports/listingCss.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
-import { loadCompanyLogo, loadDocTemplateConfig } from '@/windows/custom/shared/docTemplateConfig.js';
+import { loadDocTemplateConfig } from '@/windows/custom/shared/docTemplateConfig.js';
 import { resolveListingCss } from '@/windows/custom/shared/printableStyle.js';
-import { NetworkError } from '@etendo-ai/app-shell-core/auth';
 import { resolveBackendSort } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
+import { ATTR_NON_FILTER_PARAMS } from '@/components/custom-fields/customFieldColumns.js';
 
 // ---------------------------------------------------------------------------
-// jsreport recipe ↔ format mapping
 // Labels are resolved at render time via useUI() (see FORMATS usage below).
 // ---------------------------------------------------------------------------
 const FORMATS = [
-  { id: 'preview', labelKey: 'preview', icon: EyeIcon, recipe: 'html' },
-  { id: 'pdf', labelKey: 'pdf', icon: DownloadSimpleIcon, recipe: 'chrome-pdf', ext: 'pdf', mime: 'application/pdf' },
-  { id: 'xlsx', labelKey: 'excel', icon: FileXlsIcon, recipe: 'html-to-xlsx', ext: 'xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' },
-  { id: 'csv', labelKey: 'csv', icon: FileTextIcon, recipe: 'text', ext: 'csv', mime: 'text/csv' },
+  { id: 'preview', labelKey: 'preview', icon: EyeIcon },
+  { id: 'pdf', labelKey: 'pdf', icon: DownloadSimpleIcon, ext: 'pdf' },
+  { id: 'xlsx', labelKey: 'excel', icon: FileXlsIcon, ext: 'xlsx' },
+  { id: 'csv', labelKey: 'csv', icon: FileTextIcon, ext: 'csv' },
 ];
-
-// ---------------------------------------------------------------------------
-// CSS for the report (embedded in the template)
-// ---------------------------------------------------------------------------
-const REPORT_CSS = `
-  * { margin: 0; padding: 0; box-sizing: border-box; }
-  body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; font-size: 10pt; color: hsl(var(--foreground)); line-height: 1.4; }
-  .report-container { padding: 20mm 15mm; }
-  .report-header { display: flex; justify-content: space-between; align-items: flex-start; margin-bottom: 4mm; padding-bottom: 4mm; border-bottom: 2px solid hsl(var(--foreground)); }
-  .report-title { font-size: 16pt; font-weight: 700; color: hsl(var(--foreground)); }
-  .report-meta { text-align: right; font-size: 8pt; color: hsl(var(--muted-foreground)); }
-  .report-filters { margin-bottom: 4mm; padding: 2mm 3mm; background: hsl(var(--muted)); border: 1px solid hsl(var(--border-control)); border-radius: 2mm; font-size: 8pt; color: hsl(var(--muted-foreground)); }
-  .report-filters strong { color: hsl(var(--foreground)); }
-  .report-table { width: 100%; border-collapse: collapse; font-size: 9pt; }
-  .report-table thead th { background: hsl(var(--muted)); border-bottom: 2px solid hsl(var(--border-control)); padding: 2mm 3mm; text-align: left; font-weight: 600; font-size: 8pt; text-transform: uppercase; letter-spacing: 0.5px; color: hsl(var(--muted-foreground)); white-space: nowrap; }
-  .report-table tbody td { padding: 1.5mm 3mm; border-bottom: 1px solid hsl(var(--border-control)); vertical-align: top; }
-  .report-table tbody tr:nth-child(even) { background: hsl(var(--muted)); }
-  .cell-boolean { text-align: center; }
-  .cell-boolean .yes { color: var(--status-success-fg); font-weight: 600; }
-  .cell-boolean .no { color: hsl(var(--muted-foreground)); }
-  .cell-amount { text-align: right; font-family: 'SF Mono', 'Fira Code', monospace; font-size: 8.5pt; }
-  .report-footer { margin-top: 6mm; padding-top: 3mm; border-top: 1px solid hsl(var(--border-control)); display: flex; justify-content: space-between; font-size: 8pt; color: hsl(var(--muted-foreground)); }
-  .report-summary { font-weight: 600; color: hsl(var(--foreground)); }
-  @page { margin: 15mm; size: A4 landscape; }
-  @media print { .report-container { padding: 0; } }
-`;
-
-// Handlebars helpers (CommonJS for jsreport). formatCurrency/formatBoolean/
-// ifCond/eq come from the canonical, centralized set (same source every
-// Category D report and document PDF uses — see buildJsreportHelpersString()'s
-// doc comment for why jsreport can't just import it directly). formatDate is
-// this report's own override: it intentionally keeps its distinct en-US
-// (MM/DD/YYYY) format, unrelated to the currency-centralization this ticket
-// is about — a later `function formatDate` declaration in the same combined
-// string simply wins over the canonical one (plain last-declaration-wins).
-// Built at call time (not module load) so it picks up whatever the currency-format
-// fetch has resolved to by the time a report is actually rendered (ETP-4314).
-// Never add a second currency/number Handlebars helper here — see CLAUDE.md
-// § Currency & Amount Formatting.
-function buildHelpersCode() {
-  return buildJsreportHelpersString(undefined, undefined, getCurrencyFormatConfig()) + `
-function formatDate(value) {
-  if (value == null || value === '') return '';
-  var d = new Date(value);
-  if (isNaN(d.getTime())) return String(value);
-  return new Intl.DateTimeFormat('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
-}
-`;
-}
-
-// Handlebars template for listing reports
-//
-// ETP-5300 (Lea's QA comment) — every string here used to be a hardcoded
-// English literal ("records", "Filters:", "Yes"/"No", "Total: … records",
-// "Generated by Etendo Go"), so the preview/PDF/Excel this drawer produces
-// never followed the app's locale (CLAUDE.md § Internationalization: a
-// hardcoded user-visible string is a bug, not a style nit). They are now
-// `meta.*Label` fields the caller fills from `ui()` — see `reportLabels`
-// below — because this template also runs server-side inside jsreport,
-// which has no access to the React i18n context.
-const LISTING_TEMPLATE = `<!DOCTYPE html>
-<html><head><meta charset="UTF-8"><style>{{{css}}}</style></head>
-<body><div class="report-container">
-  <div class="report-header">
-    <div class="report-brand">{{#if meta.logo}}<img class="report-logo" src="{{meta.logo}}" alt="">{{/if}}<div class="report-title">{{meta.title}}</div></div>
-    <div class="report-meta"><div>{{formatDate meta.generatedAt}}</div><div>{{meta.recordCount}} {{meta.recordsLabel}}</div></div>
-  </div>
-  {{#if meta.filters.length}}
-  <div class="report-filters"><strong>{{meta.filtersLabel}}:</strong>
-    {{#each meta.filters}}<span> {{this.label}}: {{this.value}} &nbsp;</span>{{/each}}
-  </div>
-  {{/if}}
-  <table class="report-table">
-    <thead><tr>{{#each columns}}<th style="width: {{this.width}}">{{this.label}}</th>{{/each}}</tr></thead>
-    <tbody>
-      {{#each rows}}<tr>
-        {{#each ../columns}}
-          {{#ifCond this.type '===' 'boolean'}}
-            <td class="cell-boolean">{{#if (lookup ../this this.key)}}<span class="yes">{{../../meta.yesLabel}}</span>{{else}}<span class="no">{{../../meta.noLabel}}</span>{{/if}}</td>
-          {{else}}{{#ifCond this.type '===' 'amount'}}{{#if @root.meta.isXlsx}}
-            <td class="cell-amount" data-cell-type="{{numCellType (lookup ../this this.key)}}" data-cell-format-str="#,##0.00">{{round2 (lookup ../this this.key)}}</td>{{else}}
-            <td class="cell-amount">{{formatCurrency (lookup ../this this.key)}}</td>{{/if}}
-          {{else}}{{#ifCond this.type '===' 'date'}}
-            <td>{{formatDate (lookup ../this this.key)}}</td>
-          {{else}}
-            <td{{#if @root.meta.isXlsx}}{{#if (lookup @root.meta.numericTypes this.type)}} data-cell-type="{{numCellType (lookup ../this this.key)}}"{{/if}}{{/if}}>{{lookup ../this this.key}}</td>
-          {{/ifCond}}{{/ifCond}}{{/ifCond}}
-        {{/each}}
-      </tr>{{/each}}
-    </tbody>
-  </table>
-  <div class="report-footer">
-    <div class="report-summary">{{meta.totalLabel}}: {{meta.recordCount}} {{meta.recordsLabel}}</div>
-    <div>{{meta.generatedByLabel}}</div>
-  </div>
-</div></body></html>`;
-
-// CSV template (text recipe).
-//
-// Every label and every cell goes through `csvField` (ETP-5032), the canonical
-// helper `buildHelpersCode()` already ships — it neutralizes spreadsheet formula
-// injection (a Contact whose name is `=HYPERLINK(...)` must export as literal
-// text, CWE-1236) and applies RFC 4180 quoting, which this template previously
-// did not do at all: a value containing a comma silently split into two cells.
-//
-// TRIPLE-stash is mandatory ({{{ }}}, never {{ }}): Handlebars HTML-escapes
-// double-stash output, which turns csvField's own escaped `""` into
-// `&quot;&quot;` and corrupts the file. Same rule as the reports'
-// template-csv.hbs.
-//
-// ETP-6719: starts with the UTF-8 BOM (Excel reads accents), separates with {{csvSep}} and writes an amount column
-// through csvNum (fixed2 x), any other numeric column through csvNum unrounded: ';' and ',' decimal for a Spanish
-// `meta.locale`, ',' and '.' otherwise.
-export const CSV_TEMPLATE = `\uFEFF{{#each columns}}{{{csvField this.label}}}{{#unless @last}}{{csvSep}}{{/unless}}{{/each}}
-{{#each rows}}{{#each ../columns}}{{#ifCond this.type '===' 'amount'}}{{{csvNum (fixed2 (lookup ../this this.key))}}}{{else}}{{#if (lookup @root.meta.numericTypes this.type)}}{{{csvNum (lookup ../this this.key)}}}{{else}}{{{csvField (lookup ../this this.key)}}}{{/if}}{{/ifCond}}{{#unless @last}}{{csvSep}}{{/unless}}{{/each}}
-{{/each}}`;
 
 // ---------------------------------------------------------------------------
 // Data fetching
 // ---------------------------------------------------------------------------
 const MAX_REPORT_ROWS = 10000;
-// ETP-6719 — non-money numeric column types: written unrounded, a number cell in Excel (money is `amount`).
-const NUMERIC_COLUMN_TYPES = { number: true, price: true, quantity: true, decimal: true, integer: true };
 const BATCH = 200;
 
 // ETP-6766 — the grid's own sort term (resolveBackendSort): a direction other than asc/desc (missing, 'none') became
@@ -163,13 +44,22 @@ function printSortBy(sortColumn, sortDirection, columns) {
   return resolveBackendSort(columns?.find(col => col.key === sortColumn) ?? { key: sortColumn }, sortDirection);
 }
 
-async function fetchAllRecords(apiFetch, entity, sortBy) {
+// ETP-6745: the grid's own query (useEntity `buildListQuery`) minus what only shapes the list page, so the
+// print holds the records the list is filtered to. The sort is the print's own `_sortBy`.
+function printFilterQuery(buildListQuery) {
+  const query = new URLSearchParams(buildListQuery?.());
+  for (const key of ['_sortBy', ...ATTR_NON_FILTER_PARAMS]) query.delete(key);
+  return query.toString();
+}
+
+async function fetchAllRecords(apiFetch, entity, sortBy, filterQuery) {
   let allRows = [];
   let start = 0;
   let hasMore = true;
 
   while (hasMore) {
-    const path = `/${entity}?_sortBy=${sortBy}&_startRow=${start}&_endRow=${start + BATCH - 1}`;
+    const rowWindow = `_sortBy=${sortBy}&_startRow=${start}&_endRow=${start + BATCH - 1}`;
+    const path = `/${entity}?${[rowWindow, filterQuery].filter(Boolean).join('&')}`;
     // ETP-5424 — a report export: opts out of apiFetch's default timeout like every other
     // export, so a slow page on a loaded backend fails the report only on a real error.
     const res = await apiFetch(path, { timeout: 0 });
@@ -187,16 +77,56 @@ async function fetchAllRecords(apiFetch, entity, sortBy) {
 // ---------------------------------------------------------------------------
 // Resolve raw API data to display values
 // ---------------------------------------------------------------------------
-function resolveRows(rawRows, columns) {
+// Empties the preview frame. A PDF blob cannot be written over, so that one is navigated away instead.
+function blankReportFrame(iframe, showingBlob) {
+  if (!iframe) return;
+  if (showingBlob) {
+    iframe.src = 'about:blank';
+    return;
+  }
+  try {
+    iframe.contentDocument.open();
+    iframe.contentDocument.close();
+  } catch { /* cross-origin safety */ }
+}
+
+// Column types Excel and CSV take as numbers; any other cell travels as the text the grid shows.
+const NUMERIC_TYPES = new Set(['amount', 'number', 'price', 'quantity', 'decimal', 'integer']);
+
+function toFiniteNumber(value) {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+// ETP-6745: the value a data file (Excel, CSV) gets for a cell. A number where there is one to write: a numeric
+// column's value, or what `exportValue` gives for a column drawing its own words. Otherwise the words on screen.
+function dataValue(row, col, shown) {
+  if (col.exportText) return toFiniteNumber(col.exportValue?.(row)) ?? shown;
+  if (!NUMERIC_TYPES.has(col.type)) return shown;
+  const raw = row[col.key];
+  return toFiniteNumber(raw) ?? (typeof raw === 'string' ? raw : '');
+}
+
+// The report service accepts one entry per key.
+function uniqueColumns(columns) {
+  const unique = new Map();
+  for (const col of columns) if (!unique.has(col.key)) unique.set(col.key, col);
+  return [...unique.values()];
+}
+
+// ETP-6745: each row twice, `shown` (the grid's text, `gridCellText`) for preview, PDF and the offline preview,
+// and `data` for Excel and CSV. Only scalars keyed by column: the report service rejects anything else.
+function resolveRows(rawRows, columns, ctx) {
+  const listed = uniqueColumns(columns);
   return rawRows.map(row => {
-    const resolved = {};
-    for (const col of columns) {
-      const key = col.key;
-      let val = resolveIdentifier(row, key);
-      if (col.type === 'status') val = statusLabel(val);
-      resolved[key] = val ?? '';
+    const shown = {};
+    const data = {};
+    for (const col of listed) {
+      shown[col.key] = String(gridCellText(row, col, ctx));
+      data[col.key] = dataValue(row, col, shown[col.key]);
     }
-    return resolved;
+    return { shown, data };
   });
 }
 
@@ -208,69 +138,18 @@ function describeListingDesign(config) {
 }
 
 // ---------------------------------------------------------------------------
-// jsreport rendering
-// ---------------------------------------------------------------------------
-export async function renderViaJsreport(recipe, title, columns, rows, filters, labels, design = null) {
-  const { config: templateConfig = null, logo = null } = design || {};
-  const isCSV = recipe === 'text';
-  const payload = {
-    template: {
-      content: isCSV ? CSV_TEMPLATE : LISTING_TEMPLATE,
-      engine: 'handlebars',
-      recipe,
-      helpers: buildHelpersCode(),
-    },
-    data: {
-      // ETP-5988 — the organization's list-print design; no config (flag off, nothing saved) is REPORT_CSS itself.
-      css: resolveListingCss(templateConfig, REPORT_CSS),
-      meta: {
-        title,
-        generatedAt: new Date().toISOString(),
-        recordCount: rows.length,
-        filters: filters || [],
-        // ETP-6719 — the CSV separator/decimal follow the UI locale; Excel amount cells are typed numbers.
-        locale: getStoredLocale(),
-        isXlsx: recipe === 'html-to-xlsx',
-        numericTypes: NUMERIC_COLUMN_TYPES,
-        // ETP-5988 — the company logo, only when the list-print design asks for it.
-        logo,
-        // ETP-5300 — pre-translated (jsreport has no access to useUI()), see
-        // `reportLabels` at the call site.
-        ...labels,
-      },
-      columns: columns.map(c => ({ key: c.key, label: c.label || c.key, type: c.type || 'string', width: c.width || 'auto' })),
-      rows,
-    },
-  };
+// The report service validates the same scalar column types. Hidden fields,
+// lookup objects and custom CSS are never sent to the renderer.
+// A date travels as the text already formatted, so it is a `string` column for the service.
+const LIST_TYPES = new Set([...NUMERIC_TYPES, 'boolean']);
+const DATA_FORMATS = new Set(['xlsx', 'csv']);
 
-  if (recipe === 'chrome-pdf') {
-    payload.template.chrome = { landscape: true, format: 'A4', marginTop: '10mm', marginBottom: '10mm', marginLeft: '10mm', marginRight: '10mm' };
-  }
-  if (recipe === 'html-to-xlsx') {
-    // Uses Chrome by default (same as chrome-pdf) — no htmlEngine override needed
-  }
-
-  let res;
-  try {
-    // raw-fetch-ok: local jsreport container proxy, unauthenticated by design (no Etendo bearer token)
-    res = await fetch('/jsreport/api/report', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
-  } catch (err) {
-    // ETP-5424 — a raw fetch gets none of apiFetch's translation, so a dropped connection
-    // would reach the error area as the browser's English 'Failed to fetch'. Same localized
-    // NetworkError apiFetch throws, so the drawer's `err.message` needs no special case.
-    throw err instanceof TypeError ? new NetworkError({ reason: 'offline', cause: err }) : err;
-  }
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`jsreport ${res.status}: ${text.slice(0, 200)}`);
-  }
-
-  return res;
+function listingColumns(columns, isDataFile) {
+  return uniqueColumns(columns).map(({ key, label, type, exportValue }) => {
+    // Money a column draws by hand is an amount in data files, typed and at two decimals.
+    if (isDataFile && exportValue) return { key, label: label || key, type: 'amount' };
+    return { key, label: label || key, type: LIST_TYPES.has(type) ? type : 'string' };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -285,16 +164,10 @@ export async function renderViaJsreport(recipe, title, columns, rows, filters, l
 export default function ReportDrawer({
   open, onClose, windowName, columns, title,
   apiBaseUrl, entity, token, sortColumn, sortDirection,
-  activeFilters, rows: providedRows,
+  activeFilters, rows: providedRows, buildListQuery,
 }) {
   const ui = useUI();
-  // ETP-5300 (Lea's QA comment) — every label LISTING_TEMPLATE and the
-  // non-jsreport fallback below render was a hardcoded English literal, so
-  // this drawer's preview/PDF/Excel never followed the app locale. Threaded
-  // into both render paths instead of hardcoding — see the template's own
-  // comment. Memoized on `ui` (stable per useUI()'s own contract — see its
-  // doc comment) so it doesn't give the render effect below a fresh object
-  // identity, and an extra re-render, every time this component re-renders.
+  // The server localizes all exports. Keep the same labels for the offline preview.
   const reportLabels = useMemo(() => ({
     recordsLabel: ui('records'),
     filtersLabel: ui('filters'),
@@ -310,16 +183,27 @@ export default function ReportDrawer({
   const [fetchingData, setFetchingData] = useState(false);
   const [reportRows, setReportRows] = useState(null);
   const [error, setError] = useState(null);
-  const [jsreportAvailable, setJsreportAvailable] = useState(null);
+  const [exportAvailable, setExportAvailable] = useState(null);
   // Bumped on every "Vista previa" click so the render effect below re-runs even
   // when activeFormat was already 'preview' (clicking preview a 2nd/3rd time is
   // a no-op for React state otherwise, and the panel stays blank — ETP-5300).
   const [previewNonce, setPreviewNonce] = useState(0);
   // ETP-5988 — the organization's saved list-print design: undefined while loading, null for the current one.
   const [listingConfig, setListingConfig] = useState(undefined);
-  const [listingLogo, setListingLogo] = useState(null);
 
   const apiFetch = useApiFetch(apiBaseUrl);
+  // A string, so the fetch below re-runs only when the filters change.
+  const filterQuery = open ? printFilterQuery(buildListQuery) : '';
+  // The rows carry the grid's translated text. Read through a ref: the fetch must not re-run on a new function
+  // identity, only on what changes that text (language, tracked by `locale` and `yesLabel`, and currency).
+  const { locale } = useLocaleSwitch();
+  const sessionCurrency = useCurrency();
+  const cellContext = useRef(null);
+  cellContext.current = {
+    locale, ui, sessionCurrency, tMenu: useMenuLabel(), dictionary: useLocale(),
+    dateFormatter: createGridDateFormatter(locale || 'en_US'),
+  };
+  const yesLabel = ui('yes');
 
   // ETP-5988 — the organization's saved list design. Not behind the settings flag (it only hides the
   // page); nothing saved, or a failure, is null: printing a list never depends on this.
@@ -329,31 +213,37 @@ export default function ReportDrawer({
     // `apiBaseUrl` is the WINDOW's url (`.../sws/neo/sales-order`); the configuration lives on the NEO
     // base, one segment up — the same strip `usePdfGenerator` does before it calls a data builder.
     const neoBase = (apiBaseUrl || '').replace(/\/[^/]+$/, '');
-    loadDocTemplateConfig('listing', neoBase, token).then(async (config) => {
-      // The logo is read with the config, so the preview waits for both and renders once.
-      // A logo that cannot be read prints without one; it never keeps the design (and so the exports) loading.
-      const logo = config?.showLogo === 'on'
-        ? await loadCompanyLogo(neoBase, token).catch(() => null)
-        : null;
+    loadDocTemplateConfig('listing', neoBase, token).then((config) => {
       if (cancelled) return;
       // Names what the list print will use, so "the style is not applied" is diagnosable from the console.
       console.info(`[list-print] ${describeListingDesign(config)}`);
-      setListingLogo(logo);
       setListingConfig(config);
     });
     return () => { cancelled = true; };
   }, [open, apiBaseUrl, token]);
 
-  // Check jsreport availability on mount
-  useEffect(() => {
-    // raw-fetch-ok: local jsreport container proxy, unauthenticated by design (no Etendo bearer token)
-    fetch('/jsreport/api/ping').then(r => setJsreportAvailable(r.ok)).catch(() => setJsreportAvailable(false));
+  const renderListing = useCallback((format) => requestPrintable({
+    kind: 'listing', spec: windowName, format, settings: listingConfig,
+    meta: {
+      title: title || ui('report'),
+      filters: (activeFilters || []).map(({ label, value }) => ({ label, value: String(value ?? '') })),
+    },
+    columns: listingColumns(columns || [], DATA_FORMATS.has(format)),
+    rows: reportRows.map(row => (DATA_FORMATS.has(format) ? row.data : row.shown)),
+  }, { fetchReport: apiFetch, translate: ui }), [windowName, listingConfig, title, ui, activeFilters, columns, reportRows, apiFetch]);
+
+  const previewHtmlRef = useRef('');
+  const pdfUrl = useRef(null);
+  const activeExport = useRef(null);
+  const releasePdf = useCallback(() => {
+    if (pdfUrl.current) URL.revokeObjectURL(pdfUrl.current);
+    pdfUrl.current = null;
   }, []);
 
   // Fetch all records when drawer opens
   useEffect(() => {
     if (open && Array.isArray(providedRows)) {
-      setReportRows(resolveRows(providedRows, columns || []));
+      setReportRows(resolveRows(providedRows, columns || [], cellContext.current));
       setFetchingData(false);
       setError(null);
       return;
@@ -366,12 +256,21 @@ export default function ReportDrawer({
 
     let cancelled = false;
     setFetchingData(true);
+    // Rows of a previous query must never be shown or exported as the current one's, nor its rendering.
+    setReportRows(null);
+    // A PDF or a late export of the previous query must not outlive it either.
+    blankReportFrame(iframeRef.current, Boolean(pdfUrl.current));
+    releasePdf();
+    previewHtmlRef.current = '';
+    activeExport.current = null;
+    setLoading(false);
+    setActiveFormat('preview');
     setError(null);
 
-    fetchAllRecords(apiFetch, entity, printSortBy(sortColumn, sortDirection, columns))
+    fetchAllRecords(apiFetch, entity, printSortBy(sortColumn, sortDirection, columns), filterQuery)
       .then(rows => {
         if (cancelled) return;
-        const resolved = resolveRows(rows, columns || []);
+        const resolved = resolveRows(rows, columns || [], cellContext.current);
         setReportRows(resolved);
         setFetchingData(false);
       })
@@ -382,7 +281,7 @@ export default function ReportDrawer({
       });
 
     return () => { cancelled = true; };
-  }, [open, apiBaseUrl, apiFetch, entity, token, sortColumn, sortDirection, columns, providedRows]);
+  }, [open, apiBaseUrl, apiFetch, entity, token, sortColumn, sortDirection, columns, providedRows, filterQuery, yesLabel, locale, sessionCurrency]);
 
   // ETP-5300 (Lea's QA comment) — the drawer is never unmounted between opens
   // (ListView always renders it; only `shouldRender` toggles), so `activeFormat`
@@ -391,78 +290,52 @@ export default function ReportDrawer({
   useEffect(() => { if (open) setActiveFormat('preview'); }, [open]);
 
   // Store preview HTML so we can re-render and print reliably
-  const previewHtmlRef = useRef('');
-  // Tracks whether the iframe currently shows a blob: URL (PDF view). Only in
-  // that case would we need to navigate the iframe away (via about:blank)
-  // before writing HTML again — doc.write() cannot replace a native PDF
-  // viewer. Reassigning `iframe.src = 'about:blank'` when it is ALREADY
-  // 'about:blank' (e.g. the 2nd/3rd consecutive preview click) is a
-  // same-value navigation: some browsers do not fire a fresh `load` event for
-  // it, which would leave writeToIframe waiting on an onload that never comes
-  // and the panel blank forever. Using this ref instead of inspecting
-  // iframe.src/getAttribute sidesteps that entirely — we simply know, from
-  // our own state transitions, whether a real navigation is required.
-  //
-  // Invariant (ETP-5300 review follow-up): `handleFormatClick`'s 'preview'
-  // branch resets this to `false` synchronously, right after the
-  // `removeAttribute('src')` call that already escapes the blob. Since
-  // `activeFormat` only ever becomes 'preview' through that handler, the
-  // render effect below is guaranteed to see `false` by the time it runs, so
-  // it always takes the direct-write branch — the about:blank+onload branch
-  // is unreachable through the current call graph and kept only as a
-  // defensive fallback (see the effect below).
-  const iframeShowingBlobRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) setLoading(false);
+    return () => {
+      activeExport.current = null;
+      previewHtmlRef.current = '';
+      releasePdf();
+    };
+  }, [open, windowName, releasePdf]);
 
   // Render preview into iframe when data is ready
   useEffect(() => {
     if (!open || fetchingData || !reportRows || listingConfig === undefined || !iframeRef.current || activeFormat !== 'preview') return;
 
+    // A render still in flight when its rows are replaced must not reach the frame.
     const writeToIframe = (html) => {
+      if (cancelled) return;
       previewHtmlRef.current = html;
       const iframe = iframeRef.current;
 
-      const writeDoc = () => {
-        try {
-          const doc = iframe.contentDocument;
-          doc.open();
-          doc.write(html);
-          doc.close();
-        } catch { /* cross-origin safety */ }
-      };
-
-      if (iframeShowingBlobRef.current) {
-        // Defensive fallback only — per the invariant documented at the ref's
-        // declaration, `handleFormatClick` always resets the ref to `false`
-        // before `activeFormat` can become 'preview', so this branch should
-        // not be reachable through the current call graph. Kept in case a
-        // future code path sets `activeFormat` to 'preview' without going
-        // through that handler (e.g. a new entry point), in which case the
-        // iframe really could still be on a blob: URL and doc.write() would
-        // silently no-op against the native PDF viewer without this.
-        // This IS a genuine src change (blob: -> about:blank) when it does
-        // apply, so `load` reliably fires.
-        iframe.src = 'about:blank';
-        iframe.onload = () => {
-          iframeShowingBlobRef.current = false;
-          writeDoc();
-          iframe.onload = null;
-        };
-      } else {
-        // Already showing about:blank or HTML we wrote ourselves (same
-        // origin) — no navigation needed, write directly. This is what makes
-        // repeated "Vista previa" clicks redisplay the report instead of
-        // depending on a `load` event that a same-value src reassignment
-        // might not fire.
-        writeDoc();
-      }
+      // Clicking Preview already navigated away from any native PDF viewer.
+      // Write directly, since another about:blank navigation might not fire load.
+      try {
+        const doc = iframe.contentDocument;
+        doc.open();
+        doc.write(html);
+        doc.close();
+      } catch { /* cross-origin safety */ }
     };
 
+    let cancelled = false;
     const renderPreview = async () => {
       setLoading(true);
+      setError(null);
       try {
-        if (jsreportAvailable) {
-          const res = await renderViaJsreport('html', title || ui('report'), columns || [], reportRows, activeFilters, reportLabels, { config: listingConfig, logo: listingLogo });
-          writeToIframe(await res.text());
+        const res = await renderListing('html');
+        const html = await res.text();
+        if (cancelled) return;
+        setExportAvailable(true);
+        writeToIframe(html);
+      } catch (err) {
+        if (cancelled) return;
+        setExportAvailable(false);
+        if (err.status && err.status < 500) {
+          // A session or permission failure must never be masked by a local preview.
+          setError(err.message);
         } else {
           const now = new Date().toLocaleDateString('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' });
           const cols = columns || [];
@@ -479,19 +352,19 @@ export default function ReportDrawer({
             : '';
           const headerCells = cols.map(c => `<th>${escapeHtml(c.label || c.key)}</th>`).join('');
           // Sonar S4624 — row cells built apart so no template literal is nested in another.
-          const rowCells = r => cols.map(c => `<td>${escapeHtml(r[c.key])}</td>`).join('');
+          const rowCells = r => cols.map(c => `<td>${escapeHtml(r.shown[c.key] ?? '')}</td>`).join('');
           const bodyRows = reportRows.map(r => `<tr>${rowCells(r)}</tr>`).join('');
           const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>${resolveListingCss(listingConfig, REPORT_CSS)}</style></head><body><div class="report-container"><div class="report-header"><div><div class="report-title">${escapeHtml(title || ui('report'))}</div></div><div class="report-meta"><div>${now}</div><div>${reportRows.length} ${escapeHtml(reportLabels.recordsLabel)}</div></div></div>${filtersHtml}<table class="report-table"><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table><div class="report-footer"><div class="report-summary">${escapeHtml(reportLabels.totalLabel)}: ${reportRows.length} ${escapeHtml(reportLabels.recordsLabel)}</div><div>${escapeHtml(reportLabels.generatedByLabel)}</div></div></div></body></html>`;
           writeToIframe(html);
         }
-      } catch (err) {
-        setError(err.message);
+      } finally {
+        if (!cancelled) setLoading(false);
       }
-      setLoading(false);
     };
 
     renderPreview();
-  }, [open, fetchingData, reportRows, activeFormat, jsreportAvailable, columns, title, activeFilters, previewNonce, ui, reportLabels, listingConfig, listingLogo]);
+    return () => { cancelled = true; };
+  }, [open, fetchingData, reportRows, activeFormat, renderListing, columns, title, activeFilters, previewNonce, ui, reportLabels, listingConfig]);
 
   const handlePrint = useCallback(() => {
     const iframe = iframeRef.current;
@@ -506,6 +379,7 @@ export default function ReportDrawer({
     // Otherwise open a new window with the preview HTML for printing
     if (previewHtmlRef.current) {
       const printWin = window.open('', '_blank', 'width=1200,height=800');
+      if (!printWin) return;
       printWin.document.open();
       printWin.document.write(previewHtmlRef.current);
       printWin.document.close();
@@ -516,43 +390,43 @@ export default function ReportDrawer({
   const handleExport = useCallback(async (format) => {
     if (!reportRows || loading) return;
     const fmt = FORMATS.find(f => f.id === format);
-    if (!fmt || !fmt.recipe || format === 'preview') return;
+    if (!fmt || format === 'preview') return;
 
+    const request = {};
+    activeExport.current = request;
     setLoading(true);
     setError(null);
     try {
-      const res = await renderViaJsreport(fmt.recipe, title || ui('report'), columns || [], reportRows, activeFilters, reportLabels, { config: listingConfig, logo: listingLogo });
+      const res = await renderListing(format);
       const blob = await res.blob();
+      if (activeExport.current !== request || !iframeRef.current) return;
       const url = URL.createObjectURL(blob);
-
       if (format === 'pdf') {
-        // Show PDF in iframe
-        iframeShowingBlobRef.current = true;
+        releasePdf();
+        pdfUrl.current = url;
         iframeRef.current.src = url;
         setActiveFormat('pdf');
       } else {
-        // Download file
         const a = document.createElement('a');
         a.href = url;
         a.download = `${windowName || 'report'}.${fmt.ext}`;
-        a.click();
-        URL.revokeObjectURL(url);
+        try { a.click(); } finally { URL.revokeObjectURL(url); }
       }
     } catch (err) {
-      setError(err.message);
+      if (activeExport.current === request) setError(err.message);
+    } finally {
+      if (activeExport.current === request) {
+        activeExport.current = null;
+        setLoading(false);
+      }
     }
-    setLoading(false);
-  }, [reportRows, loading, columns, title, windowName, activeFilters, ui, reportLabels, listingConfig, listingLogo]);
+  }, [reportRows, loading, windowName, renderListing, releasePdf]);
 
   const handleFormatClick = useCallback((formatId) => {
     if (formatId === 'preview') {
-      // Clear iframe src if it was showing a PDF blob. removeAttribute already
-      // performs the "escape the blob" navigation, so reset the ref here too —
-      // this guarantees the render effect below always finds it `false` and
-      // takes the direct-write branch, eliminating the double-navigation/
-      // onload-wait race by construction (ETP-5300 review follow-up).
+      // Escape the native PDF viewer once, before writing HTML (ETP-5300).
       if (iframeRef.current) iframeRef.current.removeAttribute('src');
-      iframeShowingBlobRef.current = false;
+      releasePdf();
       setActiveFormat('preview');
       // Force the render effect to re-run even when activeFormat was already
       // 'preview' (e.g. clicking "Vista previa" a 2nd/3rd time) — otherwise
@@ -563,7 +437,7 @@ export default function ReportDrawer({
     } else {
       handleExport(formatId);
     }
-  }, [handleExport]);
+  }, [handleExport, releasePdf]);
 
   if (!shouldRender) return null;
 
@@ -595,14 +469,14 @@ export default function ReportDrawer({
             {FORMATS.map(fmt => {
               const Icon = fmt.icon;
               const isActive = activeFormat === fmt.id;
-              const disabled = !dataReady || loading || (fmt.id !== 'preview' && !jsreportAvailable);
+              const disabled = !dataReady || loading || (fmt.id !== 'preview' && !exportAvailable);
               const label = ui(fmt.labelKey);
               return (
                 <button
                   key={fmt.id}
                   onClick={() => handleFormatClick(fmt.id)}
                   disabled={disabled}
-                  title={!jsreportAvailable && fmt.id !== 'preview' ? ui('jsreportNotAvailable') : label}
+                  title={!exportAvailable && fmt.id !== 'preview' ? ui('reportServiceUnavailable') : label}
                   className={[
                     'inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium transition-colors',
                     isActive
@@ -638,10 +512,10 @@ export default function ReportDrawer({
           </div>
         </div>
 
-        {/* jsreport status bar */}
-        {jsreportAvailable === false && (
+        {/* Service status */}
+        {exportAvailable === false && !error && (
           <div className="px-4 py-1.5 bg-status-warning border-b border-status-warning-border text-xs text-status-warning-foreground">
-            {ui('jsreportNotAvailableBanner')} <code className="bg-status-warning px-1 rounded">docker compose -f docker/jsreport/docker-compose.yml up -d</code>
+            {ui('reportServiceUnavailable')}
           </div>
         )}
 

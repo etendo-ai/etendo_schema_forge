@@ -110,7 +110,6 @@ test.describe('Paid tenant provisioning failure recovery', () => {
       sessionStorage.setItem('sf_pending_checkout_tenant_name', tenantName);
       sessionStorage.setItem('sf_pending_checkout_action', 'create-productive');
       sessionStorage.setItem('sf_pending_checkout_started_at', String(Date.now()));
-      sessionStorage.setItem('sf_pending_checkout_data_transfer', '{}');
       window.history.replaceState({}, '', `/upgrade?checkout=success&requestId=${requestId}`);
     }, { requestId: REQUEST_ID, tenantName: TENANT_NAME });
 
@@ -141,7 +140,6 @@ test.describe('Paid tenant provisioning failure recovery', () => {
       sessionStorage.setItem('sf_pending_checkout_tenant_name', tenantName);
       sessionStorage.setItem('sf_pending_checkout_action', 'create-productive');
       sessionStorage.setItem('sf_pending_checkout_started_at', String(Date.now()));
-      sessionStorage.setItem('sf_pending_checkout_data_transfer', '{}');
       window.history.replaceState({}, '', `/upgrade?checkout=success&requestId=${requestId}`);
     }, { requestId: REQUEST_ID, tenantName: TENANT_NAME });
 

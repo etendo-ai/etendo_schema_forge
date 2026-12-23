@@ -1,9 +1,6 @@
-// ETP-5424 — two contracts for the list "Print / Report" drawer:
-//   1. The jsreport render is a RAW fetch (`/jsreport/api/report`, the unauthenticated
-//      container proxy), so apiFetch's NetworkError translation never touches it. A dropped
-//      connection there must still show the translated networkErrorRetry text, never the
-//      browser's 'Failed to fetch'.
-//   2. `fetchAllRecords` pages through up to 10,000 rows, which legitimately outlives
+// @covers tools/app-shell/src/components/contract-ui/ReportDrawer.jsx
+// The authenticated render and data requests surface localized network failures.
+// `fetchAllRecords` pages through up to 10,000 rows, which legitimately outlives
 //      apiFetch's default timeout — every page request opts out with `timeout: 0`.
 // `useApiFetch` is wrapped (not replaced) so the options can be asserted while the real client
 // still performs the request.
@@ -37,8 +34,10 @@ vi.mock('@/auth/useApiFetch.js', async (importOriginal) => {
 
 // networkErrorRetry is mapped so the case holds whether the drawer builds a core NetworkError
 // (translator-resolved) or asks ui() for the key itself.
+const translate = vi.hoisted(() => (key) => ['networkErrorRetry', 'reportServiceUnavailable'].includes(key)
+  ? 'No se pudo completar la acción. Intenta nuevamente.' : key);
 vi.mock('@/i18n', () => ({
-  useUI: () => (key) => (key === 'networkErrorRetry' ? 'No se pudo completar la acción. Intenta nuevamente.' : key),
+  useUI: () => translate,
   useLabel: () => (key) => key,
   useMenuLabel: () => (key) => key,
   useLocale: () => ({}),
@@ -98,8 +97,7 @@ describe('ReportDrawer — network failures and data-fetch timeout (ETP-5424)', 
 
   it('a dropped connection on the jsreport render shows the translated retry text, not "Failed to fetch"', async () => {
     globalThis.fetch = vi.fn().mockImplementation((url) => {
-      if (url.includes('/jsreport/api/ping')) return Promise.resolve({ ok: true });
-      if (url.includes('/jsreport/api/report')) return Promise.reject(new TypeError('Failed to fetch'));
+      if (url.includes('/api/reports/printables')) return Promise.reject(new TypeError('Failed to fetch'));
       return Promise.resolve(dataResponse());
     });
 
@@ -111,7 +109,6 @@ describe('ReportDrawer — network failures and data-fetch timeout (ETP-5424)', 
 
   it('a dropped connection on the data fetch shows the translated retry text too', async () => {
     globalThis.fetch = vi.fn().mockImplementation((url) => {
-      if (url.includes('/jsreport/api/ping')) return Promise.resolve({ ok: false });
       return Promise.reject(new TypeError('Failed to fetch'));
     });
 
@@ -123,7 +120,6 @@ describe('ReportDrawer — network failures and data-fetch timeout (ETP-5424)', 
 
   it('fetchAllRecords passes timeout: 0 on every page request', async () => {
     globalThis.fetch = vi.fn().mockImplementation((url) => {
-      if (url.includes('/jsreport/api/ping')) return Promise.resolve({ ok: false });
       return Promise.resolve(dataResponse());
     });
 

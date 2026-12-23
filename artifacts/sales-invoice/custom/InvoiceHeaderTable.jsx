@@ -14,11 +14,12 @@ import {
 } from '@/lib/invoiceDueDate';
 import { useFiscalConfig } from '@/windows/custom/fiscal-config/useFiscalConfig.js';
 import { getInvoiceFiscalTargets } from '@/windows/custom/shared/fiscalTargets.js';
-import { FiscalStatusBadge } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
+import { FiscalStatusBadge, fiscalStatusText } from '@/windows/custom/shared/FiscalStatusBadge.jsx';
 import { siiBadgeStatus, tbaiBadgeStatus, verifactuBadgeStatus } from '@/windows/custom/shared/fiscalBadgeStatus.js';
 import InvoicePaymentHistoryModal from '@/windows/custom/shared/InvoicePaymentHistoryModal.jsx';
 import { resolveInvoicePaymentBadge } from '@/windows/custom/shared/invoicePaymentBadge.js';
 import { renderPercentCell } from '@/components/contract-ui/DataTable.cellRenderers.jsx';
+import { percentCellText } from '@/lib/gridCellText.js';
 import { getArSubtype } from './invoiceSubtype';
 
 // ─── Invoice-specific status logic ───────────────────────────────
@@ -31,6 +32,26 @@ import { getArSubtype } from './invoiceSubtype';
 function fmtAmt(val, currency) {
   const n = typeof val === 'string' ? parseFloat(val) : (val ?? 0);
   return formatCurrency(currency || 'EUR', n);
+}
+
+// The words of the pending-payment pill, one per `resolveInvoicePaymentBadge` kind, for the list export.
+function paymentCellText(row, { ui, t }) {
+  const badge = resolveInvoicePaymentBadge(row);
+  const amount = () => fmtAmt(badge.amount, row['currency$_identifier'] || 'EUR');
+  if (badge.kind === 'draft') return '\u2014';
+  if (badge.kind === 'credit-applied') return ui('cpCreditFullyApplied');
+  if (badge.kind === 'credit-available') return `${ui('cpFavorBadge')} ${amount()}`;
+  if (badge.kind === 'remitted') return ui('remittanceInvoiceChip');
+  if (badge.kind === 'paid') return t('cobrada');
+  return amount();
+}
+
+// The pill's figure for the export's data files. Null where the pill says words, alone or with the amount:
+// a bare credit balance would read, and add up, as money still to collect.
+const WORDED_PAYMENT_KINDS = new Set(['draft', 'credit-applied', 'credit-available', 'remitted', 'paid']);
+function paymentCellAmount(row) {
+  const badge = resolveInvoicePaymentBadge(row);
+  return WORDED_PAYMENT_KINDS.has(badge.kind) ? null : badge.amount;
 }
 
 const FILTERS = ['documentNo', 'invoiceDate', 'businessPartner'];
@@ -107,6 +128,7 @@ export default function InvoiceHeaderTable(props) {
     if (targets.showSii) {
       fiscalCols.push({
         key: '_siiStatus', type: 'custom', label: siiColLabel,
+        exportText: (row) => fiscalStatusText(siiBadgeStatus(row, earliestSiiCutoverDate), ui),
         render: (row) => (
           <FiscalStatusBadge status={siiBadgeStatus(row, earliestSiiCutoverDate)} />
         ),
@@ -132,6 +154,7 @@ export default function InvoiceHeaderTable(props) {
         // keep their client-side isSifEligibleByDate/isVerifactuEligibleByDate
         // gating unchanged.
         key: 'eTGOTbaiStatus', column: 'em_etgo_tbai_status', type: 'custom',
+        exportText: (row) => fiscalStatusText(tbaiBadgeStatus(row), ui),
         filterMode: 'enumLabel', label: tbaiColLabel,
         // ETP-5216 follow-up: the stored function returns a CLOSED catalogue of
         // six codes, so the filter is a picker, not free text. `filterMode:
@@ -166,6 +189,7 @@ export default function InvoiceHeaderTable(props) {
     if (targets.showVerifactu) {
       fiscalCols.push({
         key: '_vfStatus', type: 'custom', label: vfColLabel,
+        exportText: (row) => fiscalStatusText(verifactuBadgeStatus(row, earliestVerifactuCutoverDate), ui),
         render: (row) => <FiscalStatusBadge status={verifactuBadgeStatus(row, earliestVerifactuCutoverDate)} />,
       });
     }
@@ -182,6 +206,7 @@ export default function InvoiceHeaderTable(props) {
         // first by resolveFilterMode, ignored by DataTable) restores the correct
         // identifier picker for this FK column without touching the grid cell.
         filterMode: 'identifier',
+        exportText: (row) => (getArSubtype(row) === 'RECTIFICATIVA' ? t('rectificativeInvoicesTab') : t('invoicesTab')),
         labels: { [locale]: t('documentType') },
         label: t('documentType'),
         // `custom` has no width entry in linesColumnWidth.js (generic 120px
@@ -216,6 +241,7 @@ export default function InvoiceHeaderTable(props) {
         // but the underlying column is a plain date. Without this the advanced
         // filter would offer text operators instead of Before/After/Between.
         filterMode: 'date',
+        exportText: (row) => (row.eTGODueDate ? formatCalendarDate(row.eTGODueDate, locale) : '\u2014'),
         render: (row) => {
           const d = row.eTGODueDate;
           if (!d) return <span className="text-muted-foreground">—</span>;
@@ -256,6 +282,8 @@ export default function InvoiceHeaderTable(props) {
         // to text mode, which has no `greaterThan`, and the operator select
         // renders empty (ETP-4681).
         filterMode: 'numeric',
+        exportText: (row) => paymentCellText(row, { ui, t }),
+        exportValue: paymentCellAmount,
         // `custom` has no width entry in linesColumnWidth.js, so it falls back
         // to the generic 120px basis — 24px of cell padding leaves only 96px
         // for the button, and the "pending" badge (dot + amount) alone already
@@ -344,6 +372,7 @@ export default function InvoiceHeaderTable(props) {
         // `type: 'percent'` + `column:` are kept so width, header wrap, sort and
         // the numeric advanced filter are unchanged; `render` only overrides the
         // cell, delegating every other row to DataTable's own percent renderer.
+        exportText: (row) => (getArSubtype(row) === 'RECTIFICATIVA' ? '' : percentCellText(row.eTGODeliveryStatus)),
         render: (row) => (getArSubtype(row) === 'RECTIFICATIVA'
           ? null
           : renderPercentCell({ row, col: { key: 'eTGODeliveryStatus' } })),

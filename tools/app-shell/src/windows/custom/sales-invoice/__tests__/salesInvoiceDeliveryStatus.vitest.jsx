@@ -27,8 +27,11 @@ vi.mock('@/auth/AuthContext.jsx', () => ({
   useAuth: () => ({ selectedOrg: { id: 'org-1' }, logout: vi.fn() }),
 }));
 
+const fiscal = vi.hoisted(() => ({ config: {} }));
 vi.mock('@/windows/custom/fiscal-config/useFiscalConfig.js', () => ({
-  useFiscalConfig: () => ({ profile: null, earliestSiiCutoverDate: null, earliestVerifactuCutoverDate: null }),
+  useFiscalConfig: () => ({
+    profile: null, earliestSiiCutoverDate: null, earliestVerifactuCutoverDate: null, ...fiscal.config,
+  }),
 }));
 
 vi.mock('@/windows/custom/shared/InvoicePaymentHistoryModal.jsx', () => ({
@@ -131,5 +134,70 @@ describe('InvoiceHeaderTable — confirmed remittance', () => {
   it('keeps the overdue dot for a partial remittance (the free part is still owed)', () => {
     const { container } = renderCell('eTGODueDate', { ...PENDING, etgoRemittedAmt: '60' });
     expect(container.querySelector('.rounded-full').style.backgroundColor).toBe('hsl(var(--destructive))');
+  });
+});
+
+// The list export cannot read a `render`, so these columns say their text with `exportText`: it has to
+// be the words of the cell (spacing aside, which the pills draw with CSS gaps).
+describe('InvoiceHeaderTable — exported text matches the cell', () => {
+  const DONE = { documentStatus: 'CO', 'currency$_identifier': 'EUR' };
+  const owed = (grandTotalAmount, outstandingAmount, extra) => ({
+    ...DONE, grandTotalAmount, outstandingAmount, ...extra,
+  });
+  const SII = { profile: 'sii+tbai', earliestSiiCutoverDate: '2020-01-01' };
+  const VF = { profile: 'verifactu', earliestVerifactuCutoverDate: '2020-01-01T00:00:00Z' };
+  const squash = (text) => text.replace(/\s/g, '');
+
+  afterEach(() => { fiscal.config = {}; });
+
+  it.each([
+    ['payment: draft', 'outstandingAmount', { documentStatus: 'DR' }, '—'],
+    ['payment: pending', 'outstandingAmount', owed(100, 100), '100,00 €'],
+    ['payment: partial', 'outstandingAmount', owed(100, 40), '40,00 €'],
+    ['payment: partially remitted', 'outstandingAmount', owed(100, 100, { etgoRemittedAmt: 60 }), '40,00 €'],
+    ['payment: remitted', 'outstandingAmount', owed(100, 100, { etgoRemittedAmt: 100 }), 'remittanceInvoiceChip'],
+    ['payment: paid', 'outstandingAmount', owed(100, 0), 'cobrada'],
+    ['payment: credit available', 'outstandingAmount', owed(-100, -30), 'cpFavorBadge 30,00 €'],
+    ['payment: credit applied', 'outstandingAmount', owed(-100, 0), 'cpCreditFullyApplied'],
+    ['due date', 'eTGODueDate', { ...DONE, eTGODueDate: '2026-03-12' }, '03/12/2026'],
+    ['due date of a credit', 'eTGODueDate', owed(-100, -100, { eTGODueDate: '2026-03-12' }), '03/12/2026'],
+    ['no due date', 'eTGODueDate', DONE, '—'],
+    ['document type: invoice', 'transactionDocument', FAC, 'invoicesTab'],
+    ['document type: rectificative', 'transactionDocument', RECTIFICATIVA, 'rectificativeInvoicesTab'],
+    ['delivery of an invoice', 'eTGODeliveryStatus', FAC, '60%'],
+    ['delivery of a rectificative', 'eTGODeliveryStatus', RECTIFICATIVA, ''],
+    ['SII sent', '_siiStatus', { invoiceDate: '2026-01-01', aeatsiiEstado: 'CO' }, 'fiscalMonitor.status.sii.CO', SII],
+    ['SII not applicable', '_siiStatus', { invoiceDate: '2019-01-01' }, '—', SII],
+    ['TicketBAI sent', 'eTGOTbaiStatus', { eTGOTbaiStatus: 'Recibido' }, 'fiscalMonitor.tbai.status.Recibido', SII],
+    ['TicketBAI not applicable', 'eTGOTbaiStatus', { eTGOTbaiStatus: 'NoAplica' }, '—', SII],
+    ['Verifactu code', '_vfStatus', { created: '2026-01-01T10:00:00Z', etvfacInvoiceStatus: 'AC' },
+      'fiscalMonitor.status.vf.accepted', VF],
+    ['Verifactu not applicable', '_vfStatus', { created: '2019-01-01T10:00:00Z' }, '—', VF],
+  ])('%s', (_name, key, row, expected, config = {}) => {
+    fiscal.config = config;
+    capturedColumns = null;
+    render(<InvoiceHeaderTable apiBaseUrl="/api" />);
+    const col = capturedColumns.find((c) => c.key === key);
+    const { container } = render(<div>{col.render(row)}</div>);
+    expect(squash(col.exportText(row))).toBe(squash(expected));
+    expect(squash(container.textContent)).toBe(squash(expected));
+  });
+});
+
+// ETP-6745: the list export writes the pending-payment figure as a number only where the pill is that figure alone.
+describe('InvoiceHeaderTable — pending payment in the list export', () => {
+  const invoice = { documentStatus: 'CO', grandTotalAmount: 106, outstandingAmount: 106 };
+
+  it.each([
+    ['pending', {}, 106],
+    ['partially paid', { outstandingAmount: 40 }, 40],
+    ['paid', { outstandingAmount: 0 }, null],
+    ['draft', { documentStatus: 'DR' }, null],
+    ['credit available', { grandTotalAmount: -106, outstandingAmount: -106 }, null],
+    ['credit applied', { grandTotalAmount: -106, outstandingAmount: 0 }, null],
+  ])('gives the number of a %s invoice', (_label, changes, number) => {
+    render(<InvoiceHeaderTable apiBaseUrl="/api" />);
+    const column = capturedColumns.find((c) => c.key === 'outstandingAmount');
+    expect(column.exportValue({ ...invoice, ...changes })).toBe(number);
   });
 });

@@ -355,13 +355,6 @@ jobs:
     timeout-minutes: 120
     outputs:
       go_branch: ${{ steps.go.outputs.branch }}
-    # run-e2e-full.sh reuses a jsreport already listening on 5488, as with the Jenkins sidecar: the
-    # printable specs render through it.
-    services:
-      jsreport:
-        image: etendo/jsreport:develop
-        ports:
-          - 5488:5488
     steps:
       - name: Disk before the build
         run: df -h / | tee -a "$RUNNER_TEMP/disk.txt"
@@ -478,6 +471,19 @@ jobs:
             git checkout -q "$SHA"
           fi
           echo "schema_forge: $(git rev-parse --short HEAD)"
+
+      - name: Start the authenticated renderer for this checkout
+        working-directory: etendo_core/schema_forge
+        run: |
+          export JSREPORT_URL=http://127.0.0.1:5488
+          export JSREPORT_USERNAME=etendo-ci
+          JSREPORT_PASSWORD="$(openssl rand -hex 32)"
+          export JSREPORT_PASSWORD
+          echo "::add-mask::$JSREPORT_PASSWORD"
+          printf '%s\n' "JSREPORT_URL=$JSREPORT_URL" "JSREPORT_USERNAME=$JSREPORT_USERNAME" \
+            "JSREPORT_PASSWORD=$JSREPORT_PASSWORD" >> "$GITHUB_ENV"
+          make report-build
+          make report-serve-detach
 
       - name: Start Tomcat
         working-directory: etendo_core

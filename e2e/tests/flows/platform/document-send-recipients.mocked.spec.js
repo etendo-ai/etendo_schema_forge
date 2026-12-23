@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/components/contract-ui/SendDocumentModal.jsx
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 
@@ -104,7 +105,7 @@ async function installContactsMock(page) {
  * Root cause (investigated 2026-08-19): both windows wire their row-hover
  * "Send" envelope through `useRowEmailModal` (ETP-4372), which calls
  * `useOrderPdf`/`usePurchaseOrderPdf` to render a REAL client-side PDF via
- * jsreport and passes it into `SendDocumentModal` as `pdfBlobUrl` — this is
+ * the report service and passes it into `SendDocumentModal` as `pdfBlobUrl` — this is
  * not the "no-PDF" generic modal path the spec's original docblock assumed.
  * Because `WINDOW_ATTACHMENT_TABLE` (documentEmailSend.js) lists both
  * `sales-order` and `purchase-order` → `'C_Order'`, `cacheDocumentPreviewFile`
@@ -143,30 +144,16 @@ async function installAttachmentUploadMock(page) {
   });
 }
 
-/**
- * Mocks the client-side PDF pipeline the row-hover send flow runs before the
- * modal settles: `POST /api/reports/{reportId}/render` (HTML) and then
- * `POST /jsreport/api/report` (HTML → PDF).
- *
- * Since ETP-5460 the report server resolves identity from the COOKIE session
- * (`resolveReportSession`) and answers 401 to any request without one. The
- * mocked suite runs the bearer scheme, so the unmocked render always got a
- * 401, and `apiFetch` treats a 401 as an expired session: it DELETEs the
- * session and bounces to /onboarding before the To chip is ever rendered.
- * A mocked spec must not reach the real report server or jsreport container
- * anyway, so both are fulfilled here with minimal payloads.
- */
+// Both document and legacy report routes return the PDF directly.
+// Keep the mocked bearer session away from the real cookie-only report service.
 async function installReportRenderMock(page) {
-  await page.route('**/api/reports/*/render', (route) => route.fulfill({
-    status: 200,
-    contentType: 'text/html',
-    body: '<html><body>DOC-001</body></html>',
-  }));
-  await page.route('**/jsreport/api/report', (route) => route.fulfill({
+  const render = (route) => route.fulfill({
     status: 200,
     contentType: 'application/pdf',
-    body: '%PDF-1.4\n%%EOF\n',
-  }));
+    body: '%PDF-1.4\\n%%EOF\\n',
+  });
+  await page.route('**/api/reports/*/render', render);
+  await page.route('**/api/reports/printables', render);
 }
 
 /**

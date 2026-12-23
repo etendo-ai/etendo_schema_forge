@@ -10,7 +10,6 @@ import {
   SparkleIcon,
   XIcon,
 } from '@phosphor-icons/react';
-import { useLocation } from 'react-router-dom';
 import { useCopilot } from './CopilotContext';
 import { useCurrentWindowContext } from './CurrentWindowContext';
 import { Button } from '@/components/ui/button.jsx';
@@ -28,9 +27,15 @@ import { useSupportChatSafe } from './support/SupportChatContext.jsx';
 
 /** When to re-read the support cases after an answer, in ms: the core posts the case number a little later. */
 const POST_ANSWER_RELOADS_MS = [6000, 20000];
-const LEFT_SIDE_ROUTES = ['/quick-sales-order', '/quick-purchase-order'];
+const DOCK_SHIFT = 'calc(100vw - 100% - 3rem)';
 
-function CopilotBody({ state, wide, unified, supportCaseId, onCloseCase, showSidebar, actions, sidebarProps, chatProps, onSelectAssistant, welcomeMessage }) {
+const subscribeVisibility = (onChange) => {
+  document.addEventListener('visibilitychange', onChange);
+  return () => document.removeEventListener('visibilitychange', onChange);
+};
+const isTabVisible = () => document.visibilityState !== 'hidden';
+
+function CopilotBody({ state, wide, unified, supportCaseId, onCloseCase, showSidebar, actions, sidebarProps, chatProps, onSelectAssistant, welcomeMessage, openSeq }) {
   if (!state.selectedAssistant) {
     return (
       <AssistantSelector
@@ -52,14 +57,14 @@ function CopilotBody({ state, wide, unified, supportCaseId, onCloseCase, showSid
         </div>
         <div className="flex flex-1 flex-col min-w-0">
           {unified && supportCaseId
-            ? <SupportCaseView caseId={supportCaseId} data-testid="SupportCaseView__bbc4ba" />
+            ? <SupportCaseView caseId={supportCaseId} openSeq={openSeq} data-testid="SupportCaseView__bbc4ba" />
             : <ChatView {...chatProps} data-testid="ChatView__bbc4ba" />}
         </div>
       </div>
     );
   }
   if (showSidebar) return <ConversationSidebar {...sidebarProps} data-testid="ConversationSidebar__bbc4ba" />;
-  if (unified && supportCaseId) return <SupportCaseView caseId={supportCaseId} data-testid="SupportCaseView__bbc4ba" />;
+  if (unified && supportCaseId) return <SupportCaseView caseId={supportCaseId} openSeq={openSeq} data-testid="SupportCaseView__bbc4ba" />;
   return <ChatView {...chatProps} data-testid="ChatView__bbc4ba" />;
 }
 
@@ -115,7 +120,7 @@ async function attachPickedFiles(actions, selectedFiles) {
   }
 }
 
-function CopilotFab({ open, toggle, dockShift, ui }) {
+function CopilotFab({ open, toggle, ui }) {
   return (
     <Button
       onClick={toggle}
@@ -124,7 +129,7 @@ function CopilotFab({ open, toggle, dockShift, ui }) {
         'fixed bottom-6 left-6 z-70 h-12 w-12 rounded-full shadow-lg translate-x-[var(--copilot-shift)] transition-transform duration-300 ease-out',
         !open && 'animate-pulse shadow-primary/25 shadow-xl'
       )}
-      style={{ '--copilot-shift': dockShift }}
+      style={{ '--copilot-shift': DOCK_SHIFT }}
       aria-label={open ? ui('closeCopilot') : ui('openCopilot')}
       data-testid="Button__bbc4ba">
       {open ? (
@@ -152,7 +157,8 @@ function HeaderActions({ showNew, onNew, showHistory, maximized, toggleSidebar, 
           onClick={onNew}
           aria-label={ui('copilotNewConversation')}
           data-testid="Button__bbc4ba">
-          <PlusIcon className="h-4 w-4" data-testid="NewConversation__bbc4ba" />
+          {/* Bold, by exception (ETP-6155): the 1px Regular plus at 16px blurs and reads as disabled. */}
+          <PlusIcon weight="bold" className="h-4 w-4" data-testid="NewConversation__bbc4ba" />
         </Button>
       )}
       {showHistory && (
@@ -204,13 +210,15 @@ export function CopilotWidget({ hideTrigger = false }) {
   const supportActionsRef = React.useRef(supportActions);
   supportActionsRef.current = supportActions;
   const { current: currentWindow } = useCurrentWindowContext();
-  const location = useLocation();
   const ui = useUI();
-  const isLeftSide = LEFT_SIDE_ROUTES.includes(location.pathname);
-  const dockShift = isLeftSide ? '0px' : 'calc(100vw - 100% - 3rem)';
 
   const [showSidebar, setShowSidebar] = React.useState(false);
   const wide = maximized;
+  // Counts the openings of the panel (it stays mounted while closed): the chat starts again at its end.
+  const [openSeq, setOpenSeq] = React.useState(0);
+  React.useLayoutEffect(() => {
+    if (open) setOpenSeq((seq) => seq + 1);
+  }, [open]);
 
   // Stable ref for actions — avoids re-render loops in effects.
   const actionsRef = React.useRef(actions);
@@ -395,12 +403,24 @@ export function CopilotWidget({ hideTrigger = false }) {
   const hideBackButton = unified && (wide || showSidebar);
   const linkedCaseId = linkedCase?.id;
   const linkedCaseActivity = linkedCase?.lastActivity;
+  // Same conditions as CopilotBody: the small window shows either the list or the conversation.
+  const conversationShown = wide || !showSidebar;
+  const chatOnScreen = open && Boolean(state.selectedAssistant) && conversationShown;
+  // A background tab must not read the reply, or the other tabs never show it as unread.
+  const tabVisible = React.useSyncExternalStore(subscribeVisibility, isTabVisible);
   React.useEffect(() => {
-    if (!open || !linkedCaseId) return;
-    // Loads (and marks read) the case; reloads whenever a new reply arrives (the provider polls).
+    if (!chatOnScreen || !linkedCaseId) return undefined;
     supportActionsRef.current.selectConversation(linkedCaseId);
+    // Off screen it must not stay active: the provider would keep reading it (and muting its sound).
+    return () => supportActionsRef.current.selectConversation(null);
+  }, [chatOnScreen, linkedCaseId]);
+  React.useEffect(() => {
+    if (!chatOnScreen || !tabVisible || !linkedCaseId) return;
+    // Loads (and marks read) the case; reloads whenever a new reply arrives (the provider polls).
+    // Apart from the selection above, which empties the thread: a reply must not move the reader.
     supportActionsRef.current.loadMessages(linkedCaseId, true);
-  }, [open, linkedCaseId, linkedCaseActivity]);
+    // Hiding the tab only stops the loading: the case stays selected, so the thread is still there on return.
+  }, [chatOnScreen, tabVisible, linkedCaseId, linkedCaseActivity]);
   const teamLabel = ui('supportTeamLabel');
   // Notices of the system that show up while the chat is open are timed by this browser (see trackLiveNotices).
   const liveNoticesRef = React.useRef(newLiveNoticeState());
@@ -448,6 +468,7 @@ export function CopilotWidget({ hideTrigger = false }) {
     onRetry: state.errorRetryable === false ? undefined : actions.retry,
     onDismissError: actions.dismissError,
     onRateMessage: actions.rateMessage,
+    conversationKey: `${openSeq}:${state.conversationId}`,
     welcomeMessage,
     inputPlaceholder,
   };
@@ -467,7 +488,7 @@ export function CopilotWidget({ hideTrigger = false }) {
             ? 'translate-y-0 opacity-100 pointer-events-auto'
             : 'translate-y-4 opacity-0 pointer-events-none'
         )}
-        style={maximized ? undefined : { '--copilot-shift': dockShift }}
+        style={maximized ? undefined : { '--copilot-shift': DOCK_SHIFT }}
       >
         <Card
           className="flex h-full flex-col overflow-hidden border-border/50 shadow-2xl"
@@ -500,7 +521,7 @@ export function CopilotWidget({ hideTrigger = false }) {
                 <CardTitle className="truncate text-base" data-testid="CardTitle__bbc4ba">
                   {state.selectedAssistant ? state.selectedAssistant.name : ui('copilot')}
                 </CardTitle>
-                {headerCase?.jiraTicketKey && (wide || !showSidebar) && (
+                {headerCase?.jiraTicketKey && conversationShown && (
                   <div className="mt-1"><SupportTicketChips
                     ticketKey={headerCase.jiraTicketKey}
                     status={headerCase.status}
@@ -538,6 +559,7 @@ export function CopilotWidget({ hideTrigger = false }) {
               chatProps={chatProps}
               onSelectAssistant={handleSelectAssistant}
               welcomeMessage={welcomeMessage}
+              openSeq={openSeq}
               data-testid="CopilotBody__bbc4ba" />
           </CardContent>
         </Card>
@@ -546,7 +568,6 @@ export function CopilotWidget({ hideTrigger = false }) {
       {!hideTrigger && <CopilotFab
         open={open}
         toggle={toggle}
-        dockShift={dockShift}
         ui={ui}
         data-testid="CopilotFab__bbc4ba" />}
     </>

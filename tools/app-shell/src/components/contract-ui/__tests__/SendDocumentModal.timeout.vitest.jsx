@@ -1,11 +1,5 @@
-// ETP-5424 — the send modal renders the document twice through the report service: the HTML
-// preview when the modal opens without a cached PDF, and the HTML behind "Download PDF". Both
-// can outlive apiFetch's default timeout, so both opt out with `timeout: 0`.
-//
-// The jsreport PDF step of the download also goes through apiFetch (`/jsreport/api/report`,
-// `baseUrl: ''`), so a dropped connection there reaches the user as the translated
-// networkErrorRetry text — never the browser's 'Failed to fetch'.
-//
+// @covers tools/app-shell/src/components/contract-ui/SendDocumentModal.jsx
+// Both the HTML preview and the PDF use the authenticated report service and timeout: 0.
 // The real client performs every request; only its options are recorded
 // (see `@/test/recordApiFetch.js`).
 import { allIconsAs } from '@/test/iconMock.js';
@@ -19,7 +13,7 @@ const TRANSLATED = 'No se pudo completar la acción. Intenta nuevamente.';
 
 vi.mock('@/i18n', () => ({
   useUI: () => (key, params) => {
-    if (key === 'networkErrorRetry') return 'No se pudo completar la acción. Intenta nuevamente.';
+    if (key === 'networkErrorRetry' || key === 'reportServiceUnavailable') return 'No se pudo completar la acción. Intenta nuevamente.';
     return params ? `${key}:${JSON.stringify(params)}` : key;
   },
   useLocaleSwitch: () => ({ locale: 'es_ES' }),
@@ -62,20 +56,20 @@ const BASE = {
   cachePreviewBeforeSend: false,
 };
 
-function stubFetch({ jsreport } = {}) {
-  global.fetch = vi.fn((url) => {
+function stubFetch({ pdf } = {}) {
+  global.fetch = vi.fn((url, opts) => {
     const u = String(url);
-    if (u.includes('/render')) {
+    if (u.includes('/render') && JSON.parse(opts.body).format === 'html') {
       return Promise.resolve({ ok: true, status: 200, text: async () => '<html>Doc</html>', json: async () => ({}) });
     }
-    if (u.includes('/jsreport/api/report')) {
-      return jsreport ? jsreport() : Promise.resolve({ ok: true, status: 200, blob: async () => new Blob(['%PDF']) });
+    if (u.includes('/render') && JSON.parse(opts.body).format === 'pdf') {
+      return pdf ? pdf() : Promise.resolve(new Response('%PDF', { headers: { 'Content-Type': 'application/pdf' } }));
     }
     return Promise.resolve({ ok: true, status: 200, json: async () => ({ response: { data: [] } }) });
   });
 }
 
-describe('SendDocumentModal — render timeout opt-out and jsreport network failure (ETP-5424)', () => {
+describe('SendDocumentModal — render timeout opt-out and pdf network failure (ETP-5424)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     resetApiFetchCalls();
@@ -109,9 +103,9 @@ describe('SendDocumentModal — render timeout opt-out and jsreport network fail
     expect(apiFetchCallsTo('/render')[1].options.timeout).toBe(0);
   });
 
-  it('a dropped connection on the jsreport PDF step shows the translated retry text', async () => {
+  it('a dropped connection on the PDF download shows the translated retry text', async () => {
     const user = userEvent.setup();
-    stubFetch({ jsreport: () => Promise.reject(new TypeError('Failed to fetch')) });
+    stubFetch({ pdf: () => Promise.reject(new TypeError('Failed to fetch')) });
     render(<SendDocumentModal {...BASE} />);
     await waitFor(() => expect(apiFetchCallsTo('/render').length).toBe(1));
 

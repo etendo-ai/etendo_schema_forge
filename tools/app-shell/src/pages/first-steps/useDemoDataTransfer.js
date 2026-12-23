@@ -5,7 +5,6 @@ import { isDemoDataTransferTerminal } from './demoDataTransferStep.js';
 
 const ENDPOINT = '/sws/go/demo-data-transfer';
 const POLL_INTERVAL_MS = 2_000;
-const NOT_FOUND = 404;
 
 /**
  * Reads the server-owned transfer job for the productive tenant in the current session.
@@ -13,11 +12,8 @@ const NOT_FOUND = 404;
  * The job deliberately outlives this component. Polling is only a view refresh: closing the
  * tab never cancels work, and reopening First Steps resumes from the persisted projection.
  *
- * `available` is how the browser learns the backend flag `demo-data-transfer` (ETP-5443): it
- * turns true only on a successful read. A 404 is the flag being off — the endpoint answers
- * exactly as if it did not exist — and any failure before a first success is treated the same
- * way, so an unknown answer hides the row instead of showing an error for a feature that may
- * not be switched on.
+ * `available` turns true on the first successful read. A failure before that hides the row
+ * instead of showing progress nobody has confirmed.
  */
 export function useDemoDataTransfer() {
   const apiFetch = useApiFetch(getApiBase());
@@ -28,12 +24,6 @@ export function useDemoDataTransfer() {
   const refresh = useCallback(async () => {
     try {
       const response = await apiFetch(ENDPOINT);
-      if (response.status === NOT_FOUND) {
-        setState({ status: 'NOT_REQUESTED', products: {}, contacts: {} });
-        setAvailable(false);
-        setError(false);
-        return null;
-      }
       if (!response.ok) throw new Error(`HTTP ${response.status}`);
       const next = await response.json();
       setState(next ?? { status: 'NOT_REQUESTED', products: {}, contacts: {} });

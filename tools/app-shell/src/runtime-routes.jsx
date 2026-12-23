@@ -29,8 +29,6 @@ const DocumentTemplatesPage = lazy(() => import('./pages/DocumentTemplatesPage.j
 const RolesOverviewPage = lazy(() => import('./pages/RolesOverviewPage.jsx'));
 const AcctProcessMonitorPage = lazy(() => import('./pages/AcctProcessMonitorPage.jsx'));
 const AuthorizePage = lazy(() => import('./pages/AuthorizePage.jsx'));
-const QuickSalesOrderPage = lazy(() => import('./pages/QuickSalesOrderPage.jsx'));
-const QuickPurchaseOrderPage = lazy(() => import('./pages/QuickPurchaseOrderPage.jsx'));
 const AppStorePage = lazy(() => import('./pages/AppStorePage.jsx'));
 const UpgradePage = lazy(() => import('./pages/UpgradePage.jsx'));
 const AccountSettingsPage = lazy(() => import('./pages/AccountSettingsPage.jsx'));
@@ -163,8 +161,6 @@ export function buildRuntimeRoutes({ windowMap, apiBaseUrl }) {
     // isAdminOrClientAdmin capability and SFAcctProcessMonitor enforces admin access itself.
     lazyRoute('acct-process-monitor', AcctProcessMonitorPage),
     lazyRoute('authorize', AuthorizePage),
-    lazyRoute('quick-sales-order', QuickSalesOrderPage, { apiBaseUrl }),
-    lazyRoute('quick-purchase-order', QuickPurchaseOrderPage, { apiBaseUrl }),
     lazyRoute('app-store', AppStorePage),
     // Registered unconditionally: the feature flag gates the visible entry
     // point, not the route, and the backend enforces the paywall regardless.
