@@ -622,11 +622,11 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       rmSync(tmpDir, { recursive: true, force: true });
     });
 
-    async function render(reportId, params) {
+    async function render(reportId, params, extra = {}) {
       const handler = loadMiddleware();
       const res = makeRes();
       await handler(
-        makeReq('POST', `/api/reports/${reportId}/render`, JSON.stringify({ format: 'html', params }),
+        makeReq('POST', `/api/reports/${reportId}/render`, JSON.stringify({ format: 'html', params, ...extra }),
           validSessionHeaders('POST')),
         res,
         () => { throw new Error('render route did not match'); },
@@ -645,11 +645,11 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
     });
 
     it('a NEO report that also declares SQL (ETP-6417) keeps the NEO path and runs no org check for the old viewer', async () => {
-      const res = await render('inventory-stock-report', { orgId: 'FOREIGN' });
+      const res = await render('inventory-stock-report', { orgId: 'FOREIGN' }, { viewer: 'classic' });
       assert.equal(res.statusCode, 200, String(res.body).slice(0, 300));
       assert.ok(poolQueries.every((q) => !q.includes('ad_isorgincluded')), poolQueries.join('\n'));
-      // A blank expandedNodeIds is what the old viewer sends for a parameter it has no value for: still NEO.
-      const blank = await render('inventory-stock-report', { orgId: 'FOREIGN', expandedNodeIds: '' });
+      // A blank expandedNodeIds is what the old viewer sends for a parameter it has no value for: still NEO, because it names itself (ETP-6942).
+      const blank = await render('inventory-stock-report', { orgId: 'FOREIGN', expandedNodeIds: '' }, { viewer: 'classic' });
       assert.equal(blank.statusCode, 200, String(blank.body).slice(0, 300));
       assert.ok(poolQueries.every((q) => !q.includes('ad_isorgincluded')), poolQueries.join('\n'));
     });
@@ -674,7 +674,7 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
   describe('report-api.js source — wiring', () => {
     it('resolves the /query route and the org check from the shared core modules (ETP-6080)', () => {
       // ETP-6417: isGroupsTreeRender / reportAccessId default off / to the requested id until the published core carries them.
-      assert.match(PLUGIN_SRC, /const \{ handleReportQuery, runReportSql(?:, isChartTreeRender = \(\) => false)?(?:, isGroupsTreeRender = \(\) => false)?(?:, reportAccessId = \(_dir, id\) => id)?(?:, invalidDateParam = \(\) => null)? \} = await loadReportCli\('report-query'\)/);
+      assert.match(PLUGIN_SRC, /const \{ handleReportQuery, runReportSql(?:, isChartTreeRender = \(\) => false)?(?:, isGroupsTreeRender = \(\) => false)?(?:, reportAccessId = \(_dir, id\) => id)?(?:, invalidDateParam = \(\) => null)?(?:, resolveRenderParams = \(_dir, _id, params\) => params)? \} = await loadReportCli\('report-query'\)/);
       assert.match(PLUGIN_SRC, /assertReportOrgAccess, assertReportAccess \} = await loadReportCli\('report-auth'\)/);
       const render = PLUGIN_SRC.indexOf("path.match(/^\\/api\\/reports\\/([\\w-]+)\\/render$/)");
       assert.ok(render > 0, 'render route not found');

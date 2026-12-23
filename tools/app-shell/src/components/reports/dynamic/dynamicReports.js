@@ -56,6 +56,13 @@ export function opensDynamicView(reportId, flags, report = null) {
 export const RESULT_REPORT_IDS = Object.freeze(new Set(['profit-loss']));
 
 /**
+ * ETP-6942 — how the classic viewer names itself in the body of its render requests. A report with an interactive view may
+ * print in that view's format by default (a `tree: 'groups'` contract does); this keeps its own source and templates. It sits
+ * next to `format`, not in the params, so neither the report's handler nor the printed filters see it.
+ */
+export const CLASSIC_VIEWER = 'classic';
+
+/**
  * ETP-6618 — the classic viewer's render params for a report whose handler may answer only the dynamic body. With
  * `dynamic-tax-report` on, the Tax Report handler answers `data.view` alone (no classic `purchase` / `sales`), and the
  * flag is the backend's: if the screen still opened the classic viewer (the capability map failed, which reads off, or
