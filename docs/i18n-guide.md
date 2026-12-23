@@ -437,6 +437,10 @@ Three matching mechanisms coexist — know all three before adding a new backend
    `DetailView`'s `extractErrorMessage` does; `useEntity`'s `extractErrorMessage` forwards the body's
    identity the same way. `parseBackendErrorMessage(res)` + `translateBackendError(msg, ui)` drops
    the identity, so do not use that pair on a path that can receive a keyed refusal (ETP-5692).
+   A refusal with NEO's generic `MISSING_REQUIRED_FIELDS` body reads as `saveMissingRequired`, naming
+   the fields, when the caller passes a label resolver as third argument. `DetailView`'s line saves do
+   it by handing the line's field descriptors to `extractErrorMessage(res, fields)`. If any field has
+   no label there, or no resolver is given, the text is the generic `requiredFieldsMissing` (ETP-6929).
    A post/unpost refused for a role without *Show Accounting Fields* (ETP-5684) carries
    `ETGO_AccountingAccessDenied`, mapped to `backendError.accountingAccessDenied`.
 
