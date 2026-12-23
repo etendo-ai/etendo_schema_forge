@@ -1627,14 +1627,15 @@ describe('ReportViewerPage — gl-entry-drilldown dialog (ETP-5013)', () => {
     return dialog;
   }
 
-  // Reads the params object out of the last POST made to the given render URL.
-  function lastRenderParams(reportId) {
+  // Reads the body of the last POST made to the given render URL.
+  function lastRenderBody(reportId) {
     const call = globalThis.fetch.mock.calls
       .filter(([u]) => typeof u === 'string' && u.includes(`/api/reports/${reportId}/render`))
       .at(-1);
     expect(call).toBeTruthy();
-    return JSON.parse(call[1].body).params;
+    return JSON.parse(call[1].body);
   }
+  const lastRenderParams = (reportId) => lastRenderBody(reportId).params;
 
   // The entry drill-down's `isolateParams`: params blanked out of the RENDER
   // request only. factAcctGroupId alone identifies the accounting entry, so no
@@ -1716,6 +1717,20 @@ describe('ReportViewerPage — gl-entry-drilldown dialog (ETP-5013)', () => {
       const sent = lastRenderParams('report-journal-entries');
       expect(sent.factAcctGroupId).toBe('fag-77');
     });
+  });
+
+  // ETP-6942: only a grouped listing is marked as rendered by the classic viewer (markClassicViewer).
+  it('sends no classic viewer mark for reports that are not grouped listings, in the main render and in the drill-down', async () => {
+    await openEntryDrilldown();
+    await waitFor(() => lastRenderBody('report-journal-entries'));
+    await userEvent.setup().click(screen.getByText('runReport'));
+    await waitFor(() => lastRenderBody('report-general-ledger'));
+
+    for (const reportId of ['report-journal-entries', 'report-general-ledger']) {
+      const body = lastRenderBody(reportId);
+      expect(Object.keys(body).sort(), reportId).toEqual(['format', 'locale', 'params']);
+      expect(body.params, reportId).not.toHaveProperty('_viewer');
+    }
   });
 
   it('never leaks the display date into the JE date filter params', async () => {
