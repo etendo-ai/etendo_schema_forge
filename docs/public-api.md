@@ -929,16 +929,16 @@ one (one extra Etendo call).
 
 **Flag.** Off for the tenant, the resource carries no `custom_fields`, the definitions list is empty, and a
 write that sends `custom_fields` answers `400 custom_fields_disabled` (detail: `Custom fields are not enabled
-for this tenant.`). On a public API request Etendo resolves the flag for the **tenant**, never for the key's
-own user (ETP-6831): it targets the account of the tenant's owner (the one user flagged
+for this tenant.`). Etendo resolves the flag for the **tenant**, never for the key's own user (ETP-6831), and
+the app and MCP do the same (ETP-6882): it targets the account of the tenant's owner (the one user flagged
 `EM_ETGO_IS_OWNER`, set when the tenant is provisioned) plus the tenant (`CustomFieldsFlag#isEnabled`,
-`GoAccountResolver#tenantOwnerAccountEmail`). Every key of a tenant therefore gets the same contract,
-whoever its user is. To open custom fields to a tenant's integrations, the flag's ring must hold the owner's
+`GoAccountResolver#tenantOwnerAccountEmail`). Every key and every user of a tenant therefore gets the same
+answer, mandatory fields included. To open custom fields to a tenant, the flag's ring must hold the owner's
 account email (the `ETGO_ACCOUNT` email, without the `+suffix` a later environment's username carries); a
-ring member who is not the owner of a tenant does not turn it on for that tenant's keys. A tenant whose owner
+ring member who is not the owner of a tenant does not turn it on there. A tenant whose owner
 does not resolve (no owner flagged, an inactive owner user or account) is evaluated with no account, which no
-ring matches, so it reads as off; it never falls back to the key's user. The app and MCP keep evaluating the
-flag per person. Rollout steps: the `feature-flag-rollout` skill.
+ring matches, so it reads as off; it never falls back to the request user.
+Rollout steps: the `feature-flag-rollout` skill.
 
 **Limits in v1.** No definition writes through the API. Not on MCP (Etendo `neo-headless.md` §4.12.9).
 A key whose role lacks the Settings window still reads and writes custom fields, since the definitions come

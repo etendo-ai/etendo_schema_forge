@@ -786,7 +786,7 @@ Adds a generic **Custom fields** tab (*Campos personalizados*) to the detail vie
 { "window": { "customFields": { "tabOrder": 50 } } }  // options object (any object without enabled: false)
 ```
 
-- **Who sees it:** fail-closed. The tab is emitted with `visibleWhenCapability: 'customFields'`, so DetailView shows it only when `SFWindowAccessMap` answers `capabilities.customFields === true` (the per-account `custom-fields` flag, evaluated by the backend). Otherwise the component never mounts and sends no request.
+- **Who sees it:** fail-closed. The tab is emitted with `visibleWhenCapability: 'customFields'`, so DetailView shows it only when `SFWindowAccessMap` answers `capabilities.customFields === true` (the per-tenant `custom-fields` flag, evaluated by the backend). Otherwise the component never mounts and sends no request.
 - **When it shows:** only on a saved record (hidden while the record is new) and only when the window has active custom fields (the tab hides itself otherwise), in the main tab strip and in the `customTabsAfterBottom` strip alike.
 - **Read-only** is decided by the server (`editable`, the window's lock rule `DOCUMENT` / `PROCESSED` / `NONE`), not by the document status in the browser.
 - **Saving** is the tab's own Save / Discard (the values are a separate write from the header's Save); unsaved edits are covered by the unsaved-changes guard.
