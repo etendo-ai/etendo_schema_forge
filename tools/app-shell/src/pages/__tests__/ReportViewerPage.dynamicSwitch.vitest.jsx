@@ -411,11 +411,17 @@ describe('ReportViewerPage — Stock report switch (ETP-6417)', () => {
     expect(await screen.findByTestId('DynamicStockView')).toHaveTextContent('Inventory Stock');
   });
 
-  it('dynamic-reports on alone: the Stock report stays on the old viewer', async () => {
+  it('dynamic-reports on alone: the Stock report stays on the old viewer, which names itself in the render params (ETP-6942)', async () => {
     mockFlagOn = true;
     open('inventory-stock-report');
     await waitFor(() => expect(screen.getByTestId('action-cancel')).toBeInTheDocument());
     expect(screen.queryByTestId('DynamicStockView')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByText('runReport'));
+    const renderCall = () => globalThis.fetch.mock.calls.find(([url]) => String(url).includes('/inventory-stock-report/render'));
+    await waitFor(() => expect(renderCall()).toBeTruthy());
+    const body = JSON.parse(renderCall()[1].body);
+    expect(Object.keys(body).sort()).toEqual(['format', 'locale', 'params']);
+    expect(body.params._viewer).toBe('classic');
   });
 
   it('dynamic-stock-report on alone: the P&L stays on the old viewer', async () => {

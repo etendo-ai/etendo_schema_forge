@@ -34,8 +34,9 @@ const { hydrateDocumentBranding, resolveCompanyLogoDataUrl } = await loadReportC
 const LOGO_DB_TIMEOUT_MS = 3000;
 const { resolveReportSession, reportAuthErrorBody, assertReportOrgAccess, assertReportAccess } = await loadReportCli('report-auth');
 // isChartTreeRender defaults off until the published core carries ETP-6084.
+// ETP-6942: resolveRenderParams (the groups format as the default of a grouped listing) leaves the params alone until then.
 // ETP-6417: the same for the grouped listing (`tree: 'groups'`, the Stock report) and the access id a contract may borrow.
-const { handleReportQuery, runReportSql, isChartTreeRender = () => false, isGroupsTreeRender = () => false, reportAccessId = (_dir, id) => id, invalidDateParam = () => null } = await loadReportCli('report-query');
+const { handleReportQuery, runReportSql, isChartTreeRender = () => false, isGroupsTreeRender = () => false, reportAccessId = (_dir, id) => id, invalidDateParam = () => null, resolveRenderParams = (_dir, _id, params) => params } = await loadReportCli('report-query');
 const CHART_TREE_SUPPORTED = typeof buildRenderChartTree === 'function';
 const { buildRenderGroupsTree, groupsTemplateFile } = await loadReportCli('report-groups').catch(() => ({}));
 const GROUPS_TREE_SUPPORTED = typeof buildRenderGroupsTree === 'function';
@@ -198,8 +199,8 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
     throw new Error(`Mock data file not found for report '${reportId}'`);
   }
 
-  // Real mode: NEO API (calls Etendo backend via NeoHandler). ETP-6417: the interactive view's grouped export
-  // (`tree: 'groups'` + its expanded nodes) reads the contract's SQL instead; the old viewer keeps this path.
+  // Real mode: NEO API (calls Etendo backend via NeoHandler). ETP-6417: a grouped listing
+  // (`tree: 'groups'`) reads the contract's SQL instead; only the classic viewer keeps this path (ETP-6942).
   if (contract.neo?.endpoint && !isGroupsTreeRender(contract, params)) {
     const neoUrl = `${etendoUrl}${contract.neo.endpoint}`;
     const neoBody = { ...(contract.neo.body || {}), ...params };
@@ -944,7 +945,8 @@ export default function reportApiPlugin(options = {}) {
             sendPrintError(res, e);
             return;
           }
-          const { format = 'html', limit, params = {}, locale = 'en_US', dynamicLabels = false } = request;
+          const { format = 'html', limit, params: sentParams = {}, locale = 'en_US', dynamicLabels = false } = request;
+          const params = resolveRenderParams(ARTIFACTS_DIR, reportId, sentParams);
 
           // ETP-6080: the same org check /query runs, before any report data is read.
           try {
