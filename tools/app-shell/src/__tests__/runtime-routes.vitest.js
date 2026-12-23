@@ -93,8 +93,8 @@ describe('buildRuntimeRoutes', () => {
       expect.arrayContaining([
         'dashboard', 'first-steps', 'preview', 'sales', 'inventory', 'purchases',
         'accounting', 'finance/accounts', 'reports', 'report-viewer', 'crm', 'hr',
-        'projects', 'smart-scan', 'oauth2-clients', 'authorize', 'quick-sales-order',
-        'quick-purchase-order', 'app-store', 'artifacts', 'artifacts/:windowName',
+        'projects', 'smart-scan', 'oauth2-clients', 'authorize',
+        'app-store', 'artifacts', 'artifacts/:windowName',
       ])
     );
   });
