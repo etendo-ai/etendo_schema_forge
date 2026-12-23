@@ -56,7 +56,7 @@ scripts or service credentials. There is no public renderer fallback or Vite pro
 | `kind` | Formats | Inputs and authorization |
 |---|---|---|
 | `document` | PDF, HTML | One of the seven registered specs and 1–100 `recordIds`. Each ID contains 1–32 ASCII letters or digits. The report server reads `GET /sws/neo/printable-data/{spec}/{id}` for each ID under the caller's session. NEO checks tenant, organization, window and exact tab membership. All records must pass. Only orders and quotations accept `showExchangeRate:true`. NEO resolves the rate. |
-| `listing` | HTML, PDF, XLSX, CSV | `ReportDrawer` sends the window `spec`, display columns, scalar row values and `meta` with title and filters. NEO must grant the window and expose its primary entity. The server treats these values as display data and never uses them to look up records. |
+| `listing` | HTML, PDF, XLSX, CSV | `ReportDrawer` sends the window `spec`, display columns, scalar row values and `meta` with title and filters. NEO must grant the window and expose its primary entity. The server treats these values as display data and never uses them to look up records. Cells arrive as the text the grid shows, except numbers in XLSX and CSV (ETP-6745); the template prints text untouched. |
 | `document-preview`, `listing-preview` | HTML | The template editor sends design settings. The server supplies sample data. |
 | `model-349` | PDF | `use349Pdf` sends `spec:"fiscal-models"`, `meta:{year,period,contact,phone}` and editable operator rows with `key`, `name`, `nif` and `base`. NEO supplies the organization's identity. The server computes totals and prints a draft without filing it. |
 

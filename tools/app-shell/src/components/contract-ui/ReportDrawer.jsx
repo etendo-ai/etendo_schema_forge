@@ -8,17 +8,18 @@ import {
   CircleNotchIcon,
   EyeIcon,
 } from '@phosphor-icons/react';
-import { resolveIdentifier } from '@/lib/resolveIdentifier.js';
 import { escapeHtml } from '@/lib/escapeHtml.js';
-import { statusLabel } from '@/lib/statusBadge.js';
+import { createGridDateFormatter, gridCellText } from '@/lib/gridCellText.js';
+import { useCurrency } from '@/hooks/useCurrency.jsx';
 import { useAnimatedOpen } from '@/lib/useAnimatedOpen.js';
-import { useUI } from '@/i18n';
+import { useUI, useLocale, useLocaleSwitch, useMenuLabel } from '@/i18n';
 import { requestPrintable } from '@/lib/printables.js';
 import { REPORT_CSS } from '../../../../../templates/reports/listingCss.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { loadDocTemplateConfig } from '@/windows/custom/shared/docTemplateConfig.js';
 import { resolveListingCss } from '@/windows/custom/shared/printableStyle.js';
 import { resolveBackendSort } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
+import { ATTR_NON_FILTER_PARAMS } from '@/components/custom-fields/customFieldColumns.js';
 
 // ---------------------------------------------------------------------------
 // Labels are resolved at render time via useUI() (see FORMATS usage below).
@@ -43,13 +44,22 @@ function printSortBy(sortColumn, sortDirection, columns) {
   return resolveBackendSort(columns?.find(col => col.key === sortColumn) ?? { key: sortColumn }, sortDirection);
 }
 
-async function fetchAllRecords(apiFetch, entity, sortBy) {
+// ETP-6745: the grid's own query (useEntity `buildListQuery`) minus what only shapes the list page, so the
+// print holds the records the list is filtered to. The sort is the print's own `_sortBy`.
+function printFilterQuery(buildListQuery) {
+  const query = new URLSearchParams(buildListQuery?.());
+  for (const key of ['_sortBy', ...ATTR_NON_FILTER_PARAMS]) query.delete(key);
+  return query.toString();
+}
+
+async function fetchAllRecords(apiFetch, entity, sortBy, filterQuery) {
   let allRows = [];
   let start = 0;
   let hasMore = true;
 
   while (hasMore) {
-    const path = `/${entity}?_sortBy=${sortBy}&_startRow=${start}&_endRow=${start + BATCH - 1}`;
+    const rowWindow = `_sortBy=${sortBy}&_startRow=${start}&_endRow=${start + BATCH - 1}`;
+    const path = `/${entity}?${[rowWindow, filterQuery].filter(Boolean).join('&')}`;
     // ETP-5424 — a report export: opts out of apiFetch's default timeout like every other
     // export, so a slow page on a loaded backend fails the report only on a real error.
     const res = await apiFetch(path, { timeout: 0 });
@@ -67,16 +77,56 @@ async function fetchAllRecords(apiFetch, entity, sortBy) {
 // ---------------------------------------------------------------------------
 // Resolve raw API data to display values
 // ---------------------------------------------------------------------------
-function resolveRows(rawRows, columns) {
+// Empties the preview frame. A PDF blob cannot be written over, so that one is navigated away instead.
+function blankReportFrame(iframe, showingBlob) {
+  if (!iframe) return;
+  if (showingBlob) {
+    iframe.src = 'about:blank';
+    return;
+  }
+  try {
+    iframe.contentDocument.open();
+    iframe.contentDocument.close();
+  } catch { /* cross-origin safety */ }
+}
+
+// Column types Excel and CSV take as numbers; any other cell travels as the text the grid shows.
+const NUMERIC_TYPES = new Set(['amount', 'number', 'price', 'quantity', 'decimal', 'integer']);
+
+function toFiniteNumber(value) {
+  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+// ETP-6745: the value a data file (Excel, CSV) gets for a cell. A number where there is one to write: a numeric
+// column's value, or what `exportValue` gives for a column drawing its own words. Otherwise the words on screen.
+function dataValue(row, col, shown) {
+  if (col.exportText) return toFiniteNumber(col.exportValue?.(row)) ?? shown;
+  if (!NUMERIC_TYPES.has(col.type)) return shown;
+  const raw = row[col.key];
+  return toFiniteNumber(raw) ?? (typeof raw === 'string' ? raw : '');
+}
+
+// The report service accepts one entry per key.
+function uniqueColumns(columns) {
+  const unique = new Map();
+  for (const col of columns) if (!unique.has(col.key)) unique.set(col.key, col);
+  return [...unique.values()];
+}
+
+// ETP-6745: each row twice, `shown` (the grid's text, `gridCellText`) for preview, PDF and the offline preview,
+// and `data` for Excel and CSV. Only scalars keyed by column: the report service rejects anything else.
+function resolveRows(rawRows, columns, ctx) {
+  const listed = uniqueColumns(columns);
   return rawRows.map(row => {
-    const resolved = {};
-    for (const col of columns) {
-      const key = col.key;
-      let val = resolveIdentifier(row, key);
-      if (col.type === 'status') val = statusLabel(val);
-      resolved[key] = typeof val === 'object' ? '' : val ?? '';
+    const shown = {};
+    const data = {};
+    for (const col of listed) {
+      shown[col.key] = String(gridCellText(row, col, ctx));
+      data[col.key] = dataValue(row, col, shown[col.key]);
     }
-    return resolved;
+    return { shown, data };
   });
 }
 
@@ -90,16 +140,16 @@ function describeListingDesign(config) {
 // ---------------------------------------------------------------------------
 // The report service validates the same scalar column types. Hidden fields,
 // lookup objects and custom CSS are never sent to the renderer.
-const LIST_TYPES = new Set(['amount', 'number', 'price', 'quantity', 'decimal', 'integer', 'date', 'boolean']);
+// A date travels as the text already formatted, so it is a `string` column for the service.
+const LIST_TYPES = new Set([...NUMERIC_TYPES, 'boolean']);
+const DATA_FORMATS = new Set(['xlsx', 'csv']);
 
-function listingColumns(columns) {
-  const unique = new Map();
-  for (const { key, label, type } of columns) {
-    if (!unique.has(key)) {
-      unique.set(key, { key, label: label || key, type: LIST_TYPES.has(type) ? type : 'string' });
-    }
-  }
-  return [...unique.values()];
+function listingColumns(columns, isDataFile) {
+  return uniqueColumns(columns).map(({ key, label, type, exportValue }) => {
+    // Money a column draws by hand is an amount in data files, typed and at two decimals.
+    if (isDataFile && exportValue) return { key, label: label || key, type: 'amount' };
+    return { key, label: label || key, type: LIST_TYPES.has(type) ? type : 'string' };
+  });
 }
 
 // ---------------------------------------------------------------------------
@@ -114,7 +164,7 @@ function listingColumns(columns) {
 export default function ReportDrawer({
   open, onClose, windowName, columns, title,
   apiBaseUrl, entity, token, sortColumn, sortDirection,
-  activeFilters, rows: providedRows,
+  activeFilters, rows: providedRows, buildListQuery,
 }) {
   const ui = useUI();
   // The server localizes all exports. Keep the same labels for the offline preview.
@@ -142,6 +192,18 @@ export default function ReportDrawer({
   const [listingConfig, setListingConfig] = useState(undefined);
 
   const apiFetch = useApiFetch(apiBaseUrl);
+  // A string, so the fetch below re-runs only when the filters change.
+  const filterQuery = open ? printFilterQuery(buildListQuery) : '';
+  // The rows carry the grid's translated text. Read through a ref: the fetch must not re-run on a new function
+  // identity, only on what changes that text (language, tracked by `locale` and `yesLabel`, and currency).
+  const { locale } = useLocaleSwitch();
+  const sessionCurrency = useCurrency();
+  const cellContext = useRef(null);
+  cellContext.current = {
+    locale, ui, sessionCurrency, tMenu: useMenuLabel(), dictionary: useLocale(),
+    dateFormatter: createGridDateFormatter(locale || 'en_US'),
+  };
+  const yesLabel = ui('yes');
 
   // ETP-5988 — the organization's saved list design. Not behind the settings flag (it only hides the
   // page); nothing saved, or a failure, is null: printing a list never depends on this.
@@ -166,14 +228,22 @@ export default function ReportDrawer({
       title: title || ui('report'),
       filters: (activeFilters || []).map(({ label, value }) => ({ label, value: String(value ?? '') })),
     },
-    columns: listingColumns(columns || []),
-    rows: reportRows,
+    columns: listingColumns(columns || [], DATA_FORMATS.has(format)),
+    rows: reportRows.map(row => (DATA_FORMATS.has(format) ? row.data : row.shown)),
   }, { fetchReport: apiFetch, translate: ui }), [windowName, listingConfig, title, ui, activeFilters, columns, reportRows, apiFetch]);
+
+  const previewHtmlRef = useRef('');
+  const pdfUrl = useRef(null);
+  const activeExport = useRef(null);
+  const releasePdf = useCallback(() => {
+    if (pdfUrl.current) URL.revokeObjectURL(pdfUrl.current);
+    pdfUrl.current = null;
+  }, []);
 
   // Fetch all records when drawer opens
   useEffect(() => {
     if (open && Array.isArray(providedRows)) {
-      setReportRows(resolveRows(providedRows, columns || []));
+      setReportRows(resolveRows(providedRows, columns || [], cellContext.current));
       setFetchingData(false);
       setError(null);
       return;
@@ -186,12 +256,21 @@ export default function ReportDrawer({
 
     let cancelled = false;
     setFetchingData(true);
+    // Rows of a previous query must never be shown or exported as the current one's, nor its rendering.
+    setReportRows(null);
+    // A PDF or a late export of the previous query must not outlive it either.
+    blankReportFrame(iframeRef.current, Boolean(pdfUrl.current));
+    releasePdf();
+    previewHtmlRef.current = '';
+    activeExport.current = null;
+    setLoading(false);
+    setActiveFormat('preview');
     setError(null);
 
-    fetchAllRecords(apiFetch, entity, printSortBy(sortColumn, sortDirection, columns))
+    fetchAllRecords(apiFetch, entity, printSortBy(sortColumn, sortDirection, columns), filterQuery)
       .then(rows => {
         if (cancelled) return;
-        const resolved = resolveRows(rows, columns || []);
+        const resolved = resolveRows(rows, columns || [], cellContext.current);
         setReportRows(resolved);
         setFetchingData(false);
       })
@@ -202,7 +281,7 @@ export default function ReportDrawer({
       });
 
     return () => { cancelled = true; };
-  }, [open, apiBaseUrl, apiFetch, entity, token, sortColumn, sortDirection, columns, providedRows]);
+  }, [open, apiBaseUrl, apiFetch, entity, token, sortColumn, sortDirection, columns, providedRows, filterQuery, yesLabel, locale, sessionCurrency]);
 
   // ETP-5300 (Lea's QA comment) — the drawer is never unmounted between opens
   // (ListView always renders it; only `shouldRender` toggles), so `activeFormat`
@@ -211,13 +290,6 @@ export default function ReportDrawer({
   useEffect(() => { if (open) setActiveFormat('preview'); }, [open]);
 
   // Store preview HTML so we can re-render and print reliably
-  const previewHtmlRef = useRef('');
-  const pdfUrl = useRef(null);
-  const activeExport = useRef(null);
-  const releasePdf = useCallback(() => {
-    if (pdfUrl.current) URL.revokeObjectURL(pdfUrl.current);
-    pdfUrl.current = null;
-  }, []);
 
   useEffect(() => {
     if (!open) setLoading(false);
@@ -232,7 +304,9 @@ export default function ReportDrawer({
   useEffect(() => {
     if (!open || fetchingData || !reportRows || listingConfig === undefined || !iframeRef.current || activeFormat !== 'preview') return;
 
+    // A render still in flight when its rows are replaced must not reach the frame.
     const writeToIframe = (html) => {
+      if (cancelled) return;
       previewHtmlRef.current = html;
       const iframe = iframeRef.current;
 
@@ -278,7 +352,7 @@ export default function ReportDrawer({
             : '';
           const headerCells = cols.map(c => `<th>${escapeHtml(c.label || c.key)}</th>`).join('');
           // Sonar S4624 — row cells built apart so no template literal is nested in another.
-          const rowCells = r => cols.map(c => `<td>${escapeHtml(r[c.key])}</td>`).join('');
+          const rowCells = r => cols.map(c => `<td>${escapeHtml(r.shown[c.key] ?? '')}</td>`).join('');
           const bodyRows = reportRows.map(r => `<tr>${rowCells(r)}</tr>`).join('');
           const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>${resolveListingCss(listingConfig, REPORT_CSS)}</style></head><body><div class="report-container"><div class="report-header"><div><div class="report-title">${escapeHtml(title || ui('report'))}</div></div><div class="report-meta"><div>${now}</div><div>${reportRows.length} ${escapeHtml(reportLabels.recordsLabel)}</div></div></div>${filtersHtml}<table class="report-table"><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table><div class="report-footer"><div class="report-summary">${escapeHtml(reportLabels.totalLabel)}: ${reportRows.length} ${escapeHtml(reportLabels.recordsLabel)}</div><div>${escapeHtml(reportLabels.generatedByLabel)}</div></div></div></body></html>`;
           writeToIframe(html);

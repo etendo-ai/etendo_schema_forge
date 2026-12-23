@@ -97,7 +97,7 @@ describe('ReportDrawer', () => {
     await waitFor(() => expect(preview()).toBeDefined());
     const payload = JSON.parse(preview()[1].body);
     expect(payload.columns).toEqual(BASE_PROPS.columns);
-    expect(payload.rows).toEqual([{ documentNo: 'SO-001', grandTotal: 100 }]);
+    expect(payload.rows).toEqual([{ documentNo: 'SO-001', grandTotal: '100,00' }]);
   });
 
   it('renders the report title when open', async () => {
@@ -457,7 +457,7 @@ describe('ReportDrawer — ETP-5300 translated report labels (Lea QA follow-up)'
     expect(request).toEqual({
       kind: 'listing', format: 'html', spec: 'sales-order', locale: 'es_ES',
       meta: { title: BASE_PROPS.title, filters: [] },
-      columns: BASE_PROPS.columns, rows: [{ documentNo: 'SO-001', grandTotal: 100 }],
+      columns: BASE_PROPS.columns, rows: [{ documentNo: 'SO-001', grandTotal: '100,00' }],
     });
     const meta = buildPrintable(request).data.meta;
     expect(meta.generatedByLabel).toBe('Generado por Etendo');
@@ -604,22 +604,231 @@ describe('ReportDrawer — data fetch sort term', () => {
     expect(await sentSortBy({ sortColumn: 'col', sortDirection, columns: undefined })).toBe(expected);
   });
 
-  it('sends the same _sortBy on every page past the first batch of 200', async () => {
+  it.each([
+    ['a short third page ends the fetch', 400, ['0', '200', '400']],
+    ['endless full pages stop at the 10,000 row cap', Infinity, Array.from({ length: 50 }, (_, i) => String(i * 200))],
+  ])('sends the same _sortBy and filters on every page past the first batch of 200: %s', async (_name, lastStart, starts) => {
     const page = (n, from) => Array.from({ length: n }, (_, i) => ({ id: `r${from + i}`, documentNo: `D${from + i}` }));
     mockFetch.mockImplementation((url) => {
       if (url.includes('/api/reports/printables')) return Promise.resolve({ ok: false });
       const start = Number(new URL(url, 'http://x').searchParams.get('_startRow'));
-      const rows = start < 400 ? page(200, start) : page(7, start);
+      const rows = start < lastStart ? page(200, start) : page(7, start);
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: rows } }) });
     });
-    render(<ReportDrawer {...BASE_PROPS} sortColumn="documentNo" sortDirection="desc" />);
-    let pageUrls;
+    render(<ReportDrawer {...BASE_PROPS} sortColumn="documentNo" sortDirection="desc"
+      buildListQuery={() => new URLSearchParams('criteria=%5B1%5D')} />);
+    const total = lastStart === Infinity ? 10000 : 407;
+    await waitFor(() => expect(screen.getByText(`${total} records`)).toBeInTheDocument(), { timeout: 10000 });
+    const params = mockFetch.mock.calls.map(([u]) => u)
+      .filter(u => typeof u === 'string' && u.includes('_startRow='))
+      .map(u => new URL(u, 'http://x').searchParams);
+    expect(params.map(p => p.get('_startRow'))).toEqual(starts);
+    expect(params.map(p => p.get('_sortBy'))).toEqual(starts.map(() => 'documentNo desc'));
+    expect(params.map(p => p.get('criteria'))).toEqual(starts.map(() => '[1]'));
+  }, 20000);
+
+  it('sends the grid filters with its own _sortBy and drops the params that only shape the list page', async () => {
+    const gridQuery = 'criteria=%5B1%5D&active=true&_sortBy=other&attrGrid=true&attrSortDef=x&attrSortDir=asc';
+    render(<ReportDrawer {...BASE_PROPS} buildListQuery={() => new URLSearchParams(gridQuery)} />);
+    let url;
     await waitFor(() => {
-      pageUrls = mockFetch.mock.calls.map(([u]) => u).filter(u => typeof u === 'string' && u.includes('_startRow='));
-      expect(pageUrls).toHaveLength(3);
+      url = mockFetch.mock.calls.map(([u]) => u).find(u => typeof u === 'string' && u.includes('_startRow='));
+      expect(url).toBeDefined();
     });
-    const params = pageUrls.map(u => new URL(u, 'http://x').searchParams);
-    expect(params.map(p => p.get('_startRow'))).toEqual(['0', '200', '400']);
-    expect(params.map(p => p.get('_sortBy'))).toEqual(['documentNo desc', 'documentNo desc', 'documentNo desc']);
+    const params = new URL(url, 'http://x').searchParams;
+    expect([...params.keys()]).toEqual(['_sortBy', '_startRow', '_endRow', 'criteria', 'active']);
+    expect(params.get('criteria')).toBe('[1]');
+    expect(params.get('_sortBy')).toBe('creationDate desc');
   });
+});
+
+describe('ReportDrawer — list filters drive the refetch', () => {
+  // Stable identities, as ListView's memoised columns are: only the filter query may change.
+  const PROPS = { ...BASE_PROPS, activeFilters: [] };
+  const query = (value) => () => new URLSearchParams({ criteria: value });
+  const ok = (ids) => ({ ok: true, json: () => Promise.resolve({ response: { data: ids.map(id => ({ id, documentNo: id })) } }) });
+  let listResponses;
+
+  const listUrls = () => mockFetch.mock.calls.map(([u]) => u)
+    .filter(u => typeof u === 'string' && u.includes('_startRow='));
+  const exportButtons = () => ['preview', 'pdf', 'excel', 'csv', 'print'].map(k => screen.getByText(k).closest('button'));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listResponses = [];
+    mockFetch.mockImplementation((url) => {
+      if (url === '/api/reports/printables') {
+        return Promise.resolve({ ok: true, text: () => Promise.resolve('<html><body>rendered</body></html>') });
+      }
+      if (url.includes('_startRow=')) return Promise.resolve(listResponses.shift() ?? ok(['A', 'B']));
+      return Promise.resolve(ok([]));
+    });
+  });
+
+  it('refetches only when the query output changes, not when the builder is merely recreated', async () => {
+    const { rerender } = render(<ReportDrawer {...PROPS} buildListQuery={query('one')} />);
+    await waitFor(() => expect(screen.getByText('2 records')).toBeInTheDocument());
+
+    rerender(<ReportDrawer {...PROPS} buildListQuery={query('one')} />);
+    await waitFor(() => expect(screen.getByText('excel').closest('button')).not.toBeDisabled());
+    expect(listUrls()).toHaveLength(1);
+
+    listResponses.push(ok(['C']));
+    rerender(<ReportDrawer {...PROPS} buildListQuery={query('two')} />);
+    await waitFor(() => expect(screen.getByText('1 records')).toBeInTheDocument());
+    expect(listUrls().map(u => new URL(u, 'http://x').searchParams.get('criteria'))).toEqual(['one', 'two']);
+  });
+
+  it('drops the previous rows while refetching and keeps exports disabled when that refetch fails', async () => {
+    const frameText = () => screen.getByTitle('Report Preview').contentDocument.documentElement?.textContent ?? '';
+    const { rerender } = render(<ReportDrawer {...PROPS} buildListQuery={query('one')} />);
+    await waitFor(() => exportButtons().forEach(b => expect(b).not.toBeDisabled()));
+    await waitFor(() => expect(frameText()).toContain('rendered'));
+
+    let failRefetch;
+    listResponses.push(new Promise((_resolve, reject) => { failRefetch = reject; }));
+    rerender(<ReportDrawer {...PROPS} buildListQuery={query('two')} />);
+    await waitFor(() => expect(screen.getByText('loadingAllRecords')).toBeInTheDocument());
+    expect(screen.queryByText('2 records')).not.toBeInTheDocument();
+    exportButtons().forEach(b => expect(b).toBeDisabled());
+    expect(frameText()).not.toContain('rendered');
+
+    failRefetch(new Error('boom'));
+    await waitFor(() => expect(screen.queryByText('loadingAllRecords')).not.toBeInTheDocument());
+    expect(screen.queryByText('2 records')).not.toBeInTheDocument();
+    exportButtons().forEach(b => expect(b).toBeDisabled());
+  });
+
+  it('prints the provided rows without fetching, whatever the list query says', async () => {
+    const rows = [{ id: 'P1', documentNo: 'P1' }];
+    const { rerender } = render(<ReportDrawer {...PROPS} rows={rows} buildListQuery={query('one')} />);
+    await waitFor(() => expect(screen.getByText('1 records')).toBeInTheDocument());
+
+    rerender(<ReportDrawer {...PROPS} rows={rows} buildListQuery={query('two')} />);
+    expect(screen.getByText('1 records')).toBeInTheDocument();
+    expect(listUrls()).toEqual([]);
+  });
+});
+
+// Every export path prints the text the grid cell shows; Excel and CSV keep amounts as numbers.
+describe('ReportDrawer — cells read as the grid shows them (ETP-6745)', () => {
+  const columns = [
+    { key: 'posted', column: 'Posted', type: 'boolean', badge: true,
+      badgeLabels: { true: { es_ES: 'Contabilizado', en_US: 'Posted' }, false: { es_ES: 'Sin contabilizar', en_US: 'Not posted' } } },
+    { key: 'level', type: 'enum', enumLabels: { S: 'Subaccount' } },
+    { key: 'date', type: 'date' },
+    { key: 'done', type: 'percent' },
+    { key: 'total', type: 'amount' },
+    { key: 'custom', type: 'custom', render: () => null, exportText: (row) => `pill ${row.level}` },
+  ];
+  const rows = [
+    { id: '1', posted: 'N', level: 'S', date: '2026-03-12', done: null, total: 1234.5 },
+    { id: '2', posted: 'E', level: 'S', date: null, done: 40, total: null },
+  ];
+  const DATE = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(new Date('2026-03-12T00:00:00'));
+  const SHOWN = [
+    ['Not posted', 'Subaccount', DATE, '0%', '1.234,50', 'pill S'],
+    ['postedStatusError', 'Subaccount', '—', '40%', '—', 'pill S'],
+  ];
+
+  // Serves `records` as the list and keeps the body of every render request, by format.
+  function serve(records, { serviceUp = true } = {}) {
+    const sent = {};
+    mockFetch.mockImplementation((url, options) => {
+      if (url === '/api/reports/printables') {
+        const request = JSON.parse(options.body);
+        sent[request.format] = request;
+        return Promise.resolve(serviceUp
+          ? { ok: true, text: () => Promise.resolve('<html></html>'), blob: () => Promise.resolve(new Blob(['x'])) }
+          : { ok: false, status: 503 });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: records } }) });
+    });
+    return sent;
+  }
+
+  // The request each format sends, as the drawer builds it.
+  async function requestsFor(records, shownColumns) {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    const sent = serve(records);
+    render(<ReportDrawer {...BASE_PROPS} columns={shownColumns} />);
+    await waitFor(() => expect(sent.html).toBeDefined());
+    for (const [format, label] of [['xlsx', 'excel'], ['csv', 'csv']]) {
+      await waitFor(() => expect(screen.getByText(label).closest('button')).toBeEnabled());
+      await user.click(screen.getByText(label));
+      await waitFor(() => expect(sent[format]).toBeDefined());
+    }
+    return sent;
+  }
+
+  // What the report server renders from a request: its own template over the request's data.
+  function serverRender(request) {
+    const { template, data } = buildPrintable(request);
+    const names = [...template.helpers.matchAll(/^function\s+(\w+)\s*\(/gm)].map((m) => m[1]);
+    const helpers = new Function(`${template.helpers}\nreturn { ${names.join(', ')} };`)();
+    const hb = Handlebars.create();
+    Object.entries(helpers).forEach(([name, fn]) => hb.registerHelper(name, fn));
+    return hb.compile(template.content)(data);
+  }
+
+  const tableText = (html) => [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('tbody tr')]
+    .map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.trim()));
+  const csvLines = (request) => serverRender(request).split('\n').slice(1, -1);
+  const expectScalarCellsPerColumn = (request) => request.rows.forEach((row) => {
+    expect(Object.keys(row)).toEqual(request.columns.map(c => c.key));
+    Object.values(row).forEach(value => expect(['string', 'number']).toContain(typeof value));
+  });
+
+  it('in the server listing, with typed amounts in Excel and CSV', async () => {
+    const sent = await requestsFor(rows, columns);
+    Object.values(sent).forEach(expectScalarCellsPerColumn);
+    expect(tableText(serverRender(sent.html))).toEqual(SHOWN);
+    const xlsx = serverRender(sent.xlsx);
+    expect(tableText(xlsx)[0][4]).toBe('1234.5');
+    expect(xlsx).toContain('data-cell-type="number"');
+    expect(csvLines(sent.csv))
+      .toEqual([`Not posted;Subaccount;${DATE};0%;1234,50;pill S`, 'postedStatusError;Subaccount;—;40%;;pill S']);
+  }, 20000);
+
+  it('never turns a resolved "no" into "yes" in the server template', async () => {
+    const sent = serve([{ id: '1', flag: false }, { id: '2', flag: 'Y' }]);
+    render(<ReportDrawer {...BASE_PROPS} columns={[{ key: 'flag', type: 'boolean' }]} />);
+    await waitFor(() => expect(sent.html).toBeDefined());
+    const html = serverRender(sent.html);
+    expect(tableText(html)).toEqual([['no'], ['yes']]);
+    expect(html).toContain('<span class="no">no</span>');
+  });
+
+  it('in the HTML fallback used without the report service', async () => {
+    serve(rows, { serviceUp: false });
+    render(<ReportDrawer {...BASE_PROPS} columns={columns} />);
+    const cells = () => [...(screen.getByTitle('Report Preview').contentDocument.querySelectorAll('tbody td'))];
+    await waitFor(() => expect(cells()).toHaveLength(12));
+    expect(cells().map(c => c.textContent)).toEqual(SHOWN.flat());
+  });
+
+  it('writes a cell with its own words as a number in data files only when the column gives one', async () => {
+    const pill = {
+      exportText: (row) => (row.total == null ? '=Paid' : `${row.total} EUR`),
+      exportValue: (row) => row.total,
+    };
+    const money = [
+      { key: 'pill', type: 'custom', render: () => null, ...pill },
+      { key: 'total', type: 'amount', ...pill },
+      { key: 'words', type: 'amount', exportText: (row) => `about ${row.total ?? 'nothing'}` },
+    ];
+    const sent = await requestsFor([{ id: '1', total: -106 }, { id: '2', total: 0 }, { id: '3', total: null }], money);
+
+    const words = ['about -106', 'about 0', 'about nothing'];
+    expect(tableText(serverRender(sent.html)))
+      .toEqual(['-106 EUR', '0 EUR', '=Paid'].map((t, i) => [t, t, words[i]]));
+    const xlsx = serverRender(sent.xlsx);
+    expect(tableText(xlsx)).toEqual([['-106', '-106', words[0]], ['0', '0', words[1]], ['=Paid', '=Paid', words[2]]]);
+    expect(xlsx.match(/data-cell-type="number"/g)).toHaveLength(4);
+    expect(csvLines(sent.csv))
+      .toEqual([`-106,00;-106,00;${words[0]}`, `0,00;0,00;${words[1]}`, `'=Paid;'=Paid;${words[2]}`]);
+  }, 20000);
 });

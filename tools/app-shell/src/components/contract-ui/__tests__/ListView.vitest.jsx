@@ -64,15 +64,17 @@ vi.mock('react-router-dom', () => ({
 // can drive expandMultiFieldColumns's per-locale `labels` resolution (CHANGE 2).
 let currentLocale = 'en_US';
 vi.mock('@/i18n', () => ({
-  useLabel: () => (key) => key,
+  // Stable identity, as the real hook's: ListView memoises the print columns on it.
+  useLabel: (() => { const t = (key) => key; return () => t; })(),
   useMenuLabel: () => (key, { field } = {}) => field ? null : key,
   useUI: () => (key) => key,
   useLocaleSwitch: () => ({ locale: currentLocale, setLocale: vi.fn() }),
 }));
 
-// Mock useEntity hook
+// Mock useEntity hook. `buildListQuery` reflects the filter ListView handed the hook.
 vi.mock('@/hooks/useEntity', () => ({
-  useEntity: () => ({
+  useEntity: (_entity, _id, options) => ({
+    buildListQuery: () => new URLSearchParams(options?.baseFilter ?? ''),
     items: [],
     loading: false,
     loadingMore: false,
@@ -95,8 +97,12 @@ vi.mock('@/components/layout/FavoritesContext', () => ({
 }));
 
 // Mock sub-components
+let capturedReportDrawerProps = null;
 vi.mock('../ReportDrawer.jsx', () => ({
-  default: () => null,
+  default: (props) => {
+    capturedReportDrawerProps = props;
+    return null;
+  },
 }));
 vi.mock('../DocumentPrintDrawer.jsx', () => ({
   default: () => null,
@@ -193,6 +199,22 @@ describe('ListView', () => {
   it('renders without crashing with minimal props', () => {
     render(<ListView {...defaultProps} />);
     expect(screen.getByTestId('list-view')).toBeInTheDocument();
+  });
+
+  it('gives the print drawer the query builder of the filtered list', () => {
+    const criteria = [{ fieldName: 'documentStatus', operator: 'equals', value: 'CO' }];
+    render(<ListView {...defaultProps} baseFilter={`criteria=${encodeURIComponent(JSON.stringify(criteria))}`} />);
+    const query = capturedReportDrawerProps.buildListQuery();
+    expect(JSON.parse(query.get('criteria'))).toEqual(criteria);
+  });
+
+  it('keeps the print drawer columns identity across a re-render', () => {
+    const props = { ...defaultProps, initialColumns: [{ key: 'name', column: 'Name' }] };
+    const { rerender } = render(<ListView {...props} />);
+    const { columns } = capturedReportDrawerProps;
+    expect(columns.map(c => c.key)).toEqual(['name']);
+    rerender(<ListView {...props} />);
+    expect(capturedReportDrawerProps.columns).toBe(columns);
   });
 
   it('renders the new record button by default', () => {

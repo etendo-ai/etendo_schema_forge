@@ -69,14 +69,20 @@ export function fiscalStatusConfig(status) {
   return CONFIG[status];
 }
 
+/** The text the badge shows for a status, for consumers that need it without the pill (the list export). */
+export function fiscalStatusText(status, ui) {
+  if (!status) return '\u2014';
+  const cfg = fiscalStatusConfig(status);
+  return cfg ? ui(cfg.key) : status;
+}
+
 export function FiscalStatusBadge({ status, loading, 'data-testid': testId }) {
   const ui = useUI();
   if (loading) {
     return <span data-testid={testId} style={{ display: 'inline-block', height: 16, width: 52, borderRadius: 8, background: 'hsl(var(--muted))', animation: 'pulse 1.5s ease-in-out infinite' }} />;
   }
   if (!status) return <span data-testid={testId} style={{ color: 'hsl(var(--text-disabled))', fontSize: 12 }}>—</span>;
-  const cfg = fiscalStatusConfig(status);
-  const tone = TONE_STYLE[cfg?.tone ?? 'neutral'];
+  const tone = TONE_STYLE[fiscalStatusConfig(status)?.tone ?? 'neutral'];
   return (
     <span data-testid={testId} style={{
       // Same 24px label as the core StatusTag (12px/16px, regular); the border is part of the padding.
@@ -92,7 +98,7 @@ export function FiscalStatusBadge({ status, loading, 'data-testid': testId }) {
       border: `1px solid ${tone.borderColor}`,
       whiteSpace: 'nowrap',
     }}>
-      {cfg ? ui(cfg.key) : status}
+      {fiscalStatusText(status, ui)}
     </span>
   );
 }
