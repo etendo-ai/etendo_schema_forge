@@ -23,7 +23,7 @@ import {
   agingAmountFields, agingBracketColumns, agingBracketDefaults, agingBracketsError, agingExportScope, agingFilterRows, agingInitialState, agingNextSort,
   agingQueryParams, agingRequestBody, agingShortcuts, agingSortRows, agingSource, agingTotals,
 } from './agingReport.js';
-import { ERROR_KEYS, ExportButtons, ReportChips, ReportError, ReportToolbar, baseChips, downloadRender, pick, queryErrorText, syncReportUrl } from './reportChrome.jsx';
+import { ERROR_KEYS, ExportButtons, ReportChips, ReportError, ReportFreshness, ReportToolbar, baseChips, downloadRender, pick, queryErrorText, syncReportUrl } from './reportChrome.jsx';
 
 /**
  * ETP-6631 — the interactive aging report (`body: 'aging'`, behind `treasury-aging-reports`): the open amounts of each
@@ -93,8 +93,8 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
     select: (answer) => answer?.response ?? null,
   }), [reportSource]);
   // The first request waits for the accounting schema (one light request), so it never runs on the handler's own guess.
-  const { data: answer, loading, error, errorCode, settled } = useReportQuery(report.id, queryParams, {
-    locale,
+  const { data: answer, loading, error, errorCode, settled, asOf, refresh } = useReportQuery(report.id, queryParams, {
+    locale, cache: true,
     endpoint,
     required: AGING_REQUIRED,
     enabled: !defaults.loading && !bracketsError,
@@ -231,6 +231,7 @@ export default function DynamicAgingView({ report, onBack, selectedOrgId, roleOr
       <div className="flex items-center gap-2">
         <h2 className="text-base font-semibold" data-testid="DynamicReportView__title">{title}</h2>
         {loading && <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicReportView__loading" />}
+        <ReportFreshness data={data} asOf={asOf} onRefresh={refresh} data-testid="ReportFreshness__aging" />
       </div>
       <ReportChips chips={chips} ui={ui} onClear={userChange} enabled={layout.chips} data-testid="ReportChips__aging" />
       {shownError && <ReportError className="mb-3" testId="DynamicReportView__error" data-testid="ReportError__aging">{shownError}</ReportError>}

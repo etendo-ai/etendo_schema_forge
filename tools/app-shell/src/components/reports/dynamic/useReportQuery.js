@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { isNetworkError } from '@etendo-ai/app-shell-core/auth';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 
@@ -21,6 +21,52 @@ function errorCodeOf(status, body) {
   return body?.code ? String(body.code).toLowerCase() : `http_${status}`;
 }
 
+/** How much `cache` keeps: a report's worst case is about 86 MB. */
+const CACHE_MAX_ANSWERS = 10;
+const CACHE_MAX_ROWS = 40000;
+
+/** Rows of an answer: every top-level array (`rows`, `openingRows`, the aging report's `data`...). */
+const sizeOf = (data) => Object.values(data ?? {}).reduce((n, v) => n + (Array.isArray(v) ? v.length : 0), 0);
+
+/** The answers of one open report, the least recently used first. */
+function createAnswerCache() {
+  const entries = new Map(); // key -> { scope, params, data, asOf, size }
+  const use = (key, entry) => {
+    entries.delete(key);
+    entries.set(key, entry);
+  };
+  return {
+    clear: () => entries.clear(),
+    put(key, entry) {
+      use(key, { ...entry, size: sizeOf(entry.data) });
+      let rows = [...entries.values()].reduce((n, e) => n + e.size, 0);
+      for (const [oldest, { size }] of entries) {
+        // The last one is on screen: it stays whatever its size.
+        if (entries.size === 1 || (entries.size <= CACHE_MAX_ANSWERS && rows <= CACHE_MAX_ROWS)) break;
+        entries.delete(oldest);
+        rows -= size;
+      }
+    },
+    /** The answer kept for `key`, or one `narrow` can cut down to `params`; null = ask the server. */
+    find(key, { scope, params, narrow }) {
+      const exact = entries.get(key);
+      if (exact) {
+        use(key, exact);
+        return exact;
+      }
+      if (!narrow) return null;
+      for (const [baseKey, base] of [...entries].reverse()) {
+        const data = base.scope === scope ? narrow(base.data, base.params, params) : null;
+        if (data) {
+          use(baseKey, base);
+          return { data, asOf: base.asOf };
+        }
+      }
+      return null;
+    },
+  };
+}
+
 /**
  * POST /api/reports/:id/query for the interactive view (ETP-6080 F7).
  *
@@ -39,27 +85,49 @@ function errorCodeOf(status, body) {
  * where `body(params, { locale, limit })` builds the JSON sent and `select(answer)` picks the data out of the answer (the
  * Tax Report POSTs straight to its NEO handler, which `/query` cannot run). Absent: `/api/reports/:id/query`, unchanged.
  *
- * Returns `{ data, loading, error, errorCode, settled }`: `error` is a displayable message (a network failure
+ * ETP-6601: `cache` keeps the good answers while the report is open (never across reports, roles or companies): a change
+ * back to one of them answers at once, with no request. `narrow(data, baseParams, params)` may also answer from a kept
+ * one that covers the new params (`narrowReport.js`), or return null. Only for a view that offers `refresh`: the data is
+ * as old as `asOf` says.
+ *
+ * Returns `{ data, asOf, loading, error, errorCode, settled, refresh, refreshes }`: `asOf` is when the data shown was
+ * answered (ms), `refresh()` drops what is kept and asks again, `refreshes` counts those calls; `error` is a displayable message (a network failure
  * carries its own translated one), `errorCode` the class (`network`, `org_access_denied`, `http_500`),
  * `settled` a counter that moves once per answered request (success or failure), never on abort.
  */
-export function useReportQuery(reportId, params, { locale, limit, enabled = true, required = REQUIRED_QUERY_PARAMS, debounceMs = QUERY_DEBOUNCE_MS, endpoint = null } = {}) {
+export function useReportQuery(reportId, params, { locale, limit, enabled = true, required = REQUIRED_QUERY_PARAMS, debounceMs = QUERY_DEBOUNCE_MS, endpoint = null, cache = false, narrow = null } = {}) {
   const apiFetch = useApiFetch('');
   // Read when the request fires, like the params: a view rebuilds the object on every render.
   const endpointRef = useRef(endpoint);
   endpointRef.current = endpoint;
   const endpointUrl = endpoint?.url ?? null;
-  const [state, setState] = useState({ data: null, loading: false, error: null, errorCode: null, settled: 0 });
+  const [state, setState] = useState({ data: null, asOf: null, loading: false, error: null, errorCode: null, settled: 0 });
   // Params compared by value: the view rebuilds the object on every render.
   const paramsKey = JSON.stringify(params ?? {});
   const paramsRef = useRef(params);
   paramsRef.current = params;
+  const narrowRef = useRef(narrow);
+  narrowRef.current = narrow;
+  const [answers] = useState(createAnswerCache);
+  const [refreshes, setRefreshes] = useState(0);
+  const refresh = useCallback(() => {
+    answers.clear();
+    setRefreshes((n) => n + 1);
+  }, [answers]);
   const canRun = Boolean(enabled && reportId) && isQueryReady(params, required);
 
   useEffect(() => {
     if (!canRun) {
       // A pending request was aborted by the cleanup: nothing is loading any more.
       setState((s) => (s.loading ? { ...s, loading: false } : s));
+      return undefined;
+    }
+    const scope = JSON.stringify([reportId, endpointUrl, locale, limit]);
+    const key = `${scope}|${paramsKey}`;
+    const sent = paramsRef.current;
+    const kept = cache ? answers.find(key, { scope, params: sent, narrow: narrowRef.current }) : null;
+    if (kept) {
+      setState((s) => ({ data: kept.data, asOf: kept.asOf, loading: false, error: null, errorCode: null, settled: s.settled + 1 }));
       return undefined;
     }
     const controller = new AbortController();
@@ -80,7 +148,9 @@ export function useReportQuery(reportId, params, { locale, limit, enabled = true
           return;
         }
         const data = target?.select ? target.select(body) : body;
-        setState((s) => ({ data, loading: false, error: null, errorCode: null, settled: s.settled + 1 }));
+        const asOf = Date.now();
+        if (cache) answers.put(key, { scope, params: sent, data, asOf });
+        setState((s) => ({ data, asOf, loading: false, error: null, errorCode: null, settled: s.settled + 1 }));
       } catch (err) {
         if (controller.signal.aborted || err?.name === 'AbortError') return;
         setState((s) => ({
@@ -96,7 +166,7 @@ export function useReportQuery(reportId, params, { locale, limit, enabled = true
       clearTimeout(timer);
       controller.abort();
     };
-  }, [apiFetch, reportId, paramsKey, locale, limit, canRun, debounceMs, endpointUrl]);
+  }, [apiFetch, reportId, paramsKey, locale, limit, canRun, debounceMs, endpointUrl, cache, answers, refreshes]);
 
-  return state;
+  return { ...state, refresh, refreshes };
 }
