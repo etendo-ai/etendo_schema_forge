@@ -20543,6 +20543,8 @@
     "copilotBackToProfiles": "Volver a agentes",
     "copilotAttachFile": "Adjuntar archivo",
     "copilotDropFilesHere": "Soltá los archivos acá",
+    "copilotNewMessagesOne": "1 mensaje nuevo",
+    "copilotNewMessagesMany": "{count} mensajes nuevos",
     "copilotInsertEmoji": "Insertar emoji",
     "copilotInputHint": "Intro para enviar, Mayús+Intro o Alt+Intro para una nueva línea",
     "copilotConversations": "Conversaciones",

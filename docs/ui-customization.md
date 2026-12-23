@@ -117,7 +117,9 @@ and a release is consumed here.
   unsuffixed alias: it never collides with a component or a browser global (`Link`, `File`,
   `Image`).
 - **Weight: Regular.** It is the default (`IconContext` in `src/main.jsx`), so pass no `weight`.
-  The only exception is the Navigation Rail, which draws its active entry with `weight="fill"`.
+  The only exceptions are the Navigation Rail, which draws its active entry with `weight="fill"`,
+  and the ValerIA "new conversation" plus (panel header and conversation list), `weight="bold"`
+  because the 1px line blurs at 16px and reads as disabled.
 - **Size and colour:** size with Tailwind classes (`h-4 w-4`, `size-5`) or `size`, colour with
   `text-*` (the glyph is `currentColor`). An icon with no size is 24px. Phosphor ignores
   `strokeWidth`; do not pass it.
