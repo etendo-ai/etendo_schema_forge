@@ -323,16 +323,17 @@ Dev only: `report_opened` fires twice per load under React StrictMode. The telem
 Emitted by the agent chat through `components/copilot/copilotTelemetry.js` (`trackCopilotEvent`),
 for the open → send → rate funnel of etendo-kpis `agentic-usage` (`docs/agentic-usage-plan.md` §1.5).
 Every event carries only `target` and `conversationId`; never message text, comment text or a record
-id. `target` is a closed list in `payload.js` (`ENUM_EVENT_PROPERTY_VALUES`: `agent-chat`,
-`page-help`; any other value is dropped). `conversationId` is the conversation's external id
+id. `target` is a closed list in `payload.js` (`ENUM_EVENT_PROPERTY_VALUES`: `agent-chat` only;
+any other value is dropped). Events recorded before the floating page-help suggestion was removed
+(ETP-6919) may carry `page-help`. `conversationId` is the conversation's external id
 (`ETCOP_CONVERSATION.EXTERNAL_ID`, a random UUID, 36 characters, under the gateway's opaque-value
 scrub); it is the same value as the BFF's `ai.agent.message` `session_key`, so Mixpanel and
 `ETGO_USAGE_EVENT` join on it. Both keys are in `SAFE_EVENT_PROPERTY_KEYS`.
 
 | Event | When | Properties |
 |-------|------|-----------|
-| `copilot_panel_opened` | Once per closed → open transition of the panel (`CopilotProvider`); opening it while already open is not a new one | `target` (`page-help` when opened from the floating page-help suggestion, else `agent-chat`), `conversationId` (the conversation open at that moment, possibly a new empty one) |
-| `copilot_session_started` | The first user message of a conversation, once per conversation; continuing a reopened conversation that already has user messages sends none | `target` (`page-help` when the message is the page-help suggestion, else `agent-chat`), `conversationId` |
+| `copilot_panel_opened` | Once per closed → open transition of the panel (`CopilotProvider`); opening it while already open is not a new one | `target` (`agent-chat`), `conversationId` (the conversation open at that moment, possibly a new empty one) |
+| `copilot_session_started` | The first user message of a conversation, once per conversation; continuing a reopened conversation that already has user messages sends none | `target` (`agent-chat`), `conversationId` |
 | `copilot_task_resolved` | A thumbs up was saved on a reply | `target` (`agent-chat`), `conversationId` |
 | `copilot_correction_needed` | A thumbs down was saved on a reply | `target` (`agent-chat`), `conversationId` |
 

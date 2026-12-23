@@ -665,7 +665,7 @@ GET /api/v1/contacts/{id}/contacts?filter[phone][contains]=555
 
 **Custom fields.** A resource with custom fields also accepts `filter[custom_fields.<code>]` (and `filter[custom_fields.<code>][<operator>]`) and `sort=custom_fields.<code>` (or `-custom_fields.<code>`), with their own operators per type ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields)). They count towards the 20-filter limit; only one custom field can be sorted by and it must be listed first (the remaining sort keys order the ties).
 
-**Sort stability.** When `sort` is given the gateway appends `id` as a tie-breaker, so records with equal keys do not move between pages. Without `sort`, the gateway sends no order: a top-level list uses NEO's default (by `id`, stable). A child list (for example `lines`) follows the document's own order (the tab's order such as the line number); NEO applies that default only when no sort is sent, so the gateway does not add `id` there, because that would replace the natural line order. Such an order can contain ties, so to page a child list reliably send an explicit `sort` that includes a unique field (the `id` tie-breaker is then added for you).
+**Sort stability.** When `sort` names at least one built-in field, the gateway appends `id` as a tie-breaker (unless `sort` already lists it), so records with equal keys do not move between pages. That tie-breaker is always **ascending**, also after a descending key (`sort=-name` orders by `name` descending, then `id` ascending). When `sort` is only a custom field, the gateway appends nothing and Etendo's own list order breaks the ties: `id` **descending**, for `sort=custom_fields.<code>` and `sort=-custom_fields.<code>` alike, equally stable between pages. Without `sort`, the gateway sends no order: a top-level list uses NEO's default (by `id` descending, stable). A child list (for example `lines`) follows the document's own order (the tab's order such as the line number); NEO applies that default only when no sort is sent, so the gateway does not add `id` there, because that would replace the natural line order. Such an order can contain ties, so to page a child list reliably send an explicit `sort` that includes a unique field (the `id` tie-breaker is then added for you).
 
 **Response.**
 
@@ -895,7 +895,9 @@ No value may be empty. `ne` excludes the records without a value for that field,
 for "no value"). `contains` on a custom text field matches the value literally: `%` and `_` are literal and,
 unlike a built-in field, a space matches only a space. An unknown or inactive code, an operator the type does not take, or a value of the wrong type answers
 `400 invalid_query_parameter`, as does filtering by a custom field when the tenant has none. Records without
-a value sort last, ascending and descending.
+a value sort last, ascending and descending. A `list` sorts by the **label** of its option, as the app does, not by the
+option code the response carries, so the returned codes can look unordered (labels: `GET /api/v1/custom-fields`). A value
+whose option is no longer active sorts by its code.
 
 The gateway sends custom-field filters and the custom sort to Etendo as parameters of their own (`attrFilters`,
 `attrSortDef` / `attrSortDir`, by definition id), next to the list's single `criteria`, which they never join:
@@ -1078,16 +1080,42 @@ require an administrator role and is not affected by the flag.
 
 Two independent OpenAPI documents exist; neither contains the other's routes.
 
-The gateway document lists, on every operation, the JSON:API error responses of [4.8](#48-success-and-error-documents-and-statuses) (`application/vnd.api+json` and `application/json`), documents `DELETE` as `204`, and describes request bodies as a JSON:API document with a required `data` member and optional `attributes`/`relationships`. A write body lists only writable fields (`in`/`inout`) and marks under `required` the fields declared `publicApi.required`; a response lists only readable ones (`out`/`inout`). Every operation references the security scheme `bearerAuth` (`http` bearer, format `clientId:clientSecret`). The `/api` page loads Scalar `@scalar/api-reference@1.74.0` from jsDelivr, pinned with a `sha384` integrity hash: upgrading it means changing the URL and the hash together in `gateway/src/main.ts`. `ETag`, `If-Match`, `412` and `428` appear in it only once ETP-5766 is merged ([4.5](#45-optimistic-concurrency-etag-and-if-match)).
+The gateway document lists, on every operation, the JSON:API error responses of [4.8](#48-success-and-error-documents-and-statuses) (`application/vnd.api+json` and `application/json`), documents `DELETE` as `204`, and describes request bodies as a JSON:API document with a required `data` member and optional `attributes`/`relationships`. A write body lists only writable fields (`in`/`inout`) and marks under `required` the fields declared `publicApi.required`; a response lists only readable ones (`out`/`inout`). Every operation references the security scheme `bearerAuth` (`http` bearer, format `clientId:clientSecret`). Each resource group lists its basic operations first, then its actions, its child resources and its lookups; the `/api` page ([below](#documentation-page-api)) shows them in that order. `ETag`, `If-Match`, `412` and `428` appear in it only once ETP-5766 is merged ([4.5](#45-optimistic-concurrency-etag-and-if-match)).
 
 | | Etendo-side document | Gateway document |
 |---|---|---|
 | Generated by | `NeoOpenAPIEndpoint` (`go: schemaforge/NeoOpenAPIEndpoint.java`), a class implementing the `OpenAPIEndpoint` interface of the `com.etendoerp.openapi` module | `@nestjs/swagger` `SwaggerModule.createDocument`, after which `document.paths` is replaced by `buildPerEntityOpenApiPaths(schema)` (`gateway/src/main.ts`, `gateway/src/openapi/build-per-entity-paths.ts`) |
 | Built from | Active `ETGO_SF_SPEC` rows (window, process, report), discovery endpoints and the API-key paths | The entities of `public-api/base.v1.json` |
 | Tag filter | `?tag=` accepts `Etendo` and the legacy `EtendoGo` | not applicable |
-| Served at | Not covered by this document | Gateway: `GET /api/openapi.json` and `GET /api/v1/openapi.json` (same document); Scalar documentation page at `/api` and `/docs`; `GET /healthz` |
-| Caching (gateway) | not applicable | Both routes send `Cache-Control: no-cache`: a client may keep the document but must revalidate it (with the `ETag` Express sends) before reuse |
+| Served at | Not covered by this document | Gateway: `GET /api/openapi.json` and `GET /api/v1/openapi.json` (same document); Scalar documentation page at `/api`; `GET /healthz` |
+| Caching (gateway) | not applicable | Both routes send `Cache-Control: no-cache`: a client may keep the document but must ask for it again before reuse. The gateway sends no `ETag` for it, so the answer is always the full document |
 | Authentication to read (gateway) | not applicable | None: these routes are registered on the HTTP adapter outside `PublicApiKeyGuard` |
+
+### Documentation page (`/api`)
+
+`/api` is the public address of the documentation (`https://app.etendo.ai/api`) and the only one to give users. The gateway also answers `/docs` with the same page, as an alias for direct access: in production `/docs` does not reach the gateway and returns the app.
+
+`gateway/src/docs/docs-page.ts` builds the HTML page at startup and serves it without an API key: a header, the beta notice and Scalar, which reads `/api/openapi.json`. It follows the etendo.ai brand manual in light (the default) and dark mode.
+
+| Part | Where | Rule |
+|------|-------|------|
+| Scalar | `docs-page.ts` | Pinned version loaded from jsDelivr with its SRI hash; change both together. It is the only request the page makes to another origin when it loads: Scalar's default fonts (`fonts.scalar.com`) are off. Scalar's agent and developer tools, which it shows on local hosts only and which send the document to its services, are off too. The *Open API Client* button, which leads to `client.scalar.com`, is hidden (`hideClientButton`), and so is *Generate SDKs & MCP*, a promotion of Scalar's services (`mcp.disabled`); *Test Request* works on the page itself. Scalar also shows *Generate SDK* buttons, on local hosts only (`localhost`, `127.0.0.1`, `*.test`…), and has no option to remove them; they never appear on `app.etendo.ai`. |
+| Scalar theme | `gateway/public/docs/scalar-theme.css` | Passed as `customCss`. Sets `--scalar-*` variables. Two rules have no variable and depend on Scalar's markup, so check both when its version changes: `.scalar-app` with the elements inside it (`h1`-`h3`, `button`, `input`, `pre`, `code`, `[contenteditable]`), for the heading tracking and the word spacing; and `button.app-exit-button`, the close button of the *Test Request* dialog, which `position: static` moves from the corner of the page to the right end of the dialog's top bar, where Scalar places it in the markup. |
+| Header and notice | `gateway/public/docs/shell.css` | Follow the mode through the `dark-mode` class Scalar puts on `<body>`. A small inline script applies the saved mode (`localStorage.colorMode`, written by Scalar) before Scalar loads. |
+| Fonts, logos, favicon | `gateway/public/docs/` | Inlined in the page as data URIs. The fonts (Plus Jakarta Sans and Space Mono, Regular and Bold) are woff2 subsets with Latin and Spanish characters, about 48 KB in all, under the OFL licenses next to them. The logos are the official files, unmodified. |
+
+**See it locally.** The gateway serves the page, not the SPA, and `local-env up` does not start the gateway: `/api` on the SPA's port answers `Window "api" not found`. Start the gateway from `gateway/`, after `npm install`:
+
+```bash
+npm run build
+GATEWAY_PORT=<free port> NEO_BASE_URL=http://localhost:<tomcat port>/<context path> node dist/main.js
+```
+
+Then open `http://localhost:<free port>/api`. The page itself does not need NEO; *Test Request* does, with an API key of that environment.
+
+**If a CSP is ever attached to `/api`** (none is today), the page needs `script-src https://cdn.jsdelivr.net 'sha256-<hash>'` (the hash of the inline script that applies the saved mode; it changes with the script), `style-src 'unsafe-inline'`, `font-src data:`, `img-src data:` and `connect-src 'self'`. Checked in Chromium with exactly these and `default-src 'none'`: the page renders in both modes and *Test Request* sends its request. The browser still reports one `script-src` violation (`eval`): Scalar tests whether `Function()` is allowed and falls back when it is not, so `'unsafe-eval'` is not needed.
+
+**Do not move the assets to their own URL without a routing change.** In production only `/api`, `/api/openapi.json` and `/api/v1/*` reach the gateway ([cloudfront-alb-routing.md](ops/cloudfront-alb-routing.md)); any other path under `/api/` is answered by another service, and `/api/v1/` belongs to the resources.
 
 ### Endpoint matrix
 
@@ -1100,7 +1128,7 @@ The gateway document lists, on every operation, the JSON:API error responses of 
 | `/sws/neo/{spec}/{entity}` and sub-routes | Yes, per active spec | No | `NeoServlet` |
 | `/api/v1/{resource}` and nested child routes | No | Yes, per manifest entity | `gateway/` |
 | `/api/v1/custom-fields`, `/api/v1/custom-fields/{id}` (GET) | No | Yes, when some resource carries custom fields | `gateway/` ([4.14](#414-custom-fields-custom_fields-and-apiv1custom-fields)) |
-| `/api/openapi.json`, `/api/v1/openapi.json`, `/api`, `/docs`, `/healthz` | No | No (infrastructure routes, not document paths) | `gateway/src/main.ts` |
+| `/api/openapi.json`, `/api/v1/openapi.json`, `/api`, `/docs`, `/healthz` | No | No (infrastructure routes, not document paths) | `gateway/src/openapi/register-openapi-routes.ts`, `gateway/src/docs/docs-page.ts`, `gateway/src/main.ts` |
 
 `/oauth2/api-keys` in the Etendo document (`NeoOpenAPIEndpoint.addPublicApiKeyPaths`):
 

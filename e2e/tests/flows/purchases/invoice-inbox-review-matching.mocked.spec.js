@@ -37,6 +37,9 @@ const vendorOps = (state, id) => (state.applied ?? []).filter((w) => w.kind === 
 const locationOps = (state, id) => vendorOps(state, id).filter((o) => o.fields && ('countryName' in o.fields || 'region' in o.fields));
 const keyOps = (state, id) => vendorOps(state, id).filter((o) => o.fields && 'taxIdKey' in o.fields);
 
+/** A street longer than the 60 characters the address column takes (ETP-6843, CP-30b). */
+const LONG_STREET = `Avenida de la Constitucion Espanola ${'1'.repeat(32)}`;
+
 const row = (id, status) => ({ id, status, fileName: `${id}.pdf`, source: 'UPLOAD', created: '2026-08-10T09:30:00Z' });
 
 const LINE_PRODUCT = { state: 'linked', matchedBy: 'exact', id: 'P0', details: { name: 'Widget A', searchKey: 'W-1' } };
@@ -312,6 +315,8 @@ test.describe('Invoice Inbox review — vendor journey', () => {
         rev3: review('rev3', { vendor: ambiguousVendor(), missing: ['vendor'] }),
       },
     };
+    // The OCR scanned a 68-character street (the column takes 60): the new vendor form must flag it before the click.
+    state.reviews.rev1.document.header.vendor.extracted = { name: 'Provedor Documento', address: LONG_STREET, city: 'Madrid' };
     await login(page);
     await stubStructuredAddress(page, true);
     await installInboxMock(page, state);
@@ -349,6 +354,24 @@ test.describe('Invoice Inbox review — vendor journey', () => {
       expect(vendorOps(state, 'rev1')[1]).toEqual({ op: 'newVendor' });
     });
 
+    await test.step('an address text longer than its column: the street shows "Máximo 60 caracteres (68)", Confirm is blocked and the counter counts it until it is shortened', async () => {
+      expect(LONG_STREET).toHaveLength(68);
+      const street = tid(page, 'invoice-inbox-review-vendor-new-address');
+      await expect(street).toHaveValue(LONG_STREET);
+      await expect(street).toHaveAttribute('aria-invalid', 'true');
+      await expect(tid(page, 'invoice-inbox-review-vendor-new-address-error')).toHaveText('Máximo 60 caracteres (68)');
+      await expect(tid(page, 'invoice-inbox-review-vendor-new-city-error')).toHaveCount(0);
+      await expect(tid(page, 'invoice-inbox-review-confirm')).toBeDisabled();
+      await expect(tid(page, 'invoice-inbox-review-pending')).toContainText('1 obligatorio pendiente');
+      await expect(tid(page, 'invoice-inbox-review-banner-blocker-addressTooLong-title')).toHaveText('Un texto de la dirección es demasiado largo');
+      await typeInto(page, 'invoice-inbox-review-vendor-new-address', LONG_STREET.slice(0, 60));
+      await expect(tid(page, 'invoice-inbox-review-vendor-new-address-error')).toHaveCount(0);
+      await expect(tid(page, 'invoice-inbox-review-banner-blocker-addressTooLong-title')).toHaveCount(0);
+      await expect(tid(page, 'invoice-inbox-review-pending')).toHaveCount(0);
+      await expect(tid(page, 'invoice-inbox-review-confirm')).toBeEnabled();
+      expect(state.confirms).toEqual([]);
+    });
+
     await test.step('with the flag ON the street and the city are required: a cleared one is red and blocks Confirm', async () => {
       await typeInto(page, 'invoice-inbox-review-vendor-new-address', 'Calle Mayor');
       await typeInto(page, 'invoice-inbox-review-vendor-new-city', 'Madrid');
@@ -376,8 +399,11 @@ test.describe('Invoice Inbox review — vendor journey', () => {
       await expect(tid(page, 'invoice-inbox-review-form')).toBeVisible();
     });
 
-    await test.step('"Clave NIF País Residencia": a select under the tax id that follows the key the server re-seeds for the country; picking one writes it on its own', async () => {
+    await test.step('"Clave NIF País Residencia": a select ABOVE the tax id that follows the key the server re-seeds for the country; picking one writes it on its own', async () => {
       await expect(tid(page, `${KEY}-field`)).toContainText('Clave NIF País Residencia');
+      const keyBox = await tid(page, `${KEY}-field`).boundingBox();
+      const taxIdBox = await tid(page, 'invoice-inbox-review-vendor-new-taxid-field').boundingBox();
+      expect(keyBox.y + keyBox.height).toBeLessThanOrEqual(taxIdBox.y + 1);
       await expect(tid(page, KEY)).toHaveAttribute('data-value', '2');
       expect(keyOps(state, 'rev1')).toEqual([]);
       await tid(page, KEY).click();

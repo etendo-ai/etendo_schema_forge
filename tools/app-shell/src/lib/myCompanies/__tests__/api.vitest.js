@@ -1,6 +1,14 @@
 // @covers tools/app-shell/src/lib/myCompanies/api.js
 
-import { fetchCompanyEnvironments, fetchMyInvitations } from '../api.js';
+import {
+  COMPANY_ACTION_ERRORS,
+  INVITATION_ANSWER_ERRORS,
+  answerInvitation,
+  fetchCompanyEnvironments,
+  fetchMyInvitations,
+  leaveCompany,
+  renameCompany,
+} from '../api.js';
 
 const apiFetchMock = vi.fn();
 
@@ -75,5 +83,82 @@ describe('fetchMyInvitations', () => {
     apiFetchMock.mockResolvedValue(jsonResponse(403, {}));
 
     await expect(fetchMyInvitations('')).rejects.toMatchObject({ status: 403 });
+  });
+});
+
+// ETP-6733 — answering an invitation from "Mis empresas".
+describe('answerInvitation', () => {
+  it.each([
+    ['accept', '/sws/go/company-invitations/mine/accept'],
+    ['decline', '/sws/go/company-invitations/mine/decline'],
+  ])('posts the invitation id to the %s endpoint', async (answer, path) => {
+    apiFetchMock.mockResolvedValue(jsonResponse(200, { status: 'success', clientName: 'Acme' }));
+
+    const result = await answerInvitation('/etendo', 'i-1', answer);
+
+    expect(result).toEqual({ status: 'success', clientName: 'Acme' });
+    expect(apiFetchMock).toHaveBeenCalledWith(path, {
+      method: 'POST',
+      baseUrl: '/etendo',
+      body: JSON.stringify({ invitationId: 'i-1' }),
+    });
+  });
+
+  it.each(['INVITATION_CLOSED', 'EXPIRED_TOKEN'])(
+    'reports %s as a closed invitation',
+    async (code) => {
+      apiFetchMock.mockResolvedValue(jsonResponse(400, { error: { code } }));
+
+      await expect(answerInvitation('', 'i-1', 'accept')).rejects.toMatchObject({
+        status: 400, code: INVITATION_ANSWER_ERRORS.closed,
+      });
+    },
+  );
+
+  it('keeps any other backend code as it came', async () => {
+    apiFetchMock.mockResolvedValue(jsonResponse(404, { error: { code: 'INVITATION_NOT_FOUND' } }));
+
+    await expect(answerInvitation('', 'i-1', 'decline')).rejects.toMatchObject({
+      status: 404, code: INVITATION_ANSWER_ERRORS.notFound,
+    });
+  });
+
+  it('rejects with the HTTP status when the error body is not JSON', async () => {
+    apiFetchMock.mockResolvedValue({ ok: false, status: 502, json: async () => { throw new SyntaxError('bad'); } });
+
+    await expect(answerInvitation('', 'i-1', 'accept')).rejects.toMatchObject({ status: 502 });
+  });
+});
+
+describe('renameCompany / leaveCompany (ETP-6733)', () => {
+  it('posts the rename with the company id and the name', async () => {
+    apiFetchMock.mockResolvedValue(jsonResponse(200, { status: 'success', clientName: 'Acme Labs' }));
+
+    await expect(renameCompany('/etendo', 'c-1', 'Acme Labs'))
+      .resolves.toEqual({ status: 'success', clientName: 'Acme Labs' });
+    expect(apiFetchMock).toHaveBeenCalledWith('/sws/go/companies/rename', {
+      method: 'POST',
+      baseUrl: '/etendo',
+      body: JSON.stringify({ clientId: 'c-1', name: 'Acme Labs' }),
+    });
+  });
+
+  it('posts the leave with the company id', async () => {
+    apiFetchMock.mockResolvedValue(jsonResponse(200, { status: 'success' }));
+
+    await leaveCompany('/etendo', 'c-1');
+
+    expect(apiFetchMock).toHaveBeenCalledWith('/sws/go/companies/leave', {
+      method: 'POST',
+      baseUrl: '/etendo',
+      body: JSON.stringify({ clientId: 'c-1' }),
+    });
+  });
+
+  it('rejects with the status and the backend code', async () => {
+    apiFetchMock.mockResolvedValue(jsonResponse(409, { error: { code: 'CLIENT_NAME_IN_USE' } }));
+
+    await expect(renameCompany('', 'c-1', 'Taken'))
+      .rejects.toMatchObject({ status: 409, code: COMPANY_ACTION_ERRORS.nameInUse });
   });
 });

@@ -130,7 +130,7 @@ export function readFeatureFlag(key, defaultValue) {
 }
 
 /**
- * Reads a NUMERIC feature flag (ETP-5676, e.g. `import-batch-size`). Same contract as
+ * Reads a NUMERIC feature flag (ETP-5676). Same contract as
  * `useFeatureFlag`: synchronous, always answers, the declared default stands in until the control
  * plane does.
  *

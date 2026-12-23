@@ -18,7 +18,7 @@ import { useReportQuery } from './useReportQuery.js';
 import { useReportLayout } from './useReportLayout.js';
 import DynamicReportLayout from './DynamicReportLayout.jsx';
 import { useReportState } from './useReportState.js';
-import { ERROR_KEYS, ExportButtons, ReportChips, ReportError, ReportToolbar, baseChips, downloadRender, pick, queryErrorText } from './reportChrome.jsx';
+import { ERROR_KEYS, ExportButtons, ReportChips, ReportError, ReportFreshness, ReportToolbar, baseChips, downloadRender, pick, queryErrorText } from './reportChrome.jsx';
 import { useAccountSplit } from './useAccountSplit.js';
 import { useBalanceAtDate } from './useBalanceAtDate.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
@@ -244,7 +244,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
   }), [defaults.acctSchemaId, state.orgId, queryFrom, state.dateTo, hasRange, filterValues, state.columns, plan]);
 
   // ETP-6510: every control commits explicitly (pick, Enter, click), nothing sends per keystroke, so there is nothing to wait for.
-  const { data: queried, loading, error: queryError, errorCode: queryErrorCode, settled } = useReportQuery(report.id, queryParams, { locale, debounceMs: 0 });
+  const { data: queried, loading, error: queryError, errorCode: queryErrorCode, settled, asOf, refresh, refreshes } = useReportQuery(report.id, queryParams, { locale, cache: true, debounceMs: 0 });
   // From after to is a user error: say so, and show nothing of the previous period under the new one.
   const reversed = Boolean(queryFrom && state.dateTo && queryFrom > state.dateTo);
   const data = reversed ? null : queried;
@@ -324,7 +324,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
     telemetry.emit(REPORT_EVENTS.DRILLDOWN, { type: 'result', outcome: 'success' });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- telemetry.emit is stable per session
   }, [telemetry.emit]);
-  const { splits, toggle: toggleSplit } = useAccountSplit(report.id, queryParams, state.splitBy, { locale });
+  const { splits, toggle: toggleSplit } = useAccountSplit(report.id, queryParams, state.splitBy, { locale, version: refreshes });
 
   const shortcut = endShortcuts ? atDate.shortcut : matchingShortcut(state, defaults.years, today);
   const onShortcut = (kind) => {
@@ -446,6 +446,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
       <div className="flex items-center gap-2">
         <h2 className="text-base font-semibold" data-testid="DynamicReportView__title">{title}</h2>
         {loading && <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicReportView__loading" />}
+        <ReportFreshness data={data} asOf={asOf} onRefresh={refresh} data-testid="ReportFreshness__report" />
       </div>
 
       <ReportChips
