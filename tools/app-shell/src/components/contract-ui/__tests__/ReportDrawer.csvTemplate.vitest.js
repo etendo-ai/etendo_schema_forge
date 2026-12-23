@@ -1,7 +1,7 @@
 // @covers tools/app-shell/src/components/contract-ui/ReportDrawer.jsx
 import { describe, it, expect } from 'vitest';
 import Handlebars from 'handlebars';
-import { CSV_TEMPLATE } from '../ReportDrawer.jsx';
+import { CSV_TEMPLATE } from '../../../../../../templates/reports/listingTemplate.js';
 import { buildJsreportHelpersString } from '../../../../../../templates/reports/helpers/report-html-helpers.js';
 
 // ETP-5032 / SEC-04 — the list "Print → CSV" export.
@@ -12,7 +12,7 @@ import { buildJsreportHelpersString } from '../../../../../../templates/reports/
 // exported as an active formula (CWE-1236), and any value containing a comma silently
 // split into two cells.
 //
-// The template is compiled here with the SAME helper string the drawer sends to jsreport
+// The template is compiled here with the SAME helper string the report server sends to jsreport
 // (`buildJsreportHelpersString`), so these tests exercise the real render path rather
 // than a re-implementation of it. Asserting on the compiled output — not on the
 // component's source text — is what makes them catch an unreachable code path.

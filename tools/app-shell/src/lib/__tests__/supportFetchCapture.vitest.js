@@ -21,16 +21,16 @@ const json = (status, body, headers = {}) => new Response(JSON.stringify(body), 
 
 beforeEach(() => __resetSupportContext());
 
-it('apunta el fallo de una llamada que no pasa por useApiFetch (PDF por jsreport, 11-19)', async () => {
+it.each(['/api/reports/printables', '/etendo/api/reports/printables'])('redacts report failures on %s', async (path) => {
   const { win, calls } = fakeWindow(() => new Response('Error rendering report', { status: 500 }));
   const uninstall = installSupportFetchCapture(win);
-  const res = await win.fetch('/jsreport/api/report', { method: 'POST', body: '{}' });
+  const res = await win.fetch(path, { method: 'POST', body: '{}' });
   expect(res.status).toBe(500);
-  expect(await res.text()).toBe('Error rendering report'); // respuesta intacta para la pantalla
+  expect(await res.text()).toBe('Error rendering report');
   await vi.waitFor(() => expect(buildSupportContext(null)?.errors).toHaveLength(1));
   const [err] = buildSupportContext(null).errors;
   expect(err).toMatchObject({
-    method: 'POST', path: '/jsreport/api/report', http_status: 500, message: 'Error rendering report',
+    method: 'POST', path, http_status: 500, message: '',
   });
   const sentId = new Headers(calls[0].init.headers).get('X-Request-Id');
   expect(sentId).toMatch(/^[0-9a-f-]{36}$/);
@@ -101,10 +101,10 @@ it('si fetch falla por red, el error llega al llamador igual que antes', async (
   await expect(win.fetch('/sws/neo/x')).rejects.toThrow('Failed to fetch');
 });
 
-it('no apunta los chequeos de salud que hace la app sola (jsreport ping, 11-27)', async () => {
+it('ignores automated health checks', async () => {
   const { win } = fakeWindow(() => new Response('down', { status: 500 }));
   const uninstall = installSupportFetchCapture(win);
-  await win.fetch('/jsreport/api/ping');
+  await win.fetch('/sws/neo/ping');
   await win.fetch('/sws/health');
   await new Promise((r) => setTimeout(r, 20));
   expect(buildSupportContext(null)).toBeUndefined();

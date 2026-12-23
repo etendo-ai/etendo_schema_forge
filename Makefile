@@ -989,22 +989,24 @@ deploy: ## Deprecated: use the dedicated UI container; set LEGACY_DEPLOY=1 to ru
 # --- Report Server ---
 
 JSREPORT_COMPOSE_DIR := ../modules/com.etendoerp.go/compose
-SCHEMA_FORGE_ABS := $(shell realpath .)
+# The host-side dev server needs the explicit loopback overlay. Production compose
+# has no published renderer port. Credentials come from the invoking environment.
+JSREPORT_COMPOSE := docker compose -f com.etendoerp.go.yml -f jsreport-local.yaml
 
 report-build: ## Build jsreport Docker image (required before first resources.up)
 	cd $(JSREPORT_COMPOSE_DIR) && docker build -t etendo-jsreport:latest .
 
 .PHONY: report-serve
 report-serve: ## Start jsreport Docker container (run report-build first)
-	cd $(JSREPORT_COMPOSE_DIR) && SCHEMA_FORGE_DIR=$(SCHEMA_FORGE_ABS) docker compose -f com.etendoerp.go.yml up
+	cd $(JSREPORT_COMPOSE_DIR) && $(JSREPORT_COMPOSE) up
 
 .PHONY: report-serve-detach
 report-serve-detach: ## Start jsreport in background (run report-build first)
-	cd $(JSREPORT_COMPOSE_DIR) && SCHEMA_FORGE_DIR=$(SCHEMA_FORGE_ABS) docker compose -f com.etendoerp.go.yml up -d
+	cd $(JSREPORT_COMPOSE_DIR) && $(JSREPORT_COMPOSE) up -d --wait
 
 .PHONY: report-stop
 report-stop: ## Stop jsreport Docker container
-	cd $(JSREPORT_COMPOSE_DIR) && docker compose -f com.etendoerp.go.yml down
+	cd $(JSREPORT_COMPOSE_DIR) && $(JSREPORT_COMPOSE) down
 
 .PHONY: report-preview
 report-preview: ## Preview Business Partner listing report
@@ -1031,6 +1033,8 @@ report-server-verify: report-server-image ## Build, boot the image and assert th
 # it does not leave you a service. This is the one that leaves it running.
 REPORT_SERVER_NAME ?= report-server-local
 REPORT_SERVER_PORT ?= 3001
+# The report-server container joins jsreport's private compose network.
+JSREPORT_NETWORK ?= compose_default
 # Layout-aware: core is a SUBDIR locally (schema-forge/etendo_core) but the
 # PARENT in CI (etendo_core/etendo_schema_forge). Probing both keeps
 # report-server-up from exporting empty BBDD_* values on a dev machine.
@@ -1051,13 +1055,15 @@ gradle_prop         = $(if $(GRADLE_PROPS),$(shell awk -F= '/^bbdd\.$(1)[ \t]*=/
 unexport gradle_prop
 
 report-server-up: report-server-image ## Rebuild and (re)start the report-server on :3001 — the one-command refresh
+	@: "$${JSREPORT_USERNAME:?Set JSREPORT_USERNAME}" "$${JSREPORT_PASSWORD:?Set JSREPORT_PASSWORD}"
+	@docker network inspect "$(JSREPORT_NETWORK)" >/dev/null
 	@docker rm -f $(REPORT_SERVER_NAME) >/dev/null 2>&1 || true
 	@mkdir -p $(dir $(REPORT_SERVER_ENVFILE))
 	@# BBDD_PASSWORD is a real secret. Passing it with `docker run -e` puts it in
 	@# the docker client's argv (visible in `ps`) and stores it on the container,
 	@# where `docker inspect` prints it back. An --env-file keeps it out of argv.
 	@umask 077 && printf '%s\n' \
-	  'JSREPORT_URL=http://host.docker.internal:5488' \
+	  'JSREPORT_URL=http://jsreport:5488' \
 	  'ETENDO_URL=http://host.docker.internal:8080/etendo' \
 	  'BBDD_HOST=host.docker.internal' \
 	  'BBDD_PORT=$(call gradle_prop,port)' \
@@ -1065,7 +1071,8 @@ report-server-up: report-server-image ## Rebuild and (re)start the report-server
 	  'BBDD_PASSWORD=$(call gradle_prop,password)' \
 	  'BBDD_SID=$(call gradle_prop,sid)' > $(REPORT_SERVER_ENVFILE)
 	@docker run -d --name $(REPORT_SERVER_NAME) \
-	  -p $(REPORT_SERVER_PORT):3001 \
+	  --network "$(JSREPORT_NETWORK)" -e JSREPORT_USERNAME -e JSREPORT_PASSWORD \
+	  -p 127.0.0.1:$(REPORT_SERVER_PORT):3001 \
 	  --env-file $(REPORT_SERVER_ENVFILE) \
 	  $(or $(TAG),report-server:local) >/dev/null
 	@rm -f $(REPORT_SERVER_ENVFILE)

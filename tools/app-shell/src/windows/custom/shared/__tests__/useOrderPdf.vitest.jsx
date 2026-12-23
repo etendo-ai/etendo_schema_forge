@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/shared/useOrderPdf.js
 // Mocks must come before imports (Vitest hoisting)
 
 vi.mock('@/i18n', () => ({
@@ -11,7 +12,7 @@ vi.mock('../documentPdf.js', () => ({
 }));
 
 import { renderHook } from '@testing-library/react';
-import { useOrderPdf } from '../useOrderPdf.js';
+import { useOrderPdf, buildSalesOrderPdfLabels } from '../useOrderPdf.js';
 import { buildDocumentPdfLabels, useDocumentPdf } from '../documentPdf.js';
 
 describe('useOrderPdf', () => {
@@ -27,15 +28,14 @@ describe('useOrderPdf', () => {
       'order-1',
       '/api',
       'tok',
-      expect.any(Function),
-      expect.any(Object),
-      null,
       'sales-order',
+      null,
+      false,
     );
   });
 
   it('calls buildDocumentPdfLabels with i18n keys for order PDF labels', () => {
-    renderHook(() => useOrderPdf('order-1', '/api', 'tok'));
+    buildSalesOrderPdfLabels((key) => key);
     expect(buildDocumentPdfLabels).toHaveBeenCalledWith(
       expect.any(Function),
       expect.objectContaining({
@@ -63,10 +63,9 @@ describe('useOrderPdf', () => {
       null,
       '/api',
       'tok',
-      expect.any(Function),
-      expect.any(Object),
-      null,
       'sales-order',
+      null,
+      false,
     );
   });
 });
