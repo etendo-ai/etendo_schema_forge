@@ -625,11 +625,11 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       rmSync(tmpDir, { recursive: true, force: true });
     });
 
-    async function render(reportId, params, extra = {}) {
+    async function render(reportId, params) {
       const handler = loadMiddleware();
       const res = makeRes();
       await handler(
-        makeReq('POST', `/api/reports/${reportId}/render`, JSON.stringify({ format: 'html', params, ...extra }),
+        makeReq('POST', `/api/reports/${reportId}/render`, JSON.stringify({ format: 'html', params }),
           validSessionHeaders('POST')),
         res,
         () => { throw new Error('render route did not match'); },
