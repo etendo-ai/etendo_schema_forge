@@ -279,10 +279,12 @@ carries 0 for them.
   <year>" note.
 - **Backend warnings** (`UNSUPPORTED_RATE`, `NO_BOX`) are listed as warning banners above the block
   (they make the classic file fail or differ) and are also incidents: `UNSUPPORTED_RATE` blocking,
-  `NO_BOX` a warning. The `NO_BOX` text depends on its `rate` (`noBoxTextKey390`): with a rate the
-  backend refuses to generate the file (422, ETP-6933), so banner and incident say it cannot be
-  generated until the invoices using that tax are reviewed, naming the tax when `taxes` is present;
-  without a rate the figure is only left out of the boxes.
+  `NO_BOX` blocking with a `rate` and a warning without one. The `NO_BOX` text depends on its
+  `rate` (`noBoxTextKey390`): with a rate the file cannot be generated (ETP-6933), so banner and
+  incident say so until the invoices using that tax are reviewed, naming the tax when `taxes` is
+  present. Generar and the telematic filing then show the usual "resolve the incidents" toast,
+  which names no tax: the banner and the Incidencias tab do. Without a rate the figure is only left
+  out of the boxes; the backend sends no rate for exercises before the 2014 design.
 - **"Ver facturas":** a calculated cell whose box is in the payload's `invoiceBoxes` (the boxes
   filled from invoices — never a derived total like [47]/[64]/[86]/[108]) carries a small receipt
   button that opens the Facturas tab filtered by that box. It overlays the right edge of the cell

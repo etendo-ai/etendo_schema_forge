@@ -754,6 +754,26 @@ describe('FmModel390Page — Generar fichero / Presentar save first', () => {
     expect(toast.error).not.toHaveBeenCalled();
     expect(screen.getByTestId('PresentModal-confirm')).toBeTruthy();
   });
+
+  it('a tax without box blocks Generar, and the user still reads which tax: in the banner and in Incidencias', async () => {
+    i18nState.ui = makeRealUI(loadLocaleDictionary('es_ES'));
+    try {
+      const noBox = { parameter: 'VAT_PURCHASE_NORMAL', rate: '0.00', taxes: 'Adquisiciones IVA 0%' };
+      const items = [{ origin: 'NO_BOX', severity: 'block', message: 'x', params: noBox }];
+      fetchDeclarationIncidents.mockResolvedValue({ blocking: 1, warning: 0, items });
+      const payload = { ...PAYLOAD, warnings: [{ code: 'NO_BOX', ...noBox }] };
+      render(<FmModel390Page decl={makeDecl({ _precomputed: payload })} {...props()} />);
+      await waitForBlocked();
+      fireEvent.click(screen.getByTestId('FmModel390Page__generate'));
+      expect(toast.error).toHaveBeenCalledWith('Resuelva las incidencias antes de generar el fichero o presentar.');
+      expect(screen.queryByTestId('FileGenModal390-confirm')).toBeNull();
+      expect(screen.getByTestId('FmBoxes390__warnings').textContent).toContain('Adquisiciones IVA 0%');
+      fireEvent.click(screen.getByRole('tab', { name: 'Incidencias' }));
+      expect(screen.getByTestId('Incidents390Tab').textContent).toContain('Adquisiciones IVA 0%');
+    } finally {
+      i18nState.ui = null;
+    }
+  });
 });
 
 // DIR-05 (ETP-5716) — the AEAT flow attaches the justificante SERVER-side (TEST-justificante-… in

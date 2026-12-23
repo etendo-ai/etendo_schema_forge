@@ -75,7 +75,7 @@ describe('incidentText390', () => {
 
   describe('NO_BOX', () => {
     const real = (key, params = {}) => (esES.genericLabels[key] ?? key).replace(/\{(\w+)\}/g, (_, k) => params[k] ?? '');
-    const textOf = (params) => incidentText390({ origin: 'NO_BOX', severity: 'warn', params, message: 'x' }, real);
+    const textOf = (params) => incidentText390({ origin: 'NO_BOX', severity: params.rate ? 'block' : 'warn', params, message: 'x' }, real);
 
     it('with a rate: the file cannot be generated, naming the taxes when the payload has them', () => {
       const unnamed = textOf({ parameter: 'VAT_SALES', rate: '5.00' });
