@@ -11,6 +11,7 @@ import {
 import { resolveIdentifier } from '@/lib/resolveIdentifier.js';
 import { escapeHtml } from '@/lib/escapeHtml.js';
 import { statusLabel } from '@/lib/statusBadge.js';
+import { resolvePostedStatus, postedStatusLabel } from '@/lib/postedStatus.js';
 import { useAnimatedOpen } from '@/lib/useAnimatedOpen.js';
 import { useUI, getStoredLocale } from '@/i18n';
 import { buildJsreportHelpersString } from '../../../../../templates/reports/helpers/report-html-helpers.js';
@@ -110,7 +111,7 @@ const LISTING_TEMPLATE = `<!DOCTYPE html>
       {{#each rows}}<tr>
         {{#each ../columns}}
           {{#ifCond this.type '===' 'boolean'}}
-            <td class="cell-boolean">{{#if (lookup ../this this.key)}}<span class="yes">{{../../meta.yesLabel}}</span>{{else}}<span class="no">{{../../meta.noLabel}}</span>{{/if}}</td>
+            <td class="cell-boolean">{{#ifCond (lookup ../this this.key) '===' @root.meta.yesLabel}}<span class="yes">{{lookup ../this this.key}}</span>{{else}}<span class="no">{{lookup ../this this.key}}</span>{{/ifCond}}</td>
           {{else}}{{#ifCond this.type '===' 'amount'}}{{#if @root.meta.isXlsx}}
             <td class="cell-amount" data-cell-type="{{numCellType (lookup ../this this.key)}}" data-cell-format-str="#,##0.00">{{round2 (lookup ../this this.key)}}</td>{{else}}
             <td class="cell-amount">{{formatCurrency (lookup ../this this.key)}}</td>{{/if}}
@@ -210,12 +211,21 @@ function blankReportFrame(iframe, showingBlob) {
   } catch { /* cross-origin safety */ }
 }
 
-function resolveRows(rawRows, columns) {
+// The text of a boolean cell, read as the grid reads it (ETP-6745): the backend sends Y/N as often as true/false, and a
+// `Posted` column also carries posting codes, which keep their own label. Any other value prints as it is.
+function booleanCellText(value, column, ui) {
+  if (value === true || value === 'Y' || value === 'true') return ui('yes');
+  if (value == null || value === '' || value === false || value === 'N' || value === 'false') return ui('no');
+  const posted = resolvePostedStatus(column.column, value);
+  return posted ? postedStatusLabel(posted, ui) : String(value);
+}
+
+function resolveRows(rawRows, columns, ui) {
   return rawRows.map(row => {
     const resolved = {};
     for (const col of columns) {
       const key = col.key;
-      let val = resolveIdentifier(row, key);
+      let val = col.type === 'boolean' ? booleanCellText(row[key], col, ui) : resolveIdentifier(row, key);
       if (col.type === 'status') val = statusLabel(val);
       resolved[key] = val ?? '';
     }
@@ -345,6 +355,11 @@ export default function ReportDrawer({
   const apiFetch = useApiFetch(apiBaseUrl);
   // A string, so the fetch below re-runs only when the filters change.
   const filterQuery = open ? printFilterQuery(buildListQuery) : '';
+  // The rows carry translated boolean text. Read through a ref: the fetch must not re-run on a new `ui` identity, only
+  // on a language change, which `yesLabel` tracks.
+  const uiRef = useRef(ui);
+  uiRef.current = ui;
+  const yesLabel = ui('yes');
 
   // ETP-5988 — the organization's saved list design. Not behind the settings flag (it only hides the
   // page); nothing saved, or a failure, is null: printing a list never depends on this.
@@ -378,7 +393,7 @@ export default function ReportDrawer({
   // Fetch all records when drawer opens
   useEffect(() => {
     if (open && Array.isArray(providedRows)) {
-      setReportRows(resolveRows(providedRows, columns || []));
+      setReportRows(resolveRows(providedRows, columns || [], uiRef.current));
       setFetchingData(false);
       setError(null);
       return;
@@ -402,7 +417,7 @@ export default function ReportDrawer({
     fetchAllRecords(apiFetch, entity, printSortBy(sortColumn, sortDirection, columns), filterQuery)
       .then(rows => {
         if (cancelled) return;
-        const resolved = resolveRows(rows, columns || []);
+        const resolved = resolveRows(rows, columns || [], uiRef.current);
         setReportRows(resolved);
         setFetchingData(false);
       })
@@ -413,7 +428,7 @@ export default function ReportDrawer({
       });
 
     return () => { cancelled = true; };
-  }, [open, apiBaseUrl, apiFetch, entity, token, sortColumn, sortDirection, columns, providedRows, filterQuery]);
+  }, [open, apiBaseUrl, apiFetch, entity, token, sortColumn, sortDirection, columns, providedRows, filterQuery, yesLabel]);
 
   // ETP-5300 (Lea's QA comment) — the drawer is never unmounted between opens
   // (ListView always renders it; only `shouldRender` toggles), so `activeFormat`

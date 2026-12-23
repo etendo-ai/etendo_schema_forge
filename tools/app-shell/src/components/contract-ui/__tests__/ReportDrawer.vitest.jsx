@@ -38,7 +38,7 @@ const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
 import { useUI } from '@/i18n';
-import ReportDrawer, { renderViaJsreport } from '../ReportDrawer.jsx';
+import ReportDrawer, { renderViaJsreport, CSV_TEMPLATE } from '../ReportDrawer.jsx';
 import Handlebars from 'handlebars';
 
 const BASE_PROPS = {
@@ -678,5 +678,52 @@ describe('ReportDrawer — list filters drive the refetch', () => {
     rerender(<ReportDrawer {...PROPS} rows={rows} buildListQuery={query('two')} />);
     expect(screen.getByText('1 records')).toBeInTheDocument();
     expect(listUrls()).toEqual([]);
+  });
+});
+
+// The grid's boolean cell reads Y/N as well as true/false, and a `Posted` column also carries posting codes.
+describe('ReportDrawer — boolean columns (ETP-6745)', () => {
+  const columns = [{ key: 'posted', column: 'Posted', type: 'boolean', label: 'Posted' }];
+  const CASES = [
+    ['Y', 'yes'], [true, 'yes'], ['true', 'yes'],
+    ['N', 'no'], [false, 'no'], ['false', 'no'], ['', 'no'], [undefined, 'no'],
+    ['E', 'postedStatusError'], ['i', 'postedStatusInvalidAccount'], ['ZZ', 'ZZ'],
+  ];
+  const rows = CASES.map(([posted], i) => ({ id: String(i), posted, posted$_identifier: 'identifier' }));
+  const expected = CASES.map(([, text]) => text);
+
+  async function renderedBy(jsreportUp) {
+    let payload;
+    mockFetch.mockImplementation((url, options) => {
+      if (url.includes('/jsreport/api/ping')) return Promise.resolve({ ok: jsreportUp });
+      if (url.includes('/jsreport/api/report')) {
+        payload = JSON.parse(options.body);
+        return Promise.resolve({ ok: true, text: () => Promise.resolve('<html></html>') });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: [] } }) });
+    });
+    render(<ReportDrawer {...BASE_PROPS} columns={columns} rows={rows} />);
+    const cells = () => [...(screen.getByTitle('Report Preview').contentDocument.querySelectorAll('tbody td'))];
+    await waitFor(() => (jsreportUp ? expect(payload).toBeDefined() : expect(cells()).toHaveLength(CASES.length)));
+    return { payload, cells };
+  }
+
+  it('prints them in the jsreport listing (preview, PDF, Excel) and in the CSV', async () => {
+    const { payload } = await renderedBy(true);
+    const hb = Handlebars.create();
+    // eslint-disable-next-line no-new-func
+    const helpers = new Function(`${payload.template.helpers}; return { ifCond, csvField, csvNum, csvSep, fixed2, formatDate };`)();
+    Object.entries(helpers).forEach(([name, fn]) => hb.registerHelper(name, fn));
+    const html = new DOMParser().parseFromString(hb.compile(payload.template.content)(payload.data), 'text/html');
+    const spans = [...html.querySelectorAll('tbody td.cell-boolean span')];
+    expect(spans.map(s => s.textContent)).toEqual(expected);
+    expect(spans.map(s => s.className)).toEqual(expected.map(t => (t === 'yes' ? 'yes' : 'no')));
+    const csv = hb.compile(CSV_TEMPLATE)(payload.data).split('\n').slice(1, CASES.length + 1);
+    expect(csv).toEqual(expected);
+  });
+
+  it('prints them in the HTML fallback used without jsreport', async () => {
+    const { cells } = await renderedBy(false);
+    expect(cells().map(c => c.textContent)).toEqual(expected);
   });
 });
