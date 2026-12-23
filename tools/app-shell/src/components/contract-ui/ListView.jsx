@@ -19,7 +19,6 @@ import {
   DownloadSimpleIcon,
   TrashIcon,
   CircleNotchIcon,
-  WarningIcon,
 } from '@phosphor-icons/react';
 import { useRegisterWindowContext } from '@/components/CurrentWindowContext';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
@@ -47,7 +46,7 @@ import { useIsPhoneViewport } from '@/hooks/useIsPhoneViewport.js';
 import { useAccessLoadedSafe } from '@/hooks/useAccessLoadedSafe.js';
 import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import {
-  buildCustomFieldColumns, customFieldExtraColumnsProp, customFieldQueryColumn, hasOrJunctionCustomFieldCondition,
+  buildCustomFieldColumns, customFieldExtraColumnsProp, customFieldQueryColumn, columnsForJunction,
   hiddenColumnsWithCustomFields, isCustomFieldKey, mergeAttrFilterSegments, resolveCustomFieldsAccess,
   resolvePrintableSort,
 } from '@/components/custom-fields/customFieldColumns.js';
@@ -773,14 +772,16 @@ export function ListView({
     // query params instead (e.g. Users' "Rol" field → `RoleIds=`/`NoRole=`, whose
     // condition targets an N:M role-assignment collection the HQL criteria layer
     // cannot dot-path through). See `extractQueryParamConditions` in `gridQuery.js`.
-    const queryColumns = pendingCustomFieldColumns.length > 0
-      ? [...filterColumns, ...pendingCustomFieldColumns]
-      : filterColumns;
+    const queryColumns = columnsForJunction(
+      pendingCustomFieldColumns.length > 0 ? [...filterColumns, ...pendingCustomFieldColumns] : filterColumns,
+      advancedFilter?.rowOperator,
+    );
     const { conditions, extraParams } = extractQueryParamConditions(advancedFilter, queryColumns);
-    const criteria = buildAdvancedFilterCriteria(conditions, filterColumns);
+    const criteria = buildAdvancedFilterCriteria(conditions, queryColumns);
     const segments = [];
     if (criteria && criteria.length > 0) segments.push(`criteria=${encodeURIComponent(JSON.stringify(criteria))}`);
-    // ETP-6591 — every custom-field condition becomes ONE `attrFilters` param (the servlet reads one value per key).
+    // ETP-6591 — every ANDed custom-field condition becomes ONE `attrFilters` param (the servlet reads one value per
+    // key); an ORed one is already inside `criteria` (ETP-6828, `columnsForJunction`).
     const attrAndExtraParams = mergeAttrFilterSegments(extraParams);
     if (attrAndExtraParams) segments.push(attrAndExtraParams);
     return segments.length > 0 ? segments.join('&') : null;
@@ -960,11 +961,6 @@ export function ListView({
     tieBreakSortDirection: initialSortDirection,
     attrGrid: customFieldsEnabled,
   });
-
-  // ETP-6591 — decision D1: the backend ANDs custom-field conditions with the rest of the filter, so the builder keeps
-  // `andOnly` columns out of an OR draft. A filter that arrives already in OR with one (a saved preset, a restored
-  // session) is still applied that way, never dropped, and the toolbar says so.
-  const orJunctionCustomFieldNotice = hasOrJunctionCustomFieldCondition(advancedFilter, customFieldColumns);
 
   // ETP-6591 — keep the last definitions the backend sent (a failed page carries none).
   const attributeGridDefinitions = hook.meta?.attributeGrid?.definitions;
@@ -1756,15 +1752,6 @@ export function ListView({
                     deletePreset={deletePreset}
                     labelOverrides={labelOverrides}
                     data-testid="ListFilterBarSection__620cbc" />
-                  {orJunctionCustomFieldNotice && (
-                    <span
-                      role="status"
-                      className="flex shrink-0 items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs text-amber-800"
-                      data-testid="list-custom-fields-and-only">
-                      <WarningIcon className="h-3.5 w-3.5" aria-hidden="true" data-testid="Warning__620cbc" />
-                      {ui('customFieldsFilterAlwaysAnd')}
-                    </span>
-                  )}
                   {gridView.enabled && !(viewMode === 'gallery' && galleryRenderer) && (
                     <GridViewControls
                       gridView={gridView}
