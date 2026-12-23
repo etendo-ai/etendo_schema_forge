@@ -111,6 +111,44 @@ export async function expectMissingIfMatchRefused(spec: LifecycleSpec): Promise<
   expectErrorDocument(await patch(spec, spec.secondPatch, '*'), 428);
 }
 
+/**
+ * A field Etendo requires cannot be cleared by an update (docs/public-api.md 4.3): `null` over the stored
+ * value is 400 missing_required_field on PATCH and PUT and saves nothing, and a stale ETag still wins (412).
+ * `validChange` moves the version, so that the earlier ETag is stale; `putRequired` are the attributes the
+ * OpenAPI lists as required on the PUT body, sent with their current value.
+ */
+export async function expectClearingRefused(
+  spec: Pick<LifecycleSpec, 'collection' | 'type' | 'id'>,
+  field: string,
+  validChange: Record<string, unknown>,
+  putRequired: string[] = [],
+): Promise<void> {
+  const path = itemPath(spec);
+  const send = (method: 'PATCH' | 'PUT', attributes: Record<string, unknown>, ifMatch: string) => api(method, path, {
+    body: resource(spec.type, attributes, undefined, spec.id),
+    headers: { 'If-Match': ifMatch },
+  });
+  const { etag: staleEtag } = await readWithEtag(path);
+  expectStatus(await send('PATCH', validChange, staleEtag), 200);
+  const { res: before, etag } = await readWithEtag(path);
+  assert.notEqual(etag, staleEtag, 'the version changed');
+  const stored = before.json.data.attributes;
+  assert.ok(stored[field] !== null && stored[field] !== undefined && stored[field] !== '', `${field} holds a value to clear`);
+
+  for (const method of ['PATCH', 'PUT'] as const) {
+    const carried = method === 'PUT' ? Object.fromEntries(putRequired.map((name) => [name, stored[name]])) : {};
+    const cleared = { ...carried, [field]: null };
+    const refused = await send(method, cleared, etag);
+    const error = expectErrorDocument(refused, 400, 'missing_required_field');
+    assert.equal(refused.json.errors.length, 1, `${method}: one error for the one cleared field`);
+    assert.equal(error.source?.pointer, `/data/attributes/${field}`, method);
+    expectErrorDocument(await send(method, cleared, staleEtag), 412);
+    const { res: after, etag: afterEtag } = await readWithEtag(path);
+    assert.equal(after.json.data.attributes[field], stored[field], `a refused ${method} leaves ${field} unchanged`);
+    assert.equal(afterEtag, etag, 'the version did not change');
+  }
+}
+
 export async function expectDeleted(spec: Pick<LifecycleSpec, 'collection' | 'id'>): Promise<void> {
   const del = await api('DELETE', itemPath(spec));
   expectStatus(del, 204);
