@@ -257,7 +257,7 @@ Nobody opens that PR by hand. `.github/workflows/back-merge-main.yml`, in both r
   for when develop requires an approval: GitHub never lets the PR's author approve it.
 - With conflicts it does neither: the PR waits for its assignee.
 - An open PR gets whatever of that it lacks on the next run.
-- It uses `ETENDOBOT_TOKEN`: a PR opened with `GITHUB_TOKEN` triggers no workflow, so its required
+- It uses `ETENDO_AI_BOT_TOKEN`: a PR opened with `GITHUB_TOKEN` triggers no workflow, so its required
   checks would never report.
 
 If the PR did not appear, run the workflow by hand: Actions → *Back-merge main into develop* → *Run

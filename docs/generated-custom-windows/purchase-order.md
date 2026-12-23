@@ -674,8 +674,9 @@ through `etendo_update` (the sales order shares them; the first applies to every
   (for example `scheduledDeliveryDate`); an update that sends `null` or `""` for one is refused with
   `422 validation_error` and `missingFields[{name, column, type, label}]`, the label in the user's
   language (the message itself follows the user's AD language, ETP-5726 OBS-1: `es_ES` reads Spanish).
-  A field that is left out of the update keeps its stored value. MCP only: REST single,
-  batch and the SPA are unchanged (parity is a declared follow-up).
+  A field that is left out of the update keeps its stored value. REST single `PUT`/`PATCH` refuses it too
+  since ETP-6929, with its own `400` and only when the record holds a value (`neo-headless.md` §4.12.41); batch has no
+  updates.
 - **A currency change is saved like the window does.** Changing the currency of a draft order
   through `etendo_update` is accepted: the exchange rate (`eTGOCurrencyRate`) follows the new currency (the rate of the
   order date, or `1` back in the company's currency), but the price list is not changed and no amount
