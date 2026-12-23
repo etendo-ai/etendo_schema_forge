@@ -12,13 +12,8 @@ globalThis.__chatApi ??= { sendMessage: vi.fn(), regenerate: vi.fn() };
 
 vi.mock('@ai-sdk/react', async () => {
   const React = await import('react');
-  const idle = () => ({
-    messages: [], status: 'ready', error: undefined, sendMessage: vi.fn(), addToolOutput: vi.fn(),
-    stop: vi.fn(), setMessages: vi.fn(), clearError: vi.fn(), regenerate: vi.fn(),
-  });
   return {
     useChat: (options) => {
-      if (options.id === 'etendo-go-page-help') return idle();
       const [messages, setMessages] = React.useState([]);
       const [status, setStatus] = React.useState('ready');
       const [error, setError] = React.useState(undefined);
@@ -246,6 +241,58 @@ describe('agent chat history', () => {
     expect(result.current.isLoadingMessages).toBe(false);
     act(() => { result.current.actions.dismissError(); });
     expect(result.current.error).toBe('');
+  });
+
+  it('shows localized text for a coded BFF failure and the generic text for anything else', async () => {
+    const { result } = setup();
+    await act(async () => { globalThis.__chat.setError(new Error('{"error":"raw upstream text","code":"provider_auth"}')); });
+    expect(result.current.error).toBe('copilotErrorProviderAuth');
+    for (const raw of ['An error occurred.', '<html>502 Bad Gateway</html>', 'Failed to fetch', '{"code":"made_up"}']) {
+      await act(async () => { globalThis.__chat.setError(new Error(raw)); });
+      expect(result.current.error).toBe('copilotErrorGeneric');
+    }
+  });
+
+  it.each([
+    ['ai_busy', 'copilotBusy', true],
+    ['ai_rate_limited', 'copilotRateLimited', true],
+    ['ai_quota_exhausted', 'copilotQuotaExhausted', true],
+    ['ai_prompt_too_large', 'copilotPromptTooLarge', false],
+    ['ai_request_too_large', 'copilotRequestTooLarge', false],
+  ])('usage limits: %s shows its own text, and only offers a retry when it can help', async (code, key, retryable) => {
+    const { result } = setup();
+    await act(async () => { globalThis.__chat.setError(new Error(JSON.stringify({ error: 'raw', code }))); });
+    expect(result.current.error).toBe(key);
+    expect(result.current.errorRetryable).toBe(retryable);
+  });
+
+  it('after a failed request the chat stops loading and keeps its messages, retry regenerates once, dismiss leaves it usable', async () => {
+    const { result } = setup();
+    await runTurn([user('u1', 'hola'), assistant('a1', 'par')], 'error');
+    await act(async () => { globalThis.__chat.setError(new Error('{"code":"timeout"}')); });
+    expect(result.current.isSending).toBe(false);
+    expect(result.current.messages).toHaveLength(2);
+    expect(result.current.error).toBe('copilotErrorTimeout');
+
+    await act(async () => { result.current.actions.retry(); });
+    expect(globalThis.__chatApi.regenerate).toHaveBeenCalledTimes(1);
+
+    await act(async () => { globalThis.__chat.setError(new Error('{"code":"timeout"}')); });
+    act(() => { result.current.actions.dismissError(); });
+    expect(result.current.error).toBe('');
+    globalThis.__chatApi.sendMessage.mockClear();
+    await act(async () => { await result.current.actions.sendMessage('otra vez'); });
+    expect(globalThis.__chatApi.sendMessage).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps one session header for every request of a conversation and changes it for a new one', async () => {
+    const { result } = setup();
+    const first = globalThis.__transportOptions.headers()['x-opencode-session'];
+    await runTurn([user('u1', 'uno'), assistant('a1', 'r1')]);
+    await runTurn([user('u1', 'uno'), assistant('a1', 'r1'), user('u2', 'dos'), assistant('a2', 'r2')]);
+    expect(globalThis.__transportOptions.headers()['x-opencode-session']).toBe(first);
+    act(() => { result.current.actions.startNewConversation(); });
+    expect(globalThis.__transportOptions.headers()['x-opencode-session']).not.toBe(first);
   });
 
   it('a new conversation gets a fresh id, empty messages, and is created again on its first turn', async () => {

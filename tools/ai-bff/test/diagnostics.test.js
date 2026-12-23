@@ -223,7 +223,7 @@ test('all three together come in this order: known errors, server log, roadmap; 
 
 test('native chats get the blocks after the app context; nothing else changes', () => {
   const context = { screen: 'Productos', errors: [{ message: 'No standard cost defined' }] };
-  const native = { mode: 'chat', unifiedSupport: true, nativeSupport: true, appContext: context };
+  const native = { unifiedSupport: true, nativeSupport: true, appContext: context };
 
   const without = buildSystemPrompt(native);
   const withDiagnostics = buildSystemPrompt({ ...native, diagnostics: FULL });
@@ -233,15 +233,14 @@ test('native chats get the blocks after the app context; nothing else changes', 
   assert.match(tail, /^\n\nKNOWN ERRORS/);
   assert.ok(without.indexOf('CONTEXTO DE LA APLICACIÓN') < withDiagnostics.indexOf('KNOWN ERRORS'));
   // Without an app context the blocks still come (a roadmap question needs none).
-  assert.match(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, diagnostics: FULL }), /KNOWN FAILURES AND ROADMAP/);
+  assert.match(buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, diagnostics: FULL }), /KNOWN FAILURES AND ROADMAP/);
 });
 
-test('no blocks outside native mode, nor in page help', () => {
+test('no blocks outside native mode', () => {
   for (const options of [
-    { mode: 'chat', diagnostics: FULL },
-    { mode: 'chat', unifiedSupport: true, diagnostics: FULL },
-    { mode: 'chat', nativeSupport: true, diagnostics: FULL },
-    { mode: 'page-help', unifiedSupport: true, nativeSupport: true, diagnostics: FULL },
+    { diagnostics: FULL },
+    { unifiedSupport: true, diagnostics: FULL },
+    { nativeSupport: true, diagnostics: FULL },
   ]) {
     assert.doesNotMatch(buildSystemPrompt(options), /KNOWN ERRORS|SERVER LOG|KNOWN FAILURES AND ROADMAP/);
   }
@@ -253,6 +252,7 @@ function fakeRequest(headers) {
   const req = new EventEmitter();
   req.headers = headers;
   req.destroy = () => {};
+  req.resume = () => {};
   return req;
 }
 
@@ -267,6 +267,8 @@ function fakeResponse() {
     once() { return this; },
     emit: () => true,
     removeListener() { return this; },
+    setHeader() {},
+    getHeaders() { return {}; },
   };
 }
 
@@ -281,6 +283,7 @@ async function chat(body, fetchStub) {
   const res = fakeResponse();
   try {
     const pending = handleChat(req, res);
+    while (!req.listenerCount('data')) await new Promise(resolve => setImmediate(resolve)); // the body is read once the capabilities answer
     req.emit('data', JSON.stringify(body));
     req.emit('end');
     await pending;
@@ -316,7 +319,7 @@ test('native chat: /diagnostics is asked for with the last message and the conte
   assert.equal(res.statusCode, 502, 'the MCP stub is down: the turn fails, the diagnostics call does not matter');
 });
 
-test('unified-only chat and page help never call /diagnostics', async () => {
+test('unified-only chat never calls /diagnostics', async () => {
   const urls = [];
   const unifiedOnly = async (url, init = {}) => {
     urls.push(String(url));
@@ -325,15 +328,14 @@ test('unified-only chat and page help never call /diagnostics', async () => {
     throw new Error('refused');
   };
   await chat({ messages: [{ role: 'user', parts: [{ type: 'text', text: 'hola' }] }] }, unifiedOnly);
-  await chat({ mode: 'page-help', messages: [] }, unifiedOnly);
   assert.equal(urls.some(u => u.includes('/diagnostics')), false, urls.join('\n'));
 });
 
-test('the handler asks for diagnostics in native mode only, in parallel with the MCP connection, and skips page help', () => {
+test('the handler asks for diagnostics in native mode only, in parallel with the MCP connection', () => {
   const source = readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
-  assert.match(source, /nativeSupport && !isPageHelpRequest\s*\?\s*fetchDiagnostics\(/);
-  assert.ok(source.indexOf('fetchDiagnostics({') < source.indexOf('await createMCPClient('), 'started before the MCP connect is awaited');
-  assert.ok(source.indexOf('await diagnosticsPending') > source.indexOf('await createMCPClient('), 'awaited after it');
+  assert.match(source, /nativeSupport\s*\?\s*fetchDiagnostics\(/);
+  assert.ok(source.indexOf('fetchDiagnostics({') < source.indexOf('await connectMcpTools('), 'started before the MCP connect is awaited');
+  assert.ok(source.indexOf('await diagnosticsPending') > source.indexOf('await connectMcpTools('), 'awaited after it');
   assert.match(source, /buildSystemPromptParts\(\{[\s\S]*diagnostics,[\s\S]*\}\)/);
 });
 
@@ -347,7 +349,7 @@ test('roadmap policy: "cuándo" adds nothing about dates; absent items never cla
 });
 
 test('the native prompt has a short rule for questions about the future of the product', () => {
-  const prompt = buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true });
+  const prompt = buildSystemPrompt({ unifiedSupport: true, nativeSupport: true });
   assert.match(prompt, /Questions about the future of the product/);
   assert.match(prompt, /never claim anything about the plan or the roadmap/);
   assert.match(prompt, /offer to pass the idea to the product team as a suggestion/);

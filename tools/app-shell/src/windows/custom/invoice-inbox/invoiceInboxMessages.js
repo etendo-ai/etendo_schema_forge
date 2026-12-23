@@ -14,6 +14,13 @@
 
 import { translateBackendError } from '../../../lib/backendErrors.js';
 
+// Give inbox notifications enough time to read, with an explicit close button.
+const TOAST_SUCCESS_MS = 6000;
+const TOAST_PROBLEM_MS = 10000;
+export function toastOptions(tone) {
+  return { duration: tone === 'success' ? TOAST_SUCCESS_MS : TOAST_PROBLEM_MS, closeButton: true };
+}
+
 export const STATUS_LABEL_KEYS = Object.freeze({
   PROCESSING: 'invoiceInboxStatusProcessing',
   PENDING_REVIEW: 'invoiceInboxStatusPendingReview',
@@ -191,11 +198,15 @@ export const CONFIRM_ERROR_LABEL_KEYS = Object.freeze({
   access_denied: 'invoiceInboxConfirmReasonAccess',
   feature_disabled: 'invoiceInboxDiscardReasonFeatureDisabled',
   stale_document: 'invoiceInboxConfirmReasonStale',
+  vendor_exists: 'invoiceInboxConfirmReasonVendorExists',
+  product_exists: 'invoiceInboxConfirmReasonProductExists',
   not_valid: 'invoiceInboxConfirmReasonNotValid',
   duplicate_invoice: 'invoiceInboxConfirmReasonDuplicate',
   missing_exchange_rate: 'invoiceInboxConfirmReasonExchangeRate',
   vendor_address_missing: 'invoiceInboxConfirmReasonVendorAddress',
   vendor_address_incomplete: 'invoiceInboxConfirmReasonVendorAddressIncomplete',
+  vendor_address_too_long: 'invoiceInboxConfirmReasonVendorAddressTooLong',
+  vendor_address_not_bill_to: 'invoiceInboxConfirmReasonVendorAddressNotBillTo',
   QUOTA_EXCEEDED: 'invoiceInboxConfirmReasonQuota',
   price_list_tax_included: 'invoiceInboxConfirmReasonPriceListTax',
   confirm_failed: 'invoiceInboxConfirmReasonFailed',
@@ -233,6 +244,7 @@ export const CONFIRM_FAILED_DETAIL_KEYS = Object.freeze({
   step_failed: 'invoiceInboxConfirmDetailStepFailed',
   search_key_exists: 'invoiceInboxConfirmDetailSearchKeyExists',
   payment_term_mismatch: 'invoiceInboxConfirmDetailPaymentTermMismatch',
+  payment_method_unusable: 'invoiceInboxConfirmDetailPaymentMethodUnusable',
   refused: 'invoiceInboxConfirmDetailRefused',
   step_refused_status: 'invoiceInboxConfirmDetailStepRefusedStatus',
   vendor_address_incomplete: 'invoiceInboxConfirmDetailVendorAddressIncomplete',
@@ -298,12 +310,27 @@ function missingFieldLabels(ui, names) {
  * @param {{fields?: string[], missing?: string[], require?: string}} [params]
  */
 export function vendorAddressFieldsTail(ui, params = {}) {
-  const names = [...(Array.isArray(params?.fields) ? params.fields : []), ...(Array.isArray(params?.missing) ? params.missing : [])];
+  // A field may come as a bare key or as an object (`{field, max}` of `vendor_address_too_long`).
+  const names = [...(Array.isArray(params?.fields) ? params.fields : []), ...(Array.isArray(params?.missing) ? params.missing : [])]
+    .map((name) => (name !== null && typeof name === 'object' ? name.field ?? name.name : name));
   const labels = missingFieldLabels(ui, names);
   if (labels.length === 0) return '';
   const fields = labels.join(', ');
   // DEFENSIVE: the backend only sends `require: 'all'`; `'any'` (and its locale key `invoiceInboxConfirmFieldsAnyOf`) is never produced today.
   return params.require === 'any' ? ` (${ui('invoiceInboxConfirmFieldsAnyOf', { fields })})` : `: ${fields}`;
+}
+
+const TOO_LONG_PREFIX = 'field(s) exceed maximum length:';
+
+/**
+ * The backend's raw "Field(s) exceed maximum length: streetName" in the user's language (ETP-6843, CP-30b): the friendly
+ * "address texts too long" message, naming the known fields as labels; null when `text` is not that sentence.
+ */
+function localizeTooLongText(ui, text) {
+  if (typeof text !== 'string' || !text.toLowerCase().startsWith(TOO_LONG_PREFIX)) return null;
+  const body = text.slice(TOO_LONG_PREFIX.length);
+  if (LINE_TERMINATORS.some((ch) => body.includes(ch))) return null;
+  return ui('invoiceInboxAddressTooLongDetail', { fields: vendorAddressFieldsTail(ui, { fields: body.split(',') }) });
 }
 
 /** "Missing required field(s): streetName, cityName" in the user's language, never with the internal names; null when `text` is not that sentence. */
@@ -348,7 +375,7 @@ function nonEmpty(value) {
  */
 export function localizeBackendReason(ui, raw, messageKeys = undefined) {
   const text = nonEmpty(raw) ?? '';
-  const missingFields = localizeMissingFieldsText(ui, text);
+  const missingFields = localizeMissingFieldsText(ui, text) ?? localizeTooLongText(ui, text);
   if (missingFields) return missingFields;
   const keys = Array.isArray(messageKeys) ? messageKeys.filter((key) => typeof key === 'string' && key !== '') : [];
   if (!text && keys.length === 0) return null;

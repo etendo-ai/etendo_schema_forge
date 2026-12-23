@@ -259,3 +259,7 @@ What an agent or API client can do now matches what the page does.
 
 Nothing changes on screen. Backend detail: `{etendo_root}/modules/com.etendoerp.go/docs/neo-headless.md`
 (example "read/write symmetry for agents (ETP-6561)").
+
+## Partner accepted on save (ETP-6510)
+
+The partner of an accounting dimension (`Dimensiones`) can be any partner the picker offers. Before, NEO refused one that is not a customer on save with 422 `REFERENCE_NOT_ALLOWED`. Rule: `com.etendoerp.go/docs/neo-headless.md`, "The window's direction and the partner role".

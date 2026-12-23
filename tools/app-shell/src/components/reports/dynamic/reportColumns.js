@@ -8,6 +8,13 @@ import { comparedRanges, serializePeriods } from './dynamicDates.js';
  * apart from the table.
  */
 
+/** The comparisons a period report offers: the `compare` value and its label key (a balance at a date brings its own). */
+export const COMPARISONS = [
+  ['', 'dynamicReportNoComparison'],
+  ['same-last-year', 'dynamicReportSamePeriodLastYear'],
+  ['previous', 'dynamicReportPreviousPeriod'],
+];
+
 /** The panel's comparison value → the engine's mode (`cells[i][mode]`, `visible[mode]`). */
 const MODES = { '': 'none', 'same-last-year': 'sly', previous: 'prev' };
 export const modeOf = (compare) => MODES[compare] ?? 'none';
@@ -38,6 +45,15 @@ export function exportTooLong(plan, grain) {
 }
 
 const COLUMNS_WITH_COMPARISON = ['current', 'compared', 'variation', 'variationPct'];
+
+/**
+ * ETP-6293: the amount columns a result shows. By month / quarter only those the contract marks `period: true` (one
+ * amount per period, e.g. Sumas y Saldos' closing balance); all of them in Total mode or when none is marked.
+ */
+export function periodAmountColumns(amountColumns, periodMode) {
+  const marked = periodMode ? amountColumns?.filter((a) => a.period) : null;
+  return marked?.length ? marked : amountColumns;
+}
 
 /**
  * ETP-6084 D3: the sub-columns one amount column shows. Without a comparison, just the amount; with one, the

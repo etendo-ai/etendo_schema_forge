@@ -14,6 +14,7 @@ The Contacts window should let users maintain a shared business-partner master r
 - Create a contact from the split **"Nuevo contacto"** button, or import contacts from its menu entry **"Importar contactos"** (ETP-5600). The menu entry opens the window's own import dialog (`window.import`), and the toolbar's standalone import icon is therefore not shown for Contacts. It reappears automatically whenever the New button is unavailable (read-only role), so the import is never unreachable.
 - Read Razón Social in **semibold** and open a contact's website from the list: the Website column shows a grey link tag (link icon + address without its scheme, full address in the `title` tooltip) that opens `https://<address>` in a new tab without navigating to the record (ETP-5600).
 - Start from an empty state when the tenant has **no contacts at all**: a file drop zone, a title and subtitle, **"Pídeselo a Copilot"**, **"Nuevo contacto"**, and a banner whose **"Ver guía"** link starts the guided tutorial for creating a contact (ETP-5600, details below).
+- On a phone (< 768 px, ETP-6655) the list shows one card per contact (name and the first text columns) instead of the table; tap a card to open the record. Row hover actions and bulk selection are desktop-only for now.
 - Inline-edit a contact directly from the list by hovering a row and clicking the pencil icon. The active row's editable cells become inputs without navigating to the detail view.
 - Delete a single contact from the list by hovering a row and clicking the trash icon; a confirmation dialog appears before the DELETE is sent. If the record has associated elements the API error message is shown as a toast.
 - Select multiple contacts with checkboxes and use the selection bar to bulk-delete them. Two or more selected rows are deleted by one server-side batch job (ETP-6143), one row at a time and each in its own transaction, and the confirmation dialog shows *"Eliminando N de M registros…"* with a progress bar while it runs. A record that cannot be deleted (e.g. it has associated elements) therefore does not block the others from being deleted. A single row is deleted with a plain `DELETE`. If the job's result cannot be confirmed, a warning toast says so, the list refetches and the selection is cleared. Exactly one outcome toast is shown: a success toast when every row was deleted, an error toast when none were, or a single warning toast reporting how many were deleted and how many were not on a partial failure. On a partial failure the rows that failed stay selected/checked so the user can retry; rows that succeeded are deselected and the list refetches. While the deletes run, the confirmation dialog stays open and read-only (Cancel/Delete disabled, Esc and click-outside ignored) and the selection bar's delete button is disabled, so a second batch cannot be launched over the same rows (ETP-5758). Error messages are shown translated to Spanish, including a specific "cannot be deleted because it has associated records" message for FK-violation failures.
@@ -1822,7 +1823,7 @@ The account fields of `customerAccounting` and `vendorAccounting` tell agents th
 
 ## Billing preferences of a new contact over MCP — ETP-5852
 
-As in the app, a new contact is saved without billing preferences (`priceList`, `paymentTerms`, `paymentMethod`, `account`, `customerBlocking` and their purchase twins): the form fills them in after the contact exists. Over MCP a value the agent itself sends on create is now kept (it was dropped without a word); the defaults pass still does not fill them. `etendo_schema(view:"create")` no longer marks them `serverDefaulted` and `etendo_defaults` no longer offers them (`BusinessPartnerHandler#createUnsetFields`). The entity `agentPrompt` says so. REST and the app are unchanged. Feedback M-106.
+As in the app, a new contact is saved without billing preferences (`priceList`, `paymentTerms`, `paymentMethod`, `account`, `customerBlocking` and their purchase twins): the form fills them in after the contact exists. Over MCP a value the agent itself sends on create is now kept (it was dropped without a word); the defaults pass still does not fill them. `etendo_schema(view:"create")` no longer marks them `serverDefaulted` and `etendo_defaults` no longer offers them (`BusinessPartnerHandler#createUnsetFields`). The entity `agentPrompt` says so. REST and the public API follow the same rule since ETP-6822 (see "Public API — billing preferences" below). Feedback M-106.
 
 ## Where a contact's email goes, for agents — ETP-5848
 
@@ -1916,6 +1917,47 @@ message as `detail`.
 
 The window itself is unchanged: `publicApi` only affects the public API manifest.
 Contract: `docs/public-api.md` §4.3 (*Customer and vendor*).
+
+## Public API — billing preferences — ETP-6822
+
+The public API publishes the billing preferences of the Financial tab. `decisions.json` exposes on
+`businessPartner` (all writable, `inout`, explicit public names):
+
+| Public field | Internal field | Lookup | Notes |
+|--------------|----------------|--------|-------|
+| `credit_limit` | `creditLimit` | — | JSON number. Not part of the create strip below: sent as `null` on create it reads `0`. |
+| `price_list` | `priceList` | `GET /api/v1/contacts/lookups/price_list` | Sales price lists only: the reference itself filters `IsSOPriceList='Y'`, so no context is sent. |
+| `purchase_price_list` | `purchasePricelist` | `GET /api/v1/contacts/lookups/purchase_price_list` | Purchase price lists only (`IsSOPriceList='N'`, same reason). |
+| `payment_terms` | `paymentTerms` | `GET /api/v1/contacts/lookups/payment_terms` | No context. |
+| `purchase_payment_terms` | `pOPaymentTerms` | `GET /api/v1/contacts/lookups/purchase_payment_terms` | No context. |
+| `customer_blocking` | `customerBlocking` | — | JSON boolean. |
+| `vendor_blocking` | `vendorBlocking` | — | JSON boolean. |
+
+**App parity.** Every one is editable in the app's Financial tab, so every one is writable in the API.
+The app sets them once the contact exists; the API also accepts them on create.
+
+**Create no longer drops them.** A contact is saved without the billing preferences nobody chose: the server
+clears whatever its own defaults pass puts in. The app's contact form, with `BillingPreferencesForm` mounted, sends
+one only when the user changed it, also in the new-contact popup of the document windows, which mounts that same
+window. Only if the window module fails to load does the popup fall back to a plain form (`RecordCreateModal`,
+`buildRecordCreatePayload`) that sends every key `/defaults` returned; as for any client that posts `/defaults`
+back, the billing preferences among them are then saved as if the caller had chosen them. An explicit `null` counts as not sent: it is cleared and the column
+default applies (`customer_blocking` / `vendor_blocking` are NOT NULL, default `N`) (`BusinessPartnerHandler`,
+`com.etendoerp.go`). Until ETP-6822 that strip also removed the values the caller sent on REST, REST batch
+and the public API, without a word (`payment_method` on a `POST` was dropped). Now the pre-hook records the
+billing keys the request carried and `completeFilteredWrite` clears, after the defaults pass and the callouts,
+only the others — the rule MCP already applied since ETP-5852 (M-106). The strip moved out of
+`NeoCrudHandler` (it branched on the `contacts` spec name) into the contact's customization.
+
+**Not published (out of V1).** The financial accounts (`account`, `pOFinancialAccount`: their selector depends on
+the payment method, so no fixed lookup), the SII default key and key list, TicketBAI's simplified invoice and the
+SEPA mandate (module-dependent; SEPA is also behind `sepa-remittances`).
+
+The window itself is unchanged: `publicApi` only affects the public API manifest (the regen only bumps the
+contract version, `0.18.0` to `0.19.0`).
+Evidence: `gateway/e2e/contacts.e2e.ts` (*billing preferences of each side*), `gateway/test/public-api-manifest.test.ts`,
+`BusinessPartnerHandlerTest` (`com.etendoerp.go`).
+Contract: `docs/public-api.md` §4.3 (*Billing preferences*) and §4.2.2.
 
 ## SEPA mandate (Financiero → «Mandato SEPA», ETP-6148, behind `sepa-remittances`)
 
@@ -2130,3 +2172,11 @@ backend half. SPA:
 `windows/custom/contacts/__tests__/BillingPreferencesForm.accountClear.vitest.jsx` (the real
 form + selector + `useEntity` chain, from payment method change to a clean header after save,
 with the account set and with the account already empty).
+
+## Partner accepted on save (ETP-6510)
+
+The sales representative of a customer (`SalesRep_ID`) no longer has to be a customer. Before, NEO refused one that is not on save with 422 `REFERENCE_NOT_ALLOWED`. Rule: `com.etendoerp.go/docs/neo-headless.md`, "The window's direction and the partner role".
+
+## ETP-6787 — Platform users are not offered or listed
+
+The Contacts supervisor drop-down and the Contacts list no longer include the platform (client 0) users (`admin`, `System`, …) for a tenant session. Backend-only (`SupportUserSelectorPolicy`, `SupportUserExclusion` in `com.etendoerp.go`); a contact opened by id still resolves.

@@ -184,15 +184,6 @@ export function inspectInteractiveDom(root = document, registry = new Map()) {
   };
 }
 
-export function formatDomForAgent(snapshot) {
-  return [
-    `Current URL: ${snapshot.url}`,
-    `Page title: ${snapshot.title || '(untitled)'}`,
-    'Visible interactive elements:',
-    JSON.stringify(snapshot.elements, null, 2),
-  ].join('\n');
-}
-
 function setInputValue(element, value, append) {
   if (element.matches('input[type="password"]')) throw new Error('Password fields cannot be controlled by the Copilot');
   if (!['INPUT', 'TEXTAREA'].includes(element.tagName) && element.getAttribute('contenteditable') !== 'true') {
@@ -307,6 +298,28 @@ function messageText(message) {
     .join(TEXT_PARTS_SEPARATOR);
 }
 
+/** Refusal `code` of the AI BFF's usage limits (ETP-6785) → the ui key of its translated message. */
+const LIMIT_ERROR_KEYS = {
+  ai_busy: 'copilotBusy',
+  ai_rate_limited: 'copilotRateLimited',
+  ai_quota_exhausted: 'copilotQuotaExhausted',
+  ai_prompt_too_large: 'copilotPromptTooLarge',
+  ai_request_too_large: 'copilotRequestTooLarge',
+};
+/** A retry would send the same text again. */
+const LIMIT_ERRORS_NOT_RETRYABLE = new Set(['ai_prompt_too_large', 'ai_request_too_large']);
+
+/** The refusal `code` the chat endpoint answered (the transport's error message is the JSON body), or null. */
+export function copilotLimitCode(error) {
+  if (!error?.message) return null;
+  try {
+    const code = JSON.parse(error.message)?.code;
+    return typeof code === 'string' && LIMIT_ERROR_KEYS[code] ? code : null;
+  } catch {
+    return null;
+  }
+}
+
 /** One sentence on the files that could not be attached (Spanish, like the rest of this hook's messages). */
 export function attachmentProblem(rejected) {
   const names = rejected.map(r => r.name).join(', ');
@@ -317,6 +330,33 @@ export function attachmentProblem(rejected) {
   if (reasons.has('count')) why.push('máximo 10 archivos por mensaje');
   if (reasons.has('total')) why.push('máximo 20 MB por mensaje');
   return `No se adjuntó: ${names} (${why.join('; ')}).`;
+}
+
+const CHAT_ERROR_KEYS = {
+  ...LIMIT_ERROR_KEYS,
+  mcp_unavailable: 'copilotErrorMcpUnavailable',
+  provider_auth: 'copilotErrorProviderAuth',
+  provider_rate_limited: 'copilotErrorRateLimited',
+  provider_unavailable: 'copilotErrorProviderUnavailable',
+  timeout: 'copilotErrorTimeout',
+  malformed_response: 'copilotErrorMalformed',
+};
+
+/**
+ * Localized text for a failed chat request. The BFF answers `{ error, code }` (as the response
+ * body or as the stream error text); only the code is used. Anything else (an HTML 502 from the
+ * load balancer, a fetch TypeError, the SDK's bare "An error occurred.") gets the generic text:
+ * the raw message is never shown.
+ */
+export function chatErrorMessage(error, ui) {
+  if (!error) return '';
+  let code;
+  try {
+    code = JSON.parse(error.message)?.code;
+  } catch {
+    // Not the BFF's JSON.
+  }
+  return ui(CHAT_ERROR_KEYS[code] || 'copilotErrorGeneric');
 }
 
 // No `token` prop: under the cookie session (ETP-4576) the client holds none, and the
@@ -355,11 +395,8 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
   const location = useLocation();
   const addToolOutputRef = useRef(null);
   const pendingToolOutputsRef = useRef([]);
-  const pageHelpAddToolOutputRef = useRef(null);
-  const pageHelpPendingToolOutputsRef = useRef([]);
   const messagesRef = useRef([]);
   const domRegistryRef = useRef(new Map());
-  const pageHelpPendingRef = useRef(false);
   // One id per chat: it is the conversation's external_id in the Copilot history AND the
   // x-opencode-session sent to the BFF, so token-usage records and history correlate. A new
   // chat gets a fresh id; a resumed conversation reuses its own.
@@ -391,11 +428,8 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
   const statusRef = useRef('ready');
   const [isLoadingMessages, setIsLoadingMessages] = useState(false);
   const [loadError, setLoadError] = useState('');
-  const [pageHelpSuggestion, setPageHelpSuggestion] = useState('');
-  const [pageHelpActive, setPageHelpActive] = useState(false);
-  const [pageHelpError, setPageHelpError] = useState('');
 
-  const executeToolCall = useCallback(async ({ toolCall, outputRef, pendingRef }) => {
+  const executeTool = useCallback(async ({ toolCall }) => {
     const args = toolCall.input || toolCall.args || {};
     let result;
     let errorText;
@@ -475,45 +509,25 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     // documentation requires addToolOutput to be called without awaiting it;
     // awaiting here deadlocks the stream behind the SDK job queue. Keep the
     // promise so sendAutomaticallyWhen can await it after the stream ends.
-    const addToolOutput = outputRef.current;
+    const addToolOutput = addToolOutputRef.current;
     if (!addToolOutput) return;
     const outputPromise = addToolOutput({
       tool: toolCall.toolName,
       toolCallId: toolCall.toolCallId,
       ...(errorText ? { state: 'output-error', errorText } : { output: result }),
     });
-    pendingRef.current.push(outputPromise);
+    pendingToolOutputsRef.current.push(outputPromise);
   }, [highlight, location.hash, location.pathname, location.search, navigate, onOpenCopilot, windowRouteIndex]);
 
-  const executeTool = useCallback(({ toolCall }) => executeToolCall({
-    toolCall,
-    outputRef: addToolOutputRef,
-    pendingRef: pendingToolOutputsRef,
-  }), [executeToolCall]);
-
-  const executePageHelpTool = useCallback(({ toolCall }) => executeToolCall({
-    toolCall,
-    outputRef: pageHelpAddToolOutputRef,
-    pendingRef: pageHelpPendingToolOutputsRef,
-  }), [executeToolCall]);
-
-  const sendAutomaticallyWhenFor = useCallback(async ({ messages }, pendingRef) => {
-    const pendingToolOutputs = pendingRef.current.splice(0);
+  // File parts stay until the whole turn ends (see sendMessage), so every client-tool round-trip carries the CSV.
+  const sendAutomaticallyWhen = useCallback(async ({ messages }) => {
+    const pendingToolOutputs = pendingToolOutputsRef.current.splice(0);
     if (pendingToolOutputs.length > 0) {
       await Promise.all(pendingToolOutputs);
       return true;
     }
     return lastAssistantMessageIsCompleteWithToolCalls({ messages });
   }, []);
-  // File parts stay until the whole turn ends (see sendMessage), so every client-tool round-trip carries the CSV.
-  const sendAutomaticallyWhen = useCallback(
-    options => sendAutomaticallyWhenFor(options, pendingToolOutputsRef),
-    [sendAutomaticallyWhenFor]
-  );
-  const sendAutomaticallyWhenForPageHelp = useCallback(
-    options => sendAutomaticallyWhenFor(options, pageHelpPendingToolOutputsRef),
-    [sendAutomaticallyWhenFor]
-  );
 
   const transport = useMemo(() => new DefaultChatTransport({
     api: '/api/ai/chat',
@@ -574,18 +588,6 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
   const filesRef = useRef([]);
   filesRef.current = files;
   const [fileError, setFileError] = useState('');
-  const handlePageHelpFinish = useCallback(({ message }) => {
-    if (!pageHelpPendingRef.current) return;
-    const hasPendingTool = (message.parts || []).some(part => (
-      part.type?.startsWith('tool-')
-      && !['output-available', 'output-error', 'output-denied'].includes(part.state)
-    ));
-    if (hasPendingTool) return;
-    const suggestion = messageText(message).trim();
-    if (suggestion) setPageHelpSuggestion(suggestion);
-    pageHelpPendingRef.current = false;
-    setPageHelpActive(false);
-  }, []);
   // What the model actually produced for a turn: text, tool calls, or nothing.
   // The model half of the loop is invisible from the browser otherwise — if it
   // never calls navigate_to there is no 'call' trace to read.
@@ -800,22 +802,6 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     chat.regenerate();
   }, [fileError, chat.regenerate]);
 
-  const pageHelpChat = useChat({
-    id: 'etendo-go-page-help',
-    transport,
-    onToolCall: executePageHelpTool,
-    sendAutomaticallyWhen: sendAutomaticallyWhenForPageHelp,
-    onFinish: handlePageHelpFinish,
-  });
-  pageHelpAddToolOutputRef.current = pageHelpChat.addToolOutput;
-
-  useEffect(() => {
-    if (!pageHelpChat.error || !pageHelpPendingRef.current) return;
-    pageHelpPendingRef.current = false;
-    setPageHelpActive(false);
-    setPageHelpError(pageHelpChat.error.message || 'No se pudo analizar esta pantalla.');
-  }, [pageHelpChat.error]);
-
   // When each message happened: the server's time for history, first sight for live ones. Lets the
   // replies of a person from support be placed in order among them (11-26).
   const messages = useMemo(() => chat.messages.map((message) => {
@@ -840,11 +826,11 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
 
   // copilot_session_started: the first user message of a conversation, sent once. A resumed
   // conversation already has user messages, so continuing it starts no session.
-  const trackSessionStart = useCallback(target => {
+  const trackSessionStart = useCallback(() => {
     const id = conversationIdRef.current;
     if (sessionStartedRef.current === id || messagesRef.current.some(m => m.role === 'user')) return;
     sessionStartedRef.current = id;
-    trackCopilotEvent(COPILOT_EVENTS.SESSION_STARTED, { target, conversationId: id });
+    trackCopilotEvent(COPILOT_EVENTS.SESSION_STARTED, { target: COPILOT_TARGETS.AGENT_CHAT, conversationId: id });
   }, []);
 
   // ETP-4576: no `token` in this gate. Under the cookie session the client holds none, so
@@ -865,7 +851,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
       const restore = () => {
         if (filesEpochRef.current === epoch) commitPendingFiles([...sentFiles, ...pendingFilesRef.current]);
       };
-      trackSessionStart(COPILOT_TARGETS.AGENT_CHAT);
+      trackSessionStart();
       try {
         await chat.sendMessage(value ? { text: value, files: nativeFiles } : { files: nativeFiles });
       } catch (error) {
@@ -881,7 +867,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     if (!pending.length) {
       writeStoredText(COPILOT_PENDING_KEY, value);
       setInput('');
-      trackSessionStart(COPILOT_TARGETS.AGENT_CHAT);
+      trackSessionStart();
       await chat.sendMessage({ text: value });
       return;
     }
@@ -908,7 +894,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     writeStoredText(COPILOT_PENDING_KEY, value);
     setInput('');
     setFiles([]);
-    trackSessionStart(COPILOT_TARGETS.AGENT_CHAT);
+    trackSessionStart();
     try {
       await chat.sendMessage({ text: value, files: parts });
     } finally {
@@ -998,43 +984,6 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     setFiles(filesRef.current);
   }, [attachmentsEnabled, commitPendingFiles]);
 
-  const requestPageHelp = useCallback(async () => {
-    // ETP-4576: the missing-session case is no longer detectable from a token the client does
-    // not hold. A request without a session fails and lands in the catch below, which already
-    // reports it — gating here just made page help a no-op for every authenticated user.
-    if (pageHelpChat.status !== 'ready') return;
-    pageHelpPendingRef.current = true;
-    setPageHelpActive(true);
-    setPageHelpError('');
-    setPageHelpSuggestion('');
-    const domSnapshot = inspectInteractiveDom(document, new Map());
-    try {
-      await pageHelpChat.sendMessage({
-        text: [
-          'Observe the current Etendo screen from the DOM text below.',
-          'Respond with one concise, user-facing observation about what is visible.',
-          'Point out urgent or useful context, such as an overdue sales invoice, and ask whether the user wants help.',
-          'Do not call tools, do not navigate, do not modify data, and do not describe this instruction.',
-          '',
-          formatDomForAgent(domSnapshot),
-        ].join('\n'),
-      }, { body: { mode: 'page-help' } });
-    } catch (error) {
-      pageHelpPendingRef.current = false;
-      setPageHelpActive(false);
-      setPageHelpError(error instanceof Error ? error.message : 'No se pudo analizar esta pantalla.');
-    }
-  }, [pageHelpChat]);
-
-  const showPageHelp = useCallback(() => {
-    const suggestion = pageHelpSuggestion.trim();
-    setPageHelpSuggestion('');
-    onOpenCopilot?.({ target: COPILOT_TARGETS.PAGE_HELP });
-    if (!suggestion) return;
-    trackSessionStart(COPILOT_TARGETS.PAGE_HELP);
-    chat.sendMessage({ text: suggestion });
-  }, [chat, onOpenCopilot, pageHelpSuggestion, trackSessionStart]);
-
   const actions = useMemo(() => ({
     sendMessage,
     attachFiles,
@@ -1054,29 +1003,24 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     dismissError,
     stop,
     addToolResult: chat.addToolOutput,
-    requestPageHelp,
-    showPageHelp,
     rateMessage,
-  }), [attachFiles, uploadFile, removeFile, chat.addToolOutput, dismissError, history.deleteConversation, history.loadArchivedConversations, history.loadConversations, history.permanentDelete, history.renameConversation, history.restoreConversation, rateMessage, requestPageHelp, retry, selectConversation, sendMessage, showPageHelp, startNewConversation, stop]);
+  }), [attachFiles, uploadFile, removeFile, chat.addToolOutput, dismissError, history.deleteConversation, history.loadArchivedConversations, history.loadConversations, history.permanentDelete, history.renameConversation, history.restoreConversation, rateMessage, retry, selectConversation, sendMessage, startNewConversation, stop]);
 
+  const limitCode = copilotLimitCode(chat.error);
   return {
     messages,
     input,
     files: attachmentsEnabled ? pendingFiles : files,
     isSending: chat.status === 'submitted' || chat.status === 'streaming',
-    error: fileError || attachError || chat.error?.message || loadError || history.historyError,
-    // False while the shown error is a file error: there is no turn to retry for it.
-    errorRetryable: !(fileError || attachError),
+    error: fileError || attachError || chatErrorMessage(chat.error, ui) || loadError || history.historyError,
+    // False while the shown error is a file error (or a refusal for the size of the text): there is no turn to retry for it.
+    errorRetryable: !(fileError || attachError) && !LIMIT_ERRORS_NOT_RETRYABLE.has(limitCode),
     conversationId,
     isLoadingMessages,
     conversations: history.conversations,
     archivedConversations: history.archivedConversations,
     isLoadingConversations: history.isLoadingConversations,
     isLoadingArchivedConversations: history.isLoadingArchivedConversations,
-    pageHelpSuggestion,
-    pageHelpError: pageHelpError || pageHelpChat.error?.message || '',
-    pageHelpActive,
-    pageHelpLoading: pageHelpActive || pageHelpChat.status === 'submitted' || pageHelpChat.status === 'streaming',
     actions,
   };
 }

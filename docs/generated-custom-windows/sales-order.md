@@ -869,6 +869,10 @@ The printed order uses the organization's saved design (variant, color, font, te
 
 `lines.agentPrompt`: a single line of a booked order cannot be cancelled; reactivate and edit while there are no linked documents, otherwise the order can be neither reactivated nor closed (CL is refused with 400, ETP-6108) and any correction goes through the linked documents (shipments or invoices). Feedback M-123.
 
+## Line price rule for agents — ETP-6743
+
+`lines.unitPrice`, `lines.listPrice` and `lines.discount` carry an `agentPrompt`: a `unitPrice` sent alone over MCP (`etendo_create`, `etendo_update`) is the form's Precio, so `listPrice` takes the sent value and the discount is applied on top (`unitPrice 100, discount 10` stores list 100, net 90). The prompt also says how to get an exact net price (`unitPrice` with `discount 0`, `listPrice` + `discount`, or `listPrice` + `unitPrice` without `discount`). Any `discount` (0 included) sent with both prices, or in an update that changes the product, can be stored as sent and contradict the prices, so the prompt says not to send it. On a create, a price of 0 counts as no price and the tariff applies, so a free line takes `discount 100`. It also warns not to send back the current `unitPrice` of a discounted line on an update, because the discount would be applied again. The rule itself is `McpLinePriceInjector.applyAgentPrice` / `applyAgentPriceOnUpdate` (ETP-5852) and `OrderLineDiscountSupport` in com.etendoerp.go; no UI change. Same text on `sales-quotation`.
+
 ## Agent prompt on the business partner — ETP-5852
 
 `businessPartner.agentPrompt`: names can repeat; agents tell partners apart by reading `searchKey` and `taxID` from `contacts/businessPartner` with an `id in [...]` filter. Feedback M-191.
@@ -887,8 +891,8 @@ the window's confirm button, and answers the order re-read with `document_status
 
 - The API key needs `public-api:process`; a key without it gets `403`.
 - The order needs a payment method, which it inherits from its contact's `payment_method` when it is created;
-  without one Etendo refuses with `422 business_rule`. A contact created through the API has none: the caller
-  looks one up and sets it first (see "Public API — payment-method lookup" below).
+  without one Etendo refuses with `422 business_rule`. A contact created through the API without one has none: the
+  caller looks one up and sets it first (see "Public API — payment-method lookup" below).
 - Completing an order that is already `CO` answers `200` with `meta.alreadyApplied: true` and runs nothing.
 - A `PATCH` or `DELETE` on the completed order answers `422`; no public action reopens or voids it.
 
@@ -907,7 +911,7 @@ selector; whether it narrows the list depends on that field's validation rule, a
 rely on the list being filtered by sales or purchase.
 
 An integrator with no id known beforehand completes an order this way: `GET /api/v1/contacts/lookups/payment_method`,
-`PATCH` the contact's `payment_method` (with `If-Match`), create the order (it inherits the value), then
+send the id as `payment_method` when creating the contact (or `PATCH` it later, with `If-Match`), create the order (it inherits the value), then
 `POST /api/v1/sales-order/{id}/actions/complete`. Setting `payment_method` on the order directly, with an id from this
 window's lookup, works too.
 

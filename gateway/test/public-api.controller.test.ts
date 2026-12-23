@@ -1436,6 +1436,22 @@ async function assertDisabledAndUntouched(verb: string, write: FlagOffWrite, att
   assert.ok(calls.every((url) => isProbe(url)), `${verb}: only the definitions probe reaches Etendo`);
 }
 
+test('with the flag off a custom filter or sort answers 400 invalid_query_parameter with the tenant wording', async () => {
+  const cases: Array<[string, Record<string, unknown>, string]> = [
+    ['filter', { filter: { 'custom_fields.CF_QTY': { gte: '2' } } }, 'filter[custom_fields.CF_QTY][gte]'],
+    ['sort', { sort: '-custom_fields.CF_QTY' }, 'sort'],
+  ];
+  for (const [kind, query, parameter] of cases) {
+    const { calls, controller } = flagOffNeo();
+    const { status, errors } = await statusAndErrors(controller.list('product', flagOffRequest, query as any));
+    assert.equal(status, 400, kind);
+    assert.equal(errors![0].code, 'invalid_query_parameter', kind);
+    assert.equal(errors![0].detail, 'Custom fields are not enabled for this tenant.', kind);
+    assert.ok(calls.every((url) => isProbe(url)), `${kind}: only the definitions probe reaches Etendo`);
+    assert.equal(errors![0].source.parameter, parameter, kind);
+  }
+});
+
 test('with the flag off a PUT or a POST of custom_fields answers 400 custom_fields_disabled at the container', async () => {
   for (const [verb, write] of FLAG_OFF_WRITES.filter(([name]) => name !== 'PATCH')) {
     await assertDisabledAndUntouched(verb, write, { custom_fields: { CF_COLOR: 'Rosa' } });

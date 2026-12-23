@@ -11,7 +11,7 @@ import DynamicStockPanel, { measureOptionsOf } from './DynamicStockPanel.jsx';
 import DynamicStockTable from './DynamicStockTable.jsx';
 import DynamicStockKpis from './DynamicStockKpis.jsx';
 import DynamicStockDrillPanel from './DynamicStockDrillPanel.jsx';
-import { ExportButtons, ReportChips, ReportError, downloadRender, ERROR_KEYS, pick, queryErrorText, syncReportUrl } from './reportChrome.jsx';
+import { ExportButtons, ReportChips, ReportError, ReportFreshness, downloadRender, ERROR_KEYS, pick, queryErrorText, syncReportUrl } from './reportChrome.jsx';
 import { useReportQuery } from './useReportQuery.js';
 import { useReportLayout } from './useReportLayout.js';
 import { useReportDefaults } from './useReportDefaults.js';
@@ -170,7 +170,8 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
     [state.orgId, state.dateTo, compareDate, state.groupBy, state.thenBy, state.sortBy, state.sortDir, state.includeZeroStock, state.M_Warehouse_ID, state.M_Product_Category_ID, state.M_Product_ID],
   );
   const paramsKey = JSON.stringify(queryParams);
-  const { data, loading, error, errorCode, settled } = useReportQuery(report.id, queryParams, { locale, required: STOCK_REQUIRED_PARAMS });
+  // ETP-6510: every control commits explicitly (pick, Enter, click), nothing sends per keystroke, so there is nothing to wait for.
+  const { data, loading, error, errorCode, settled, asOf, refresh } = useReportQuery(report.id, queryParams, { locale, cache: true, required: STOCK_REQUIRED_PARAMS, debounceMs: 0 });
   const telemetry = useReportTelemetry(report.id, { source, paramsKey, settled, errorCode, specName: TELEMETRY_SPEC_NAME });
 
   // The template's state (ETP-6511): the panel hides on a button or when a comparison turns on (the contract's
@@ -324,6 +325,7 @@ export default function DynamicStockView({ report, onBack, selectedOrgId, roleOr
             <div className="flex items-center gap-2">
               <h2 className="text-base font-semibold" data-testid="DynamicReportView__title">{title}</h2>
               {loading && <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicReportView__loading" />}
+              <ReportFreshness data={data} asOf={asOf} onRefresh={refresh} data-testid="ReportFreshness__stock" />
             </div>
 
             <ReportChips

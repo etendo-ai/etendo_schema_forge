@@ -4,10 +4,12 @@ import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 import { createOpenAICompatible } from '@ai-sdk/openai-compatible';
 import { createMCPClient } from '@ai-sdk/mcp';
+import { chatErrorBody, classifyChatError, logChatFailure } from './chatErrors.js';
 import { convertToModelMessages, createUIMessageStream, pipeUIMessageStreamToResponse, stepCountIs, streamText, tool } from 'ai';
 import { z } from 'zod';
 import { TURN_ABORTED_MESSAGE, createTurnWatchdog } from './turnWatchdog.js';
 import { createTurnRecorder, usageEndpoint } from './usage.js';
+import { createUsageLimiter, limitToolCalls, limitsConfigFromEnv, promptSizeViolation, toolCallsAtLeast } from './usageLimits.js';
 import { buildSystemPromptParts } from './systemPrompt.js';
 import { cachedSystem, cacheTokens, promptCacheOn, withCacheOptions } from './promptCache.js';
 import { classifyTurn, planLookups, preLookupEnabled, runPreLookups, sdkGenerate } from './preLookup.js';
@@ -15,7 +17,7 @@ import { consultCodeTool } from './consultCode.js';
 import { createTurnLog } from './turnLog.js';
 import { createCapabilitiesCache, handOffToPerson, supportBaseUrl, supportToolSet } from './supportTool.js';
 import { manualTools } from './manualTools.js';
-import { attachRequestLog, log, serializeError } from './log.js';
+import { attachRequestLog, log } from './log.js';
 import { fetchDiagnostics } from './diagnostics.js';
 import { isCodeQuestion, turnNudge } from './codeNudge.js';
 import { codeIndexDir } from './codeIndex.js';
@@ -173,24 +175,32 @@ export function opencodeProviderOptions(sessionId) {
   };
 }
 
-function json(res, status, body) {
-  res.writeHead(status, { 'Content-Type': 'application/json' });
+function json(res, status, body, headers = {}) {
+  res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
   res.end(JSON.stringify(body));
 }
+
+/** Model steps of one chat turn; the last one may only write the answer. */
+const MAX_TURN_STEPS = 20;
+
+/** How much of an oversized body is read and discarded so the client can still read the 413. */
+const OVERSIZED_DRAIN_BYTES = 4_000_000;
 
 function readBody(req, limit = maxBodyBytes) {
   return new Promise((resolve, reject) => {
     let body = '';
     let bodyBytes = 0;
     let settled = false;
-    req.on('data', chunk => { body += chunk; });
+    req.on('data', chunk => { if (!settled) body += chunk; });
     req.on('data', chunk => {
-      if (settled) return;
       bodyBytes += Buffer.byteLength(chunk);
+      // An oversized body is only drained up to a small allowance past the limit, then the connection is cut.
+      if (bodyBytes > limit + OVERSIZED_DRAIN_BYTES) return req.destroy();
+      if (settled) return;
       if (bodyBytes > limit) {
         settled = true;
-        reject(new Error('Request body is too large'));
-        req.destroy();
+        reject(Object.assign(new Error('Request body is too large'), { statusCode: 413, code: 'ai_request_too_large' }));
+        req.resume(); // discard the rest, so the client can finish sending and read the 413 (no Connection: close, which would reset it)
       }
     });
     req.on('end', () => {
@@ -332,6 +342,8 @@ export function supportMode(capabilities) {
     ...(native && capabilities?.codeSearch === true ? { codeSearch: true } : {}),
     // Epic ETP-3504 (12-15): the user's own product features (my_features, enabledForUser on the roadmap items).
     ...(native && capabilities?.userFeatures === true ? { userFeatures: true } : {}),
+    // ETP-6883: following up on the user's own tickets (my_tickets, add_to_ticket); only with the roadmap tool.
+    ...(native && capabilities?.roadmapTool === true && capabilities?.ticketFollowup === true ? { ticketFollowup: true } : {}),
   };
 }
 
@@ -379,6 +391,68 @@ const capabilitiesCache = createCapabilitiesCache();
 function accountCapabilities(credentials) {
   const baseUrl = supportBaseUrl(mcpUrl);
   return capabilitiesCache.get(`${baseUrl}|${ownerKey(credentials)}`, { credentialHeaders: credentialHeaders(credentials), baseUrl });
+}
+
+/** Usage limits (ETP-6785, pentest M7): per account and tenant, stricter for trials. */
+const usageLimiter = createUsageLimiter({ config: limitsConfigFromEnv(process.env) });
+
+/** The quota headers already set on the response, so an error answer carries them too. */
+function usageHeaders(res) {
+  return Object.fromEntries(Object.entries(res.getHeaders()).filter(([name]) => /^(x-ratelimit-|x-ai-token-quota-)/.test(name)));
+}
+
+/**
+ * Who the limits count: the core's account and tenant ids when it sent them, else this session. A failed or
+ * old capabilities answer (no explicit `trial: false`) gets the trial profile: fail closed.
+ */
+export function limitSubject(capabilities, credentials) {
+  const owner = ownerKey(credentials);
+  return {
+    profile: capabilities?.trial === false ? 'standard' : 'trial',
+    accountKey: capabilities?.account || `s:${owner}`,
+    tenantKey: capabilities?.tenant || `s:${owner}`,
+  };
+}
+
+function shortHash(value) {
+  return createHash('sha256').update(String(value)).digest('hex').slice(0, 12);
+}
+
+/** One JSON line per refusal: what was hit, never an id in clear or any content. */
+function logLimit(req, kind, subject, scope) {
+  log('warn', 'ai limit', { request_id: req.requestId, kind, scope, profile: subject.profile, account_hash: shortHash(subject.accountKey) });
+}
+
+/** Answer a refusal with its headers and close the connection. */
+function refuseChat(req, res, refusal, subject) {
+  logLimit(req, refusal.code, subject, refusal.scope);
+  json(res, refusal.status, { error: refusal.message || 'AI usage limit reached', code: refusal.code }, { ...refusal.headers, Connection: 'close' });
+  req.resume();
+}
+
+/**
+ * Admission, size check and model configuration of one chat request. Answers the refusal itself (429, 413 for a
+ * too long prompt, 503 without the model key) and returns false; otherwise the slot is released when the response ends and the quota headers are set.
+ */
+function admitChat(req, res, body, subject) {
+  const admission = usageLimiter.admit(subject);
+  if (!admission.ok) {
+    refuseChat(req, res, admission, subject);
+    return false;
+  }
+  // The slot is freed on the first of finish / close (a finished stream, an error or an abort), once.
+  res.once('finish', admission.release);
+  res.once('close', admission.release);
+  for (const [name, value] of Object.entries(admission.headers)) res.setHeader(name, value);
+  const violation = promptSizeViolation(body.messages, usageLimiter.limitsFor(subject.profile));
+  if (violation) {
+    logLimit(req, violation.code, subject, 'prompt');
+    json(res, 413, { error: violation.message, code: violation.code }, admission.headers);
+    return false;
+  }
+  if (hasConfiguredSecret(process.env.OPENCODE_API_KEY)) return true;
+  json(res, 503, { error: 'OPENCODE_API_KEY is not configured' });
+  return false;
 }
 
 const historyConfig = historyConfigFromEnv();
@@ -432,43 +506,45 @@ export async function buildModelMessages(clientMessages, { entry, tools, native 
 }
 
 export async function handleChat(req, res) {
-  if (!hasConfiguredSecret(process.env.OPENCODE_API_KEY)) {
-    return json(res, 503, { error: 'OPENCODE_API_KEY is not configured' });
-  }
-
   const credentials = sessionCredentials(req.headers);
   if (!credentials) {
     return json(res, 401, { error: 'A user session is required' });
   }
 
+  // The core says who this is and whether the tenant is a trial (cached, fail closed): the limits depend on it.
+  const accountCaps = await accountCapabilities(credentials);
+  const subject = limitSubject(accountCaps, credentials);
+
   // Only an account with native support may send a body over the usual limit (it carries attached files):
   // the core is asked (cached) before reading more than `maxBodyBytes`, so the others never get past it.
   const declaredBytes = Number(req.headers['content-length']);
-  const mayBeLarge = declaredBytes > maxBodyBytes && supportMode(await accountCapabilities(credentials)).native;
+  const mayBeLarge = declaredBytes > maxBodyBytes && supportMode(accountCaps).native;
   const body = await readBody(req, mayBeLarge ? maxChatBodyBytes : maxBodyBytes);
+  if (!admitChat(req, res, body, subject)) return;
+
   let mcpClient;
-  const isPageHelpRequest = body.mode === 'page-help';
   const opencodeSession = opencodeSessionId(req.headers['x-opencode-session']);
   // The browser's own session id, when it sent a usable one: it is the conversation's external id.
   const conversationId = req.headers['x-opencode-session'] === opencodeSession ? opencodeSession : undefined;
   // Without a client-provided session id there is nothing stable to key on.
-  const cacheKey = isPageHelpRequest ? undefined : conversationId;
+  const cacheKey = conversationId;
   // What this process keeps for the chat is bound to the user too (see ownerKey); `cacheKey` stays the bare
   // chat id, which is also the support case's id in the core (the core checks that case belongs to the user).
   const storeKey = chatStoreKey(credentials, cacheKey);
   // Unified help and support (Epic ETP-3504) and native support (plan 11-30): only where the core
   // says the account has the backend flags. Both off: everything below behaves exactly as before.
-  const capabilities = isPageHelpRequest ? null : await accountCapabilities(credentials);
+  const capabilities = accountCaps;
   const {
     unified: unifiedSupport, native: nativeSupport, roadmapTool = false,
     answerQuality = false, turnLogging = false, strongModel = false, codeSearch = false, userFeatures = false,
+    ticketFollowup = false,
   } = supportMode(capabilities);
-  if (!isPageHelpRequest) trace('mode', { unified: unifiedSupport, native: nativeSupport });
+  trace('mode', { unified: unifiedSupport, native: nativeSupport });
   if (roadmapTool) trace('roadmap-tool', { on: true });
   const userText = lastUserText(body.messages);
   // Server-side lookups (preLookup.js): the roadmap for a capability question, the account's features on every turn with `support-user-features`. The cheap model call that writes its topic
   // starts now, so it runs while the MCP client connects.
-  const wants = nativeSupport && !isPageHelpRequest && preLookupEnabled()
+  const wants = nativeSupport && preLookupEnabled()
     ? classifyTurn({ text: userText, roadmapTool, userFeatures })
     : { roadmap: false, features: false };
   const planPending = wants.roadmap
@@ -479,10 +555,10 @@ export async function handleChat(req, res) {
     })
     : null;
   // Flag `support-prompt-cache`: the stable prefix of the request (tools and system prompt) is cached by the provider.
-  const promptCache = nativeSupport && !isPageHelpRequest && promptCacheOn(capabilities);
+  const promptCache = nativeSupport && promptCacheOn(capabilities);
   // Flag `support-code-strong-model` (with support-code-search): the code is an escalation step. The turn runs on the base model
   // and the model gets ONE code tool, consult_code, whose bounded sub-call runs on SUPPORT_STRONG_MODEL (consultCode.js).
-  const consultMode = nativeSupport && !isPageHelpRequest && codeSearch && codeStrongModelOn(capabilities);
+  const consultMode = nativeSupport && codeSearch && codeStrongModelOn(capabilities);
   // The model of this turn: the one the usage record and the turn log carry too (`support-strong-model` puts every turn on the strong one).
   const turnModelId = agentModelId({ strongModel });
   if (consultMode || promptCache) trace('turn-config', { model: turnModelId, consultMode, promptCache });
@@ -490,17 +566,18 @@ export async function handleChat(req, res) {
     url: usageEndpoint(mcpUrl),
     headers: credentialHeaders(credentials),
     sessionKey: opencodeSession,
-    target: isPageHelpRequest ? 'page-help' : 'agent-chat',
+    target: 'agent-chat',
     modelId: turnModelId,
+    onRecorded: ({ inputTokens, outputTokens }) => usageLimiter.charge({ ...subject, tokens: inputTokens + outputTokens }),
   });
-  const turnLog = turnLogging && !isPageHelpRequest
+  const turnLog = turnLogging
     ? createTurnLog({ chatId: cacheKey, model: turnModelId, requestId: req.requestId, promptCache })
     : null;
 
   // Native support (F4): the files the user attached on this turn. The model never receives their bytes
   // (each file part becomes a text note); they go to the support person, with the escalation or, while a
   // person handles the case, with the message. Without native support they are not forwarded anywhere.
-  const attached = nativeSupport && !isPageHelpRequest ? turnFiles(body.messages) : { files: [], skipped: [] };
+  const attached = nativeSupport ? turnFiles(body.messages) : { files: [], skipped: [] };
   if (attached.files.length || attached.skipped.length) {
     trace('attachments', { files: attached.files.length, skipped: attached.skipped.map(s => s.reason) });
   }
@@ -530,7 +607,7 @@ export async function handleChat(req, res) {
 
   // Native support: what the core knows for this turn (known errors, server log, roadmap and open issues)
   // is asked for right now, so it runs while the MCP client connects. Never rejects, never needed (fail-soft).
-  const diagnosticsPending = nativeSupport && !isPageHelpRequest
+  const diagnosticsPending = nativeSupport
     ? fetchDiagnostics({
       credentialHeaders: credentialHeaders(credentials),
       baseUrl: supportBaseUrl(mcpUrl),
@@ -541,18 +618,16 @@ export async function handleChat(req, res) {
     : null;
 
   try {
-    // Page help already includes the sanitized DOM in the user message. It
-    // must not wait for or depend on the Etendo MCP endpoint.
-    if (!isPageHelpRequest) {
-      mcpClient = await createMCPClient(mcpClientOptions(credentials, { conversationId }));
-    }
     const provider = createOpenAICompatible(opencodeProviderOptions(opencodeSession));
+    const mcp = await connectMcpTools(credentials, conversationId);
+    mcpClient = mcp.mcpClient;
+    const { mcpTools } = mcp;
     // consult_code's sub-call: the strong model, or the base one (logged) when SUPPORT_STRONG_MODEL is not set.
     const strongSubModel = (process.env.SUPPORT_STRONG_MODEL || '').trim();
     const subModelId = strongSubModel || agentModelId({});
     if (consultMode && !strongSubModel) log('warn', 'support-code-strong-model is on but SUPPORT_STRONG_MODEL is not set: consult_code runs on the default model');
-    const allTools = isPageHelpRequest ? {} : {
-      ...(await mcpClient.tools()),
+    const allTools = {
+      ...mcpTools,
       ...browserTools(),
       // Native support: the Copilot answers doubts itself from the manual.
       ...(nativeSupport ? manualTools() : {}),
@@ -565,6 +640,7 @@ export async function handleChat(req, res) {
         roadmapTool,
         codeSearch,
         userFeatures,
+        ticketFollowup,
         consultCode: consultMode ? codeTools => consultCodeTool({
           codeTools,
           model: provider.chatModel(subModelId),
@@ -590,8 +666,13 @@ export async function handleChat(req, res) {
       }),
     };
     // Flag `support-turn-logging`: every tool is timed for the one log line of the turn (turnLog.js).
-    const tools = turnLog ? turnLog.wrapTools(allTools) : allTools;
-    trace('tools', { mode: isPageHelpRequest ? 'page-help' : 'chat', available: Object.keys(tools) });
+    const loggedTools = turnLog ? turnLog.wrapTools(allTools) : allTools;
+    // Usage limits: a cap on the server-executed tool calls of one request (a stored text can ask for dozens).
+    const maxToolCalls = usageLimiter.limitsFor(subject.profile).maxToolCalls;
+    const { tools } = limitToolCalls(loggedTools, maxToolCalls);
+    const toolCapReached = toolCallsAtLeast(maxToolCalls);
+    const nudges = (roadmapTool || codeSearch) && nativeSupport;
+    trace('tools', { available: Object.keys(tools) });
     // Native support: the content of this turn's images, PDFs and text files (see attachmentContent.js) goes to
     // the last message only in what the model receives, so the next turn's request still matches the history
     // key (notes form). The tables (csv, tsv, txt, xlsx) are read by attachments.js for every account instead.
@@ -639,11 +720,11 @@ export async function handleChat(req, res) {
     turnLog?.preLookups(pre.calls);
     const stepClock = { last: Date.now() };
     const systemParts = buildSystemPromptParts({
-        mode: isPageHelpRequest ? 'page-help' : 'chat',
         roadmapTool,
         answerQuality,
         codeSearch,
         userFeatures,
+        ticketFollowup,
         // Flag `support-code-index`: a built local index (AI_BFF_CODE_INDEX_DIR) swaps the code-search rules for the index ones.
         codeIndex: codeSearch && Boolean(codeIndexDir()),
         consultCode: consultMode,
@@ -663,12 +744,7 @@ export async function handleChat(req, res) {
       // What the server looked up is only for this turn: it goes to the model after the conversation and is not kept in the history.
       messages: pre.messages.length ? [...modelMessages, ...pre.messages] : modelMessages,
       tools: watchdog ? watchdog.wrapTools(tools) : tools,
-      ...(isPageHelpRequest ? {
-        // Page help is a lightweight observation, not an agentic task.
-        providerOptions: { openaiCompatible: { reasoningEffort: 'none' } },
-        maxOutputTokens: 220,
-        temperature: 0.1,
-      } : promptCache ? withCacheOptions(chatProviderOptions()) : chatProviderOptions()),
+      ...(promptCache ? withCacheOptions(chatProviderOptions()) : chatProviderOptions()),
       // 8 was too few for a create-with-address task: contract exploration
       // alone can eat ~6 steps, leaving no room for the 3 creations such a task
       // needs (the business partner, the `C_Location` via
@@ -684,14 +760,17 @@ export async function handleChat(req, res) {
       // 20. A larger budget only moves the failure later. Excess context is the
       // likeliest cause given the uncapped payloads above, but the provider
       // never said so, so treat it as unproven.
-      stopWhen: stepCountIs(20),
+      // The tool cap stops the turn one step after it is reached: that step writes the answer (see prepareStep).
+      stopWhen: [stepCountIs(MAX_TURN_STEPS), ({ steps }) => toolCapReached({ steps: steps.slice(0, -1) })],
+      // Out of tool calls or on the last step: no more tools, so the turn ends with text and not with an empty answer.
       // Flag support-roadmap-tool: a capability question answered from the manual alone gets one forced
       // check_roadmap step before the answer (roadmapNudge.js). Absent without the flag: the call is unchanged.
       // Flag support-code-search: a behaviour question gets one forced search_code step (codeNudge.js); the two nudges never
       // force two steps in a row.
-      ...((roadmapTool || codeSearch) && nativeSupport ? {
-        prepareStep: ({ steps }) => turnNudge({ steps, userText: lastUserText(keyMessages), tools, skip: pre.ran }),
-      } : {}),
+      prepareStep: ({ steps, stepNumber }) => {
+        if (stepNumber >= MAX_TURN_STEPS - 1 || toolCapReached({ steps })) return { toolChoice: 'none' };
+        return nudges ? turnNudge({ steps, userText: lastUserText(keyMessages), tools, skip: pre.ran }) : undefined;
+      },
       abortSignal: watchdog ? watchdog.signal : AbortSignal.timeout(modelTimeoutMs),
       onStepFinish: step => {
         usage.track(step);
@@ -715,10 +794,10 @@ export async function handleChat(req, res) {
         });
       },
       onError: ({ error }) => {
-        // serializeError keeps the provider's url and statusCode and never its
-        // responseBody, which can echo conversation content.
+        // The only stream-failure log line: never the message or the response body
+        // (they can echo conversation content or credentials).
+        logChatFailure({ stage: 'stream', code: classifyChatError(error, 'stream').code, error, session: opencodeSession, requestId: req.requestId });
         res.streamError = true;
-        log('error', 'model stream error', { request_id: req.requestId, error: serializeError(error) });
         usage.fail();
         turnLog?.finish({ finishReason: 'error' });
       },
@@ -734,7 +813,12 @@ export async function handleChat(req, res) {
         await mcpClient?.close();
       },
     });
-    const uiStream = watchdog ? withAbortMessage(result.toUIMessageStream(), watchdog) : result.toUIMessageStream();
+    // The SDK default would send the generic "An error occurred."; map to a fixed, safe text instead.
+    const uiOptions = { onError: streamError => chatErrorBody(classifyChatError(streamError, 'stream')) };
+    // A model timeout is an `abort` chunk (a quiet stop in the browser): make it an error chunk on both paths.
+    // The watchdog's own abort reason is a plain Error, so it never matches and keeps its own message.
+    const events = result.toUIMessageStream(uiOptions).pipeThrough(timeoutAsError(opencodeSession, req.requestId));
+    const uiStream = watchdog ? withAbortMessage(events, watchdog) : events;
     // Native support only: the answer is cleaned (links, credentials, "no date" talk) before the user sees it.
     // Flags `support-roadmap-tool` / `support-code-search` / `support-user-features`: what those tools return is for the model only (code
     // excerpts, roadmap descriptions): their input and output chunks reach the browser (and so the chat history it
@@ -748,9 +832,43 @@ export async function handleChat(req, res) {
     });
   } catch (error) {
     if (mcpClient) await mcpClient.close().catch(() => {});
-    log('error', 'chat request failed', { request_id: req.requestId, error: serializeError(error) });
-    json(res, 502, { error: error instanceof Error ? error.message : 'AI request failed' });
+    const stage = error?.chatStage ?? 'provider';
+    const failure = classifyChatError(error, stage);
+    logChatFailure({ stage, code: failure.code, error, session: opencodeSession, requestId: req.requestId });
+    json(res, failure.status, { error: failure.message, code: failure.code });
   }
+}
+
+/** Connect the MCP client and list its tools; a failure carries the step that failed as `chatStage`. */
+async function connectMcpTools(credentials, conversationId) {
+  let mcpClient;
+  let step = 'mcp-init';
+  try {
+    mcpClient = await createMCPClient(mcpClientOptions(credentials, { conversationId }));
+    step = 'mcp-tools';
+    return { mcpClient, mcpTools: await mcpClient.tools() };
+  } catch (error) {
+    await mcpClient?.close().catch(() => {});
+    if (error && typeof error === 'object') error.chatStage = step;
+    throw error;
+  }
+}
+
+/**
+ * A model timeout ends the UI stream with an `abort` chunk, which the browser treats as a quiet
+ * stop (and never reaches `streamText.onError`). Turn it into an `error` chunk so the chat shows
+ * the failure with Retry, and log it here: this is the single log line of a timed-out turn.
+ */
+export function timeoutAsError(session, requestId) {
+  return new TransformStream({
+    transform(chunk, controller) {
+      const timedOut = chunk?.type === 'abort' && /^TimeoutError/.test(String(chunk.reason ?? ''));
+      if (!timedOut) return controller.enqueue(chunk);
+      const timeout = { name: 'TimeoutError' };
+      logChatFailure({ stage: 'stream', code: 'timeout', error: timeout, session, requestId });
+      controller.enqueue({ type: 'error', errorText: chatErrorBody(classifyChatError(timeout, 'stream')) });
+    },
+  });
 }
 
 /**
@@ -854,9 +972,10 @@ export function createServer() {
   if (isHealth) return json(res, 200, { ok: true });
   if (req.method === 'POST' && req.url === '/api/ai/chat') {
     try { return await handleChat(req, res); } catch (error) {
-      const message = error instanceof Error ? error.message : 'Request failed';
-      log('warn', 'bad request', { request_id: id, error: { name: error?.name, message } });
-      return json(res, 400, { error: message });
+      const tooLarge = error?.statusCode === 413;
+      const failure = tooLarge ? { code: error.code, status: 413, message: error.message } : classifyChatError(error, 'request');
+      logChatFailure({ stage: 'request', code: failure.code, error, requestId: req.requestId });
+      return json(res, failure.status, { error: failure.message, code: failure.code }, tooLarge ? usageHeaders(res) : undefined);
     }
   }
   json(res, 404, { error: 'Not found' });

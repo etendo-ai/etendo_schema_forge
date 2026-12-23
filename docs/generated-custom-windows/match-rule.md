@@ -264,3 +264,7 @@ The Match Rule list renders through `ListModalWindow`, so it carries the persona
 Columns and Save view controls behind the `grid-column-views` flag. Its row
 selection, actions and filter/sort state are not part of a saved view. Identity
 checks and load/save failures: [shared grid-view policy](../feature-flags.md#personal-business-grid-views).
+
+## Partner accepted on save (ETP-6510)
+
+The rule's partner can be any partner the picker offers. Before, NEO refused one that is not a customer on save with 422 `REFERENCE_NOT_ALLOWED`. Rule: `com.etendoerp.go/docs/neo-headless.md`, "The window's direction and the partner role".

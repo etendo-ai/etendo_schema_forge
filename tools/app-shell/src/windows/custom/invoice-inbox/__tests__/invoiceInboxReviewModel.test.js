@@ -13,7 +13,7 @@ import {
   SAVE_ERROR_LABEL_KEYS, NUMBER_FIELDS, currencyScale, lineFieldMissing, hasMissingLineField,
   canConfirm, isConfirmRetry, confirmBlockers, isManualLine, manualPricingOf,
   normalizeGlobalDiscount, discountOutOfRange, GLOBAL_DISCOUNT_MAX,
-  vendorSimilarityPick, VENDOR_EXPANDED_MAX_SIMILARITY, vendorAddressMissingParts, withLocalAddressBlocker,
+  vendorSimilarityPick, VENDOR_EXPANDED_MAX_SIMILARITY, vendorAddressMissingParts, withLocalAddressBlocker, vendorAddressTooLongParts,
 } from '../invoiceInboxReviewModel.js';
 import { readFileSync } from 'node:fs';
 
@@ -1119,6 +1119,21 @@ describe('reviewBanners (confirm)', () => {
   });
 });
 
+describe('ETP-6843 — a vendor or product another document created meanwhile', () => {
+  it('vendor_exists and product_exists reload the document, like the other "not what you were editing" refusals', () => {
+    for (const code of ['vendor_exists', 'product_exists']) assert.equal(isReloadCode(code), true, code);
+  });
+  it('their notices are their own keys, never the generic one', () => {
+    assert.equal(saveErrorKey('vendor_exists'), 'invoiceInboxSaveErrorVendorExists');
+    assert.equal(saveErrorKey('product_exists'), 'invoiceInboxSaveErrorProductExists');
+    assert.equal(SAVE_ERROR_LABEL_KEYS.vendor_exists, 'invoiceInboxSaveErrorVendorExists');
+    assert.equal(SAVE_ERROR_LABEL_KEYS.product_exists, 'invoiceInboxSaveErrorProductExists');
+  });
+  it('the duplicate / address refusals that DO NOT change the document still do not reload', () => {
+    for (const code of ['duplicate_invoice', 'vendor_address_missing', 'vendor_address_incomplete']) assert.equal(isReloadCode(code), false, code);
+  });
+});
+
 describe('confirm save errors', () => {
   it('every confirm refusal has its own message key; not_confirmable reloads', () => {
     for (const code of ['not_confirmable', 'duplicate_invoice', 'missing_exchange_rate', 'vendor_address_missing', 'QUOTA_EXCEEDED', 'price_list_tax_included', 'confirm_failed']) {
@@ -1519,5 +1534,313 @@ describe('withLocalAddressBlocker (ETP-6361)', () => {
   it('a document without validation still gets the code', () => {
     const bare = { status: 'PENDING_REVIEW', document: { header: { vendor: { state: 'new', extracted: { postalCode: '1' } } } } };
     assert.deepEqual(withLocalAddressBlocker(bare, true).document.validation.missing, ['vendorAddress']);
+  });
+});
+
+describe('vendorAddressTooLongParts (ETP-6843, CP-30b)', () => {
+  const NONE = { address: null, address2: null, buildingNumber: null, buildingName: null };
+  const LIMITS = [['address', 60], ['address2', 60], ['buildingNumber', 16], ['buildingName', 35]];
+
+  for (const [key, max] of LIMITS) {
+    it(`${key}: exactly ${max} characters is fine, one more overflows with {length, max}`, () => {
+      assert.deepEqual(vendorAddressTooLongParts({ [key]: 'x'.repeat(max) }, true), NONE);
+      assert.deepEqual(vendorAddressTooLongParts({ [key]: 'x'.repeat(max + 1) }, true), { ...NONE, [key]: { length: max + 1, max } });
+    });
+  }
+
+  it('measures the trimmed text: padding spaces never push a value over the limit', () => {
+    assert.deepEqual(vendorAddressTooLongParts({ address: `  ${'x'.repeat(60)}  ` }, true), NONE);
+    assert.deepEqual(vendorAddressTooLongParts({ address: `  ${'x'.repeat(61)}  ` }, true).address, { length: 61, max: 60 });
+  });
+
+  it('reports every overflowing field at once', () => {
+    const parts = vendorAddressTooLongParts({
+      address: 'a'.repeat(68), address2: 'b'.repeat(70), buildingNumber: 'c'.repeat(17), buildingName: 'd'.repeat(36),
+    }, true);
+    assert.deepEqual(parts, {
+      address: { length: 68, max: 60 }, address2: { length: 70, max: 60 }, buildingNumber: { length: 17, max: 16 }, buildingName: { length: 36, max: 35 },
+    });
+  });
+
+  it('flat layout (no capability): only the first and second line are checked; number and name do not exist', () => {
+    const parts = vendorAddressTooLongParts({
+      address: 'a'.repeat(61), address2: 'b'.repeat(61), buildingNumber: 'c'.repeat(99), buildingName: 'd'.repeat(99),
+    }, false);
+    assert.deepEqual(parts, { address: { length: 61, max: 60 }, address2: { length: 61, max: 60 }, buildingNumber: null, buildingName: null });
+    // The capability defaults to off.
+    assert.deepEqual(vendorAddressTooLongParts({ buildingName: 'd'.repeat(99) }), NONE);
+  });
+
+  it('null, undefined, empty and non-string values overflow nothing', () => {
+    for (const input of [null, undefined, {}, { address: null, address2: undefined, buildingNumber: '', buildingName: '   ' }]) {
+      assert.deepEqual(vendorAddressTooLongParts(input, true), NONE);
+    }
+    assert.deepEqual(vendorAddressTooLongParts({ buildingNumber: 12345678901234567 }, true).buildingNumber, { length: String(12345678901234567).length, max: 16 });
+  });
+});
+
+describe('withLocalAddressBlocker — addressTooLong (ETP-6843, CP-30b)', () => {
+  const LONG = 'x'.repeat(68);
+  const newVendor = (extracted, extra = {}) => ({
+    status: 'PENDING_REVIEW',
+    document: { header: { vendor: { state: 'new', extracted } }, validation: { missing: [] } },
+    ...extra,
+  });
+  const linked = (vendor, extra = {}) => ({
+    status: 'PENDING_REVIEW',
+    document: { header: { vendor: { state: 'linked', id: 'V1', ...vendor } }, validation: { missing: [] } },
+    ...extra,
+  });
+
+  for (const structured of [true, false]) {
+    it(`a new vendor with a 68-char street gets addressTooLong (capability ${structured}) and confirm is blocked`, () => {
+      const blocked = withLocalAddressBlocker(newVendor({ address: LONG, city: 'Madrid' }), structured);
+      assert.deepEqual(blocked.document.validation.missing, ['addressTooLong']);
+      assert.equal(canConfirm(blocked), false);
+      assert.equal(pendingCount(blocked.document), 1);
+      assert.deepEqual(confirmBlockers(blocked.document), ['addressTooLong']);
+    });
+  }
+
+  it('building number / name overflow blocks only with the structured capability', () => {
+    const doc = newVendor({ address: 'Calle', city: 'Madrid', buildingName: 'n'.repeat(36) });
+    assert.deepEqual(withLocalAddressBlocker(doc, true).document.validation.missing, ['addressTooLong']);
+    assert.equal(withLocalAddressBlocker(doc, false), doc);
+    const number = newVendor({ address: 'Calle', city: 'Madrid', buildingNumber: '9'.repeat(17) });
+    assert.deepEqual(withLocalAddressBlocker(number, true).document.validation.missing, ['addressTooLong']);
+    assert.equal(withLocalAddressBlocker(number, false), number);
+  });
+
+  it('the flat second line overflow blocks in the flat layout', () => {
+    assert.deepEqual(withLocalAddressBlocker(newVendor({ address: 'Calle', address2: LONG }), false).document.validation.missing, ['addressTooLong']);
+  });
+
+  it('an incomplete AND too long structured address carries both codes: vendorAddress then addressTooLong', () => {
+    const both = withLocalAddressBlocker(newVendor({ address: LONG }), true);
+    assert.deepEqual(both.document.validation.missing, ['vendorAddress', 'addressTooLong']);
+    assert.deepEqual(confirmBlockers(both.document), ['vendorAddress', 'addressTooLong']);
+    assert.equal(pendingCount(both.document), 2);
+  });
+
+  it('keeps the vendorAddress behaviour unchanged when nothing overflows', () => {
+    assert.deepEqual(withLocalAddressBlocker(newVendor({ buildingName: 'Torre' }), true).document.validation.missing, ['vendorAddress']);
+  });
+
+  it('keeps what the server reported and never duplicates the code', () => {
+    const answered = newVendor({ address: LONG, city: 'Madrid' });
+    answered.document.validation.missing = ['addressTooLong'];
+    assert.equal(withLocalAddressBlocker(answered, true), answered);
+    const other = newVendor({ address: LONG, city: 'Madrid' });
+    other.document.validation.missing = ['line[0].tax'];
+    assert.deepEqual(withLocalAddressBlocker(other, true).document.validation.missing, ['line[0].tax', 'addressTooLong']);
+    const partly = newVendor({ address: LONG });
+    partly.document.validation.missing = ['vendorAddress'];
+    assert.deepEqual(withLocalAddressBlocker(partly, true).document.validation.missing, ['vendorAddress', 'addressTooLong']);
+  });
+
+  it('a linked vendor whose address is created from addressDraft is blocked by an overflowing draft', () => {
+    const blocked = withLocalAddressBlocker(linked({ addressCreatable: true, addressDraft: { address: LONG, city: 'Zaragoza' } }), true);
+    assert.deepEqual(blocked.document.validation.missing, ['addressTooLong']);
+    assert.equal(canConfirm(blocked), false);
+    // The flat layout checks the first line of the draft too.
+    assert.deepEqual(withLocalAddressBlocker(linked({ addressCreatable: true, addressDraft: { address: LONG } }), false).document.validation.missing, ['addressTooLong']);
+  });
+
+  it('a linked vendor with an incomplete (not too long) draft never gets the new-vendor vendorAddress code', () => {
+    const doc = linked({ addressCreatable: true, addressDraft: { buildingName: 'Torre' } });
+    assert.equal(withLocalAddressBlocker(doc, true), doc);
+  });
+
+  it('a linked vendor without a creatable address ignores a long draft and a long extracted block', () => {
+    for (const addressCreatable of [false, undefined, 'true']) {
+      const doc = linked({ addressCreatable, addressDraft: { address: LONG }, extracted: { address: LONG } });
+      assert.equal(withLocalAddressBlocker(doc, true), doc);
+    }
+  });
+
+  it('returns the very same object when nothing overflows (at the limit) or when the vendor is of another state', () => {
+    const atLimit = newVendor({ address: 'x'.repeat(60), address2: 'y'.repeat(60), city: 'Madrid', buildingNumber: '1'.repeat(16), buildingName: 'z'.repeat(35) });
+    assert.equal(withLocalAddressBlocker(atLimit, true), atLimit);
+    const other = newVendor({ address: LONG });
+    other.document.header.vendor.state = 'none';
+    assert.equal(withLocalAddressBlocker(other, true), other);
+  });
+
+  it('ignores settled documents', () => {
+    for (const status of ['CONFIRMED', 'DISCARDED']) {
+      const settled = newVendor({ address: LONG }, { status });
+      assert.equal(withLocalAddressBlocker(settled, true), settled);
+    }
+  });
+
+  it('does not mutate the review it receives', () => {
+    const doc = newVendor({ address: LONG, city: 'Madrid' });
+    const snapshot = JSON.stringify(doc);
+    withLocalAddressBlocker(doc, true);
+    assert.equal(JSON.stringify(doc), snapshot);
+  });
+
+  it('confirm unblocks once the value is shortened', () => {
+    const before = withLocalAddressBlocker(newVendor({ address: LONG, city: 'Madrid' }), true);
+    assert.equal(canConfirm(before), false);
+    const shortened = withLocalAddressBlocker(newVendor({ address: 'x'.repeat(60), city: 'Madrid' }), true);
+    assert.equal(canConfirm(shortened), true);
+    assert.deepEqual(shortened.document.validation.missing, []);
+  });
+});
+
+describe('ETP-6843 — the address of a vendor that exists in Etendo without one', () => {
+  const doc = (vendor) => ({ header: { vendor } });
+
+  it('vendorView reads the live verdict: the kind, whether the document address can be created and the draft', () => {
+    const view = vendorView(doc({ state: 'linked', id: 'V1', addressMissingKind: 'noLocation', addressCreatable: true, addressDraft: { address: 'Calle 1', city: 'Zaragoza' } }));
+    assert.equal(view.addressMissingKind, 'noLocation');
+    assert.equal(view.addressCreatable, true);
+    assert.deepEqual(view.addressDraft, { address: 'Calle 1', city: 'Zaragoza' });
+    assert.equal(vendorView(doc({ state: 'linked', addressMissingKind: 'notBillTo' })).addressMissingKind, 'notBillTo');
+  });
+
+  it('vendorView reads an older answer defensively: no kind, not creatable, an empty draft', () => {
+    for (const vendor of [{ state: 'linked' }, { state: 'new' }, null, undefined]) {
+      const view = vendorView(doc(vendor));
+      assert.equal(view.addressMissingKind, null);
+      assert.equal(view.addressCreatable, false);
+      assert.deepEqual(view.addressDraft, {});
+    }
+    assert.equal(vendorView(null).addressCreatable, false);
+  });
+
+  it('vendorView ignores values of the wrong type (only `true` is creatable, only a string is a kind, only an object a draft)', () => {
+    const view = vendorView(doc({ state: 'linked', addressMissingKind: 5, addressCreatable: 'true', addressDraft: 'Calle 1' }));
+    assert.equal(view.addressMissingKind, null);
+    assert.equal(view.addressCreatable, false);
+    assert.deepEqual(view.addressDraft, {});
+    assert.deepEqual(vendorView(doc({ state: 'linked', addressDraft: null })).addressDraft, {});
+  });
+
+  it('buildOp.linkedVendorAddress carries the fields, and an empty object when none are given', () => {
+    assert.deepEqual(buildOp.linkedVendorAddress({ city: 'Huesca' }), { op: 'linkedVendorAddress', fields: { city: 'Huesca' } });
+    assert.deepEqual(buildOp.linkedVendorAddress(), { op: 'linkedVendorAddress', fields: {} });
+    assert.deepEqual(buildOp.linkedVendorAddress(null), { op: 'linkedVendorAddress', fields: {} });
+  });
+
+  it('applyOperationLocally merges the patch into the draft of the linked vendor, which stays linked', () => {
+    const before = doc({ state: 'linked', id: 'V1', addressCreatable: true, addressDraft: { address: 'A', city: 'C' } });
+    const after = applyOperationLocally(before, buildOp.linkedVendorAddress({ city: 'D', postalCode: '5' }));
+    assert.deepEqual(after.header.vendor.addressDraft, { address: 'A', city: 'D', postalCode: '5' });
+    assert.equal(after.header.vendor.state, 'linked');
+    assert.equal(after.header.vendor.id, 'V1');
+    // the input is not mutated
+    assert.deepEqual(before.header.vendor.addressDraft, { address: 'A', city: 'C' });
+  });
+
+  it('applyOperationLocally starts a draft when the vendor has none yet, and keeps an empty patch as it is', () => {
+    const none = doc({ state: 'linked', id: 'V1' });
+    assert.deepEqual(applyOperationLocally(none, buildOp.linkedVendorAddress({ address: 'X' })).header.vendor.addressDraft, { address: 'X' });
+    assert.deepEqual(applyOperationLocally(none, buildOp.linkedVendorAddress({})).header.vendor.addressDraft, {});
+  });
+
+  it('a country and region patch lands in the draft as sent (the region cleared with an empty string)', () => {
+    const before = doc({ state: 'linked', addressDraft: { countryName: 'ES', region: 'R1' } });
+    const after = applyOperationLocally(before, buildOp.linkedVendorAddress({ countryName: 'FR', region: '' }));
+    assert.deepEqual(after.header.vendor.addressDraft, { countryName: 'FR', region: '' });
+  });
+
+  it('the refusals of this ticket have their own message key; address_not_editable reloads, the confirm address refusals do not', () => {
+    assert.equal(saveErrorKey('vendor_address_not_bill_to'), 'invoiceInboxConfirmErrorVendorAddressNotBillTo');
+    assert.equal(saveErrorKey('address_not_editable'), 'invoiceInboxSaveErrorAddressNotEditable');
+    assert.equal(SAVE_ERROR_LABEL_KEYS.address_not_editable, 'invoiceInboxSaveErrorAddressNotEditable');
+    assert.equal(isReloadCode('address_not_editable'), true);
+    for (const code of ['vendor_address_not_bill_to', 'vendor_address_missing', 'vendor_address_incomplete']) assert.equal(isReloadCode(code), false, code);
+  });
+
+  it('a creatable address blocks nothing by itself: the confirm blockers follow `validation.missing` only', () => {
+    const creatable = { header: { vendor: { state: 'linked', addressCreatable: true } }, validation: { missing: [] } };
+    assert.deepEqual(confirmBlockers(creatable), []);
+    const incomplete = { header: { vendor: { state: 'linked', addressCreatable: true } }, validation: { missing: ['vendorAddress'] } };
+    assert.deepEqual(confirmBlockers(incomplete), ['vendorAddress']);
+  });
+});
+
+describe('ETP-6843 — the tax id key of a new vendor', () => {
+  const doc = (vendor) => ({ header: { vendor } });
+
+  it('vendorView reads the key the server seeded', () => {
+    assert.equal(vendorView(doc({ state: 'new', extracted: { taxIdKey: '4' } })).taxIdKey, '4');
+    assert.equal(vendorView(doc({ state: 'new', extracted: { taxIdKey: ' 2 ' } })).taxIdKey, '2');
+  });
+
+  it('vendorView falls back to the NIF key when there is none, a blank one or one that is not of the list', () => {
+    for (const vendor of [{ state: 'new' }, { state: 'new', extracted: {} }, { state: 'new', extracted: { taxIdKey: '' } },
+      { state: 'new', extracted: { taxIdKey: '0' } }, { state: 'new', extracted: { taxIdKey: '8' } }, { state: 'linked' }, null]) {
+      assert.equal(vendorView(doc(vendor)).taxIdKey, '1', JSON.stringify(vendor));
+    }
+    assert.equal(vendorView(null).taxIdKey, '1');
+  });
+
+  it('buildOp.newVendor sends the key as a field, alone or with others', () => {
+    assert.deepEqual(buildOp.newVendor({ taxIdKey: '2' }), { op: 'newVendor', fields: { taxIdKey: '2' } });
+    assert.deepEqual(buildOp.newVendor({ countryName: 'FR', taxIdKey: '2' }), { op: 'newVendor', fields: { countryName: 'FR', taxIdKey: '2' } });
+  });
+
+  it('applying the op locally keeps the key in the extracted data, so the select follows it', () => {
+    const start = doc({ state: 'new', extracted: { name: 'ACME', taxId: 'FR64443061841', taxIdKey: '1' } });
+    const next = applyOperationLocally(start, buildOp.newVendor({ taxIdKey: '2' }));
+    assert.equal(next.header.vendor.extracted.taxIdKey, '2');
+    assert.equal(next.header.vendor.extracted.taxId, 'FR64443061841');
+    assert.equal(vendorView(next).taxIdKey, '2');
+  });
+});
+
+describe('applyOperationLocally — payment method pick (optimistic)', () => {
+  const doc = () => ({
+    header: {
+      documentNo: 'X', invoiceDate: '2026-01-01', paymentTerms: { id: 'PT', name: '30 d' }, dueDate: '2026-02-01',
+      paymentMethod: null, paymentMethodSource: null, paymentMethodRaw: 'Transferencia bancria',
+      paymentMethodCandidates: [{ id: 'M1', name: 'Transferencia' }],
+      paymentMethodSuggestions: [{ id: 'M1', name: 'Transferencia', similarity: 79 }],
+      paymentMethodSimilarity: 88,
+    },
+    lines: [],
+    validation: { missing: ['vendor', 'paymentMethod', 'paymentTerms'] },
+  });
+
+  it('sets the method with source manual, clears similarity and candidates, and drops it from missing', () => {
+    const d = doc();
+    const next = applyOperationLocally(d, buildOp.setHeader({ paymentMethodId: 'M1' }), { name: 'Transferencia' });
+    assert.deepEqual(next.header.paymentMethod, { id: 'M1', name: 'Transferencia' });
+    assert.equal(next.header.paymentMethodSource, 'manual');
+    assert.equal(next.header.paymentMethodSimilarity, undefined);
+    assert.deepEqual(next.header.paymentMethodCandidates, []);
+    assert.deepEqual(next.header.paymentMethodSuggestions, [], 'suggestions are empty after a manual choice (contract)');
+    assert.deepEqual(next.validation.missing, ['vendor', 'paymentTerms']);
+    assert.equal(pendingCount(next), 2);
+    assert.equal(pendingCount(d), 3, 'input not mutated');
+  });
+
+  it('changes nothing else in the header', () => {
+    const d = doc();
+    const next = applyOperationLocally(d, buildOp.setHeader({ paymentMethodId: 'M1' }), { name: 'T' });
+    for (const key of ['documentNo', 'invoiceDate', 'paymentTerms', 'dueDate', 'paymentMethodRaw']) {
+      assert.deepEqual(next.header[key], d.header[key], key);
+    }
+    assert.deepEqual(next.lines, d.lines);
+  });
+
+  it('a document without validation.missing or without the code does not throw and keeps validation', () => {
+    const noValidation = { header: { paymentMethod: null }, lines: [] };
+    assert.doesNotThrow(() => applyOperationLocally(noValidation, buildOp.setHeader({ paymentMethodId: 'M1' }), { name: 'T' }));
+    const other = { header: {}, lines: [], validation: { missing: ['vendor'] } };
+    assert.deepEqual(applyOperationLocally(other, buildOp.setHeader({ paymentMethodId: 'M1' }), { name: 'T' }).validation.missing, ['vendor']);
+  });
+
+  it('clearing the method (null) marks it manual, empty, and does not remove it from missing', () => {
+    const d = doc();
+    d.header.paymentMethod = { id: 'M1', name: 'T' };
+    d.validation.missing = ['vendor'];
+    const next = applyOperationLocally(d, buildOp.setHeader({ paymentMethodId: null }), {});
+    assert.equal(next.header.paymentMethod, null);
+    assert.equal(next.header.paymentMethodSource, 'manual');
+    assert.deepEqual(next.validation.missing, ['vendor']);
   });
 });

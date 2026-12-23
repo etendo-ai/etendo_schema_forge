@@ -2,7 +2,7 @@
 import {
   addDays, clampStockDate, compareDateOf, defaultCustomCompareDate, defaultStockLevel, documentParams, drillPeriod, drillTarget, filterMovements,
   levelToggleType, movementDocument, movementKind, movementKindLabelKey, movementTone, movementsSummary, nextSort, previousMonthEnd, sameDateLastYear, sortForMeasure,
-  stockExpansion, stockGroupDepth, stockCompareModes, clampCompareDate, movementDocNameKey, stockLevelCount, stockQueryParams, stockRowLabel, stockRowName, stockSelectorFor, STOCKABLE_PRODUCT_SELECTOR,
+  stockExpansion, stockGroupDepth, stockCompareModes, clampCompareDate, movementDocNameKey, stockLevelCount, stockQueryParams, stockRowLabel, stockRowName, stockSelectorFor, STOCKABLE_PRODUCT_SELECTOR, scopeRange,
 } from '../stockReport.js';
 
 describe('stock report dates', () => {
@@ -180,18 +180,46 @@ describe('stock movements', () => {
     expect(movementsSummary([], undefined)).toEqual({ opening: 0, ins: 0, outs: 0, closing: 0 });
   });
 
+  // Period 2026: opening 10, +5 on 10/02, -2 on 10/04. `from` / `to` are the date filter's bounds (null = open side).
+  const PERIOD = { dateFrom: '2026-01-01', dateTo: '2026-12-31' };
+  const MOVES = [{ movement_date: '2026-02-10', qty_in: 5, qty_out: 0 }, { movement_date: '2026-04-10', qty_in: 0, qty_out: 2 }];
+  const at = (iso) => (iso ? new Date(`${iso}T00:00:00`) : null);
+  it.each([
+    ['only a start: the rows before it move into the opening', '2026-03-01', null, [15, 0, 2, 13], ['2026-03-01', '2026-12-31'], true],
+    ['only an end: the rows after it are left out', null, '2026-03-01', [10, 5, 0, 15], ['2026-01-01', '2026-03-01'], false],
+    ['covering the whole period: nothing is cut', '2025-06-01', '2027-06-01', [10, 5, 2, 13], ['2026-01-01', '2026-12-31'], false],
+    ['on the edges of the period: nothing is cut', '2026-01-01', '2026-12-31', [10, 5, 2, 13], ['2026-01-01', '2026-12-31'], false],
+    ['inside the period', '2026-04-01', '2026-04-30', [15, 0, 2, 13], ['2026-04-01', '2026-04-30'], true],
+    ['with no movement in it: opening equals closing at that point', '2026-03-01', '2026-03-31', [15, 0, 0, 15], ['2026-03-01', '2026-03-31'], true],
+    ['before the period: unanswerable', '2025-01-01', '2025-01-31', [null, null, null, null], ['2026-01-01', '2026-12-31'], false],
+    ['after the period: unanswerable', '2027-01-01', null, [null, null, null, null], ['2026-01-01', '2026-12-31'], false],
+  ])('movementsSummary with a date range %s', (_name, from, to, [opening, ins, outs, closing], [dateFrom, dateTo], cutsStart) => {
+    const scope = scopeRange({ from: at(from), to: at(to) }, PERIOD);
+    expect(movementsSummary(MOVES, [{ opening_qty: 10 }], scope)).toEqual({ opening, ins, outs, closing });
+    expect(scope).toMatchObject({ active: true, outside: opening === null, from: cutsStart ? dateFrom : '', dateFrom, dateTo });
+  });
+
+  // The report, the period and the opening cut by movement date: a movement processed later still counts on its own date.
+  it('a date range selects by movement date, not by process instant; outside the period nothing is listed', () => {
+    const late = [{ ...rows[0], movement_date: '2026-10-15', process_date: '2026-11-05T10:00:00-03:00' }];
+    const scopeOf = (from, to) => scopeRange({ from: new Date(2026, from, 1), to: new Date(2026, to, 30) }, PERIOD);
+    const october = scopeOf(9, 9);
+    expect(filterMovements(late, { range: october })).toHaveLength(1);
+    expect(movementsSummary(late, [{ opening_qty: 10 }], october)).toEqual({ opening: 10, ins: 5, outs: 0, closing: 15 });
+    expect(filterMovements(late, { range: scopeOf(10, 10) })).toHaveLength(0);
+    const after = scopeRange({ from: new Date(2027, 0, 1), to: null }, PERIOD);
+    const processedLater = [{ ...late[0], process_date: '2027-01-02T10:00:00-03:00' }];
+    expect(filterMovements(processedLater, { range: after })).toHaveLength(0);
+  });
+
   it('filterMovements: by direction and by date range; no text is searched', () => {
     const dated = [{ ...rows[0], movement_date: '2026-03-01' }, { ...rows[1], movement_date: '2026-03-02' }];
-    const day = (y, m, d) => new Date(y, m - 1, d);
-    expect(filterMovements(dated, { range: { from: day(2026, 3, 2), to: day(2026, 3, 2) } })).toHaveLength(1);
-    expect(filterMovements(dated, { range: { from: day(2026, 3, 1), to: null } })).toHaveLength(2);
-    expect(filterMovements(dated, { range: { from: null, to: day(2026, 3, 1) } })).toHaveLength(1);
-    expect(filterMovements(dated, { range: { from: day(2026, 4, 1), to: null } })).toHaveLength(0);
-    expect(filterMovements(dated, { range: { from: null, to: null } })).toHaveLength(2);
-    // The range follows the process instant the row shows, not the movement date: processed on the 3rd, dated the 1st.
-    const processed = [{ ...rows[0], movement_date: '2026-03-01', process_date: '2026-03-03T10:00:00-03:00' }];
-    expect(filterMovements(processed, { range: { from: new Date(2026, 2, 3), to: new Date(2026, 2, 3, 23, 59, 59) } })).toHaveLength(1);
-    expect(filterMovements(processed, { range: { from: new Date(2026, 2, 1), to: new Date(2026, 2, 1, 23, 59, 59) } })).toHaveLength(0);
+    const day = (m, d) => `2026-0${m}-0${d}`;
+    expect(filterMovements(dated, { range: { from: day(3, 2), to: day(3, 2) } })).toHaveLength(1);
+    expect(filterMovements(dated, { range: { from: day(3, 1), to: '' } })).toHaveLength(2);
+    expect(filterMovements(dated, { range: { from: '', to: day(3, 1) } })).toHaveLength(1);
+    expect(filterMovements(dated, { range: { from: day(4, 1), to: '' } })).toHaveLength(0);
+    expect(filterMovements(dated, { range: { from: '', to: '' } })).toHaveLength(2);
     expect([filterMovements(rows, { direction: 'in' }).length, filterMovements(rows, { direction: 'out' }).length, filterMovements(rows, { direction: 'all' }).length]).toEqual([1, 1, 2]);
     expect(filterMovements(rows, {})).toHaveLength(2);
   });

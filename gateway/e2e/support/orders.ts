@@ -87,6 +87,7 @@ export function describeOrderFlow(kind: 'sales-order' | 'purchase-order'): void 
       const total = res.json.data.attributes.grand_total_amount;
       assert.equal(typeof total, 'number', 'grand_total_amount is present');
       assert.ok(total > 0, 'grand_total_amount is positive once a line exists');
+      assert.equal(res.json.data.attributes.active, true, 'a new order reads back active');
       await expectListed(order);
       await expectListed(line);
     });
@@ -95,6 +96,7 @@ export function describeOrderFlow(kind: 'sales-order' | 'purchase-order'): void 
       await expectPatchWithEtag(line);
       const reread = (await readWithEtag(`${line.collection}/${line.id}`)).res.json.data.attributes;
       assert.equal(String(reread.ordered_quantity), '3');
+      assert.equal(reread.active, true, 'a new line reads back active');
       assert.ok(Number(reread.line_gross_amount) > grossBefore, 'line_gross_amount grew with the quantity');
       const header = await api('GET', `${kind}/${order.id}`);
       expectStatus(header, 200);
@@ -198,7 +200,7 @@ export function describeOrderFlow(kind: 'sales-order' | 'purchase-order'): void 
         );
         draft = { collection: kind, type: kind, id: header.id, firstPatch: { order_date: '2026-10-15' }, secondPatch: {} };
         assert.equal(header.data.attributes.document_status, 'DR', 'a new order is a draft');
-        assert.equal(header.data.attributes.payment_method, null, 'a contact created through the API has no payment method');
+        assert.equal(header.data.attributes.payment_method, null, 'a contact created without a payment method has none');
 
         // Etendo's own rule (C_Order_Post) refuses it: proof that the action really reaches the document process.
         expectErrorDocument(await api('POST', `${kind}/${header.id}/actions/complete`), 422, 'business_rule');
@@ -234,6 +236,17 @@ export function describeOrderFlow(kind: 'sales-order' | 'purchase-order'): void 
         }
 
         expectErrorDocument(await api('GET', `${kind}/lookups/payment_terms`), 404, 'unknown_lookup');
+      });
+
+      it('[GO] a contact created with a payment method passes it to a new order, with no PATCH', async () => {
+        assert.ok(paymentMethodId, 'the lookup test must run first');
+        await scoped(async () => {
+          const contact = await createContact('partner-with-payment', { ...PARTNER_ROLE[kind], [contactField]: paymentMethodId });
+          assert.equal(contact.data.attributes[contactField], paymentMethodId, `the create keeps the ${contactField} sent`);
+          const address = await createAddress(contact.id);
+          const header = await createDraftOrder(kind, { contactId: contact.id, addressId: address.id, warehouseId });
+          assert.equal(header.data.attributes.payment_method, paymentMethodId, 'the order inherits the payment method of its contact');
+        });
       });
 
       it('sets the payment method on the contact with If-Match, and a new order inherits it', async () => {
@@ -290,6 +303,20 @@ export function describeOrderFlow(kind: 'sales-order' | 'purchase-order'): void 
         expectErrorDocument(await patch(completable, { currency_rate: sent }, etag), COMPLETED_WRITE_STATUS);
         const { res } = await readWithEtag(itemPath(completable));
         assert.equal(Number(res.json.data.attributes.currency_rate), rateBefore, 'the refused PATCH did not change currency_rate');
+      });
+
+      // Etendo refuses to deactivate a product with pending ordered/reserved quantity (M_PRODUCT_TRG):
+      // the completed order's line holds some, so the refusal must be a client error in plain words.
+      it('the product of the completed order cannot be deactivated: 422 business_rule without internal names, and it stays active', async () => {
+        const path = `product/${productId}`;
+        const { etag } = await readWithEtag(path);
+        const res = await api('PATCH', path, { body: resource('product', { active: false }, undefined, productId), headers: { 'If-Match': etag } });
+        const error = expectErrorDocument(res, 422, 'business_rule');
+        assert.doesNotMatch(JSON.stringify(res.json), /@\w+@|M_PRODUCT|M_Storage|RAISE|ORA-|PL\/pgSQL|trigger|Exception/i, 'no internal names leak');
+        assert.ok(error.detail.trim().length > 0, 'the detail explains the refusal');
+        const { res: after, etag: afterEtag } = await readWithEtag(path);
+        assert.equal(after.json.data.attributes.active, true, 'the product stays active');
+        assert.equal(afterEtag, etag, 'the version did not change');
       });
     });
   });

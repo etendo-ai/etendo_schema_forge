@@ -1,6 +1,7 @@
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { XIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
+import { Button } from '@/components/ui/button';
 import { formatMoney } from './invoiceInboxMoney.js';
 import { confirmFailedDetail, errorCodeLabelKey, vendorAddressFieldsTail } from './invoiceInboxMessages.js';
 import {
@@ -9,19 +10,112 @@ import {
 import { ambiguousCurrencyNotices, unavailableCurrencyCode } from './invoiceInboxCurrency.js';
 import { ReviewBanner } from './InvoiceInboxReviewParts.jsx';
 import InvoiceInboxInvoiceLink from './InvoiceInboxInvoiceLink.jsx';
+import { ContactLink, ConversionRatesText } from './InvoiceInboxWindowLink.jsx';
+import { useReviewEditor } from './useInvoiceInboxReviewEditor.js';
 
 const BLOCKER_LABEL_KEYS = Object.freeze({
   exchangeRate: ['invoiceInboxBlockerExchangeRateTitle', 'invoiceInboxBlockerExchangeRateBody'],
   vendorAddress: ['invoiceInboxBlockerVendorAddressTitle', 'invoiceInboxBlockerVendorAddressBody'],
+  // ETP-6843 (CP-30b): a local blocker, an address text longer than its column.
+  addressTooLong: ['invoiceInboxBlockerAddressTooLongTitle', 'invoiceInboxBlockerAddressTooLongBody'],
 });
 
 /** The same blocker for a vendor to CREATE: its address is incomplete (the linked vendor's, in `BLOCKER_LABEL_KEYS`, has none). */
 const NEW_VENDOR_ADDRESS_LABEL_KEYS = Object.freeze(['invoiceInboxBlockerVendorAddressIncompleteTitle', 'invoiceInboxBlockerVendorAddressIncompleteBody']);
 
+/**
+ * ETP-6843 (CP-01) — a vendor ALREADY in Etendo without a usable address. What the banner says depends on the server's
+ * live verdict (`vendor.addressMissingKind` / `addressCreatable`):
+ * - the document printed an address that can be created on the vendor (`addressCreatable`) and it is incomplete: the form
+ *   in the vendor card shows it, so this is an "incomplete address" banner (no link, the person fills it in);
+ * - the vendor has addresses but none is a billing one (`notBillTo`): fixed in Contacts;
+ * - no address at all and nothing usable in the document (also an older answer without the verdict): added in Contacts.
+ * The two Contacts cases get the link and "Volver a comprobar".
+ */
+const LINKED_VENDOR_INCOMPLETE_LABEL_KEYS = Object.freeze(['invoiceInboxBlockerVendorAddressIncompleteLinkedTitle', 'invoiceInboxBlockerVendorAddressIncompleteBody']);
+const LINKED_VENDOR_NOT_BILL_TO_LABEL_KEYS = Object.freeze(['invoiceInboxBlockerVendorAddressNotBillToTitle', 'invoiceInboxBlockerVendorAddressNotBillToBody']);
+const LINKED_VENDOR_NO_ADDRESS_LABEL_KEYS = Object.freeze(['invoiceInboxBlockerVendorAddressTitle', 'invoiceInboxBlockerVendorAddressNoDocumentBody']);
+
 /** The title and body keys of a blocker banner. */
 function blockerLabelKeys(blocker, review) {
-  if (blocker === 'vendorAddress' && review.document?.header?.vendor?.state === 'new') return NEW_VENDOR_ADDRESS_LABEL_KEYS;
+  if (blocker === 'vendorAddress') {
+    const vendor = review.document?.header?.vendor;
+    if (vendor?.state === 'new') return NEW_VENDOR_ADDRESS_LABEL_KEYS;
+    if (vendor?.state === 'linked') {
+      if (vendor.addressCreatable === true) return LINKED_VENDOR_INCOMPLETE_LABEL_KEYS;
+      return vendor.addressMissingKind === 'notBillTo' ? LINKED_VENDOR_NOT_BILL_TO_LABEL_KEYS : LINKED_VENDOR_NO_ADDRESS_LABEL_KEYS;
+    }
+  }
   return BLOCKER_LABEL_KEYS[blocker];
+}
+
+/**
+ * The actions row of a blocker fixed OUTSIDE the panel: `children` (the link to where it is fixed) and "Volver a
+ * comprobar", which re-reads the document through the editor (the server re-checks the live data). After a check that
+ * did not clear the banner it says so (`stillKey`). Without the editor (a read-only form) only the children show.
+ * New actions (a later "use the address of the document") go in as more children.
+ */
+function BlockerActions({ stillKey, recheckTestId, children }) {
+  const ui = useUI();
+  const editor = useReviewEditor();
+  const [checking, setChecking] = useState(false);
+  const [checkedAgain, setCheckedAgain] = useState(false);
+  const recheck = async () => {
+    setChecking(true);
+    setCheckedAgain(false);
+    try {
+      setCheckedAgain(Boolean(await editor.recheck()));
+    } finally {
+      setChecking(false);
+    }
+  };
+  return (
+    <>
+      <div className="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1.5">
+        {children}
+        {editor?.recheck && (
+          <Button type="button" variant="outline" size="sm" disabled={checking} onClick={recheck} data-testid={recheckTestId}>
+            {ui('invoiceInboxBlockerRecheck')}
+          </Button>
+        )}
+      </div>
+      {checkedAgain && !checking && (
+        <p className="mt-1.5" role="status" data-testid={`${recheckTestId}-still`}>{ui(stillKey)}</p>
+      )}
+    </>
+  );
+}
+
+/** The body of a blocker banner: plain text, or text with the links its fix needs and "Volver a comprobar". */
+function BlockerBody({ blocker, bodyKey, review }) {
+  const ui = useUI();
+  if (blocker === 'exchangeRate') {
+    return (
+      <>
+        <p><ConversionRatesText textKey={bodyKey} data-testid="ConversionRatesText__blocker" /></p>
+        <BlockerActions
+          stillKey="invoiceInboxBlockerExchangeRateStillMissing"
+          recheckTestId="invoice-inbox-blocker-exchange-rate-recheck"
+          data-testid="BlockerActions__exchange-rate" />
+      </>
+    );
+  }
+  const vendor = review.document?.header?.vendor;
+  // A creatable address is completed in the vendor card's form: nothing to link to, nothing to re-check.
+  if (blocker === 'vendorAddress' && vendor?.state === 'linked' && vendor.addressCreatable !== true) {
+    return (
+      <>
+        <p>{ui(bodyKey)}</p>
+        <BlockerActions
+          stillKey="invoiceInboxBlockerVendorAddressStillMissing"
+          recheckTestId="invoice-inbox-blocker-vendor-address-recheck"
+          data-testid="BlockerActions__vendor-address">
+          <ContactLink vendorId={vendor.id ?? null} data-testid="ContactLink__blocker" />
+        </BlockerActions>
+      </>
+    );
+  }
+  return ui(bodyKey);
 }
 
 /**
@@ -109,7 +203,9 @@ export default function InvoiceInboxReviewBanners({ review }) {
                 testId={`invoice-inbox-review-banner-blocker-${banner.blocker}`}
                 title={unavailable ? ui('invoiceInboxBlockerCurrencyUnavailable', { code: unavailableCode }) : ui(titleKey)}
                 data-testid="ReviewBanner__838958">
-                {unavailable ? ui('invoiceInboxBlockerCurrencyUnavailableBody') : ui(bodyKey)}
+                {unavailable
+                  ? ui('invoiceInboxBlockerCurrencyUnavailableBody')
+                  : <BlockerBody blocker={banner.blocker} bodyKey={bodyKey} review={review} data-testid="BlockerBody__form" />}
               </ReviewBanner>
             );
           }
@@ -254,7 +350,14 @@ export function InvoiceInboxReviewRefusal({ refusalKey, fields = null, require =
         testId="invoice-inbox-review-refusal"
         title={ui('invoiceInboxConfirmRefusedTitle')}
         data-testid="ReviewBanner__refusal">
-        <span className="pr-6">{ui(refusalKey, { fields: fields ? vendorAddressFieldsTail(ui, { fields, require }) : '' })}</span>
+        <span className="pr-6">
+          {/* ETP-6843: an exchange-rate refusal names where to add it (a `{path}` link); other texts have no placeholder. */}
+          <ConversionRatesText
+            textKey={refusalKey}
+            params={{ fields: fields ? vendorAddressFieldsTail(ui, { fields, require }) : '' }}
+            testId="invoice-inbox-refusal-conversion-rates-link"
+            data-testid="ConversionRatesText__refusal" />
+        </span>
       </ReviewBanner>
       <button
         type="button"

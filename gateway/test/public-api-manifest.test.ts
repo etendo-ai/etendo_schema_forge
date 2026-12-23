@@ -11,8 +11,11 @@ const manifest = JSON.parse(
 
 test('publishes only explicitly curated fields for Contacts and Product', () => {
   assert.deepEqual(Object.keys(manifest.entities.contacts.fields).sort(), [
+    'active',
     'category',
+    'credit_limit',
     'custom_fields',
+    'customer_blocking',
     'email',
     'first_name',
     'id',
@@ -22,15 +25,21 @@ test('publishes only explicitly curated fields for Contacts and Product', () => 
     'last_name',
     'name',
     'payment_method',
+    'payment_terms',
     'phone',
+    'price_list',
     'purchase_payment_method',
+    'purchase_payment_terms',
+    'purchase_price_list',
     'search_key',
     'tax_id',
     'tax_id_key',
     'updated',
+    'vendor_blocking',
     'web',
   ]);
   assert.deepEqual(Object.keys(manifest.entities.product.fields).sort(), [
+    'active',
     'category',
     'custom_fields',
     'description',
@@ -43,7 +52,7 @@ test('publishes only explicitly curated fields for Contacts and Product', () => 
   ]);
 });
 
-test('publishes the seven UI selectors with their transaction context', () => {
+test('publishes the eleven UI selectors with their transaction context', () => {
   const lookups = Object.fromEntries(Object.entries(manifest.entities).flatMap(([resource, entity]: [string, any]) =>
     Object.entries(entity.fields).filter(([, field]: [string, any]) => field.lookup).map(([name, field]: [string, any]) => [`${resource}.${name}`, field.lookup])));
   assert.deepEqual(lookups, {
@@ -51,12 +60,18 @@ test('publishes the seven UI selectors with their transaction context', () => {
     'contacts.category': { selector: 'businessPartnerCategory', type: 'contact-category', context: {} },
     'contacts.payment_method': { selector: 'paymentMethod', type: 'payment-method', context: { FIN_ISRECEIPT: 'Y' } },
     'contacts.purchase_payment_method': { selector: 'pOPaymentMethod', type: 'payment-method', context: { FIN_ISRECEIPT: 'N' } },
+    // Sales vs purchase price list is the reference's own filter (IsSOPriceList), so no context.
+    'contacts.price_list': { selector: 'priceList', type: 'price-list', context: {} },
+    'contacts.purchase_price_list': { selector: 'purchasePricelist', type: 'price-list', context: {} },
+    'contacts.payment_terms': { selector: 'paymentTerms', type: 'payment-term', context: {} },
+    'contacts.purchase_payment_terms': { selector: 'pOPaymentTerms', type: 'payment-term', context: {} },
     'purchase-order.warehouse': { selector: 'warehouse', type: 'warehouse', context: {} },
     'sales-order.warehouse': { selector: 'warehouse', type: 'warehouse', context: {} },
     'purchase-order.payment_method': { selector: 'paymentMethod', type: 'payment-method', context: { IsSOTrx: 'N' } },
     'sales-order.payment_method': { selector: 'paymentMethod', type: 'payment-method', context: { IsSOTrx: 'Y' } },
   });
-  for (const name of ['payment_method', 'purchase_payment_method']) {
+  for (const name of ['payment_method', 'purchase_payment_method', 'price_list', 'purchase_price_list',
+    'payment_terms', 'purchase_payment_terms', 'credit_limit', 'customer_blocking', 'vendor_blocking']) {
     assert.equal(manifest.entities.contacts.fields[name].direction, 'inout', `contacts.${name} is writable`);
   }
 });
@@ -76,6 +91,14 @@ test('publishes a contact as a person or a company: no field is required, the ru
   }
   assert.equal(fields.tax_id_key.internalPath, 'oBTIKTaxIDKey');
   assert.equal(fields.tax_id_key.enumLabels['1'], 'NIF');
+});
+
+test('publishes active on every resource, read-only except the curated product and product-category switches', () => {
+  for (const [resource, entity] of Object.entries(manifest.entities) as Array<[string, any]>) {
+    assert.deepEqual(entity.fields.active?.dataType, { type: 'boolean' }, `${resource}.active`);
+    assert.equal(entity.fields.active.queryable, undefined, `${resource}.active is filterable`);
+    assert.equal(entity.fields.active.direction, ['product', 'product-category'].includes(resource) ? 'inout' : 'out', `${resource}.active`);
+  }
 });
 
 test('does not publish Contacts child tabs without explicit public API curation', () => {
@@ -110,7 +133,7 @@ test('publishes tax, tax category and conversion rates read-only, from windows o
   assert.equal(manifest.entities['tax-accounting'], undefined);
   const rates = manifest.entities['conversion-rates'].fields;
   assert.deepEqual(Object.keys(rates).sort(), [
-    'currency', 'divide_rate_by', 'id', 'multiple_rate_by', 'to_currency', 'updated', 'valid_from_date', 'valid_to_date',
+    'active', 'currency', 'divide_rate_by', 'id', 'multiple_rate_by', 'to_currency', 'updated', 'valid_from_date', 'valid_to_date',
   ], 'curated: the downloader sync flag is not published');
   for (const name of ['multiple_rate_by', 'divide_rate_by']) {
     assert.deepEqual(rates[name].dataType, { type: 'number', format: 'double' }, `NEO answers a Rate as a JSON number: ${name}`);
@@ -129,7 +152,7 @@ test('publishes the business partner category window as contact-category, writab
   assert.equal(category.entityName, 'businessPartnerCategory');
   assert.deepEqual([...category.operations].sort(), ['DELETE', 'GET', 'LIST', 'PATCH', 'POST', 'PUT']);
   assert.equal(category.fields.updated.direction, 'out');
-  assert.deepEqual(Object.keys(category.fields).sort(), ['custom_fields', 'default', 'description', 'id', 'is_customer', 'name', 'search_key', 'updated']);
+  assert.deepEqual(Object.keys(category.fields).sort(), ['active', 'custom_fields', 'default', 'description', 'id', 'is_customer', 'name', 'search_key', 'updated']);
   assert.equal(category.fields.is_customer.internalPath, 'etgoIscustomer');
   for (const name of ['search_key', 'name']) assert.equal(category.fields[name].required, true, `contact-category.${name} is required`);
   for (const name of ['description', 'default', 'is_customer']) assert.equal(category.fields[name].required, undefined, name);

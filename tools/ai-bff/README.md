@@ -78,12 +78,6 @@ visible match, never a hidden twin. One element is
 highlighted at a time: a second call replaces the first, which is how a
 sequence of atomic calls reads as a guided tour.
 
-The app-shell also provides a throttled floating page-help action (behind the `page-help-suggestions` flag) that asks the
-model to inspect the current page after navigation or meaningful UI interaction
-and present a contextual suggestion in a floating callout. Clicking that callout
-opens the existing Copilot conversation with the help context. It is advisory:
-consequential operations remain explicit user actions.
-
 The BFF disables MCP protocol discovery when connecting to Etendo Go. Etendo's
 MCP endpoint uses the legacy `initialize` handshake and does not implement the
 optional `server/discover` probe introduced by newer MCP clients.
@@ -104,8 +98,7 @@ apart from external agents (Claude, ChatGPT…) that use the same `/sws/mcp`:
 | `X-Etendo-Conversation` header on **every** MCP request of a chat turn (initialize, `tools/list`, each `tools/call`) | the `x-opencode-session` value the browser sent, which is the conversation's `ETCOP_CONVERSATION.EXTERNAL_ID` | `ETGO_MCP_USAGE.CONVERSATION_KEY` |
 
 The header is omitted when the browser sent no usable `x-opencode-session`: the
-fallback id the BFF generates then names no stored conversation. Page-help
-requests open no MCP connection at all, so they never send it. Etendo Go accepts
+fallback id the BFF generates then names no stored conversation. Etendo Go accepts
 only `[A-Za-z0-9_-]{1,60}` and stores anything else as null; the browser's ids
 (a UUID, or `etendo-<time>-<n>` without `crypto`) fit.
 
@@ -147,7 +140,7 @@ stored replies, never under a message from a person of the support team.
 
 ## Token usage recording
 
-Every model turn — agent chat and page help — is recorded as one
+Every agent chat model turn is recorded as one
 `ai.agent.message` event in `ETGO_USAGE_EVENT` (`src/usage.js`). The BFF posts it
 to `POST /sws/neo/usage` with the **caller's own credential**, exactly the headers
 it forwards to the MCP endpoint (`credentialHeaders`): the Bearer token, or under
@@ -161,7 +154,7 @@ override it.
 | Field | Value |
 |---|---|
 | `source` / `action` | `ai-bff` / `reply` |
-| `target` | `agent-chat`, or `page-help` for the floating page-help request |
+| `target` | `agent-chat` |
 | `outcome` | `ok` from `onFinish`; `error` from `onError` or `onAbort` (timeout), with the usage summed over the steps that did finish |
 | `sessionKey` | the `x-opencode-session` value (or the BFF fallback ID) |
 | `durationMs` | from the moment the BFF read the request |
@@ -185,6 +178,42 @@ Recording never touches the chat: the POST is fire-and-forget (never awaited
 before the stream ends), bounded by a 3 s timeout, counted at most once per
 turn, and any failure is a single `[ai-bff:usage] not recorded: …` line on
 stdout. A missing row is therefore silent in the UI — check the BFF log first.
+
+## Usage limits (pentest M7, ETP-6785)
+
+`POST /api/ai/chat` limits what one account and one tenant can spend. Tenants in a trial (the core says so in
+`GET /sws/support/capabilities`: `trial`, plus the `account` and `tenant` ids the counters are keyed on) get the
+stricter values. If that call fails or the core does not send `trial: false`, the request gets the **trial** profile
+(fail closed; the counters then key on the session). Ship the core change first or with this one, or every paying
+user gets the trial limits.
+
+| What | Standard | Trial | Env (trial: `AI_BFF_TRIAL_<NAME>`) |
+|---|---|---|---|
+| Chat requests in flight, per account / per tenant | 2 / 6 | 1 / 2 | `AI_BFF_MAX_CONCURRENT_ACCOUNT` / `_TENANT` |
+| Requests per 10 minutes, per account / per tenant | 120 / 400 | 40 / 80 | `AI_BFF_MAX_REQUESTS_ACCOUNT` / `_TENANT` |
+| Tokens per 24 hours, per account / per tenant | 5M / 15M | 1M / 2M | `AI_BFF_MAX_TOKENS_ACCOUNT` / `_TENANT` |
+| Characters of the last user message | 20,000 | 8,000 | `AI_BFF_MAX_PROMPT_CHARS` |
+| Characters of the whole conversation (text parts) | 300,000 | 150,000 | `AI_BFF_MAX_CONVERSATION_CHARS` |
+| Server-executed tool calls per request | 25 | 15 | `AI_BFF_MAX_TOOL_CALLS` |
+
+An invalid or non-positive value falls back to the default; a trial value is never looser than the standard one.
+`AI_BFF_LIMITS_MAX_KEYS` (default 10,000) bounds the counters kept in memory.
+
+Refusals: **429** with `code` `ai_busy` (a slot is taken), `ai_rate_limited` or `ai_quota_exhausted`, and
+`Retry-After`; **413** with `ai_prompt_too_large` (text over the limits, before any model or MCP call) or
+`ai_request_too_large` (body over `BFF_MAX_BODY_BYTES`; it is answered before any account is admitted, so it carries
+no rate headers, and at most 4 MB more of the body is read before the connection is cut). Every answer of an admitted request, the 200 stream
+included, carries `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` (the account's request window)
+and `X-AI-Token-Quota-Limit`, `X-AI-Token-Quota-Remaining` (its daily token budget). The slot is freed when the
+response finishes or closes. Tokens are charged after each turn from the same totals recorded in `ETGO_USAGE_EVENT`.
+Calls past the tool cap are not executed (the model gets an error result) and the next step, like the last
+of the 20 steps of a turn, may only write the answer, so the turn never ends empty.
+The model configuration check (`OPENCODE_API_KEY`, 503) runs after these limits.
+
+The counters live in this process, like the history cache: with several replicas the effective limits are up to N
+times these values and they reset on deploy. follow-up: Share AI chat usage limits across BFF replicas.
+Cost alerts per tenant are not part of the BFF. follow-up: Per-tenant AI cost alerts.
+The Copilot topic guardrail is still soft. follow-up: Harden the Copilot topic guardrail against general-purpose use.
 
 ## Navigation tools and the window allow-list
 
@@ -237,18 +266,17 @@ browser tool loses its schema or goes back to `parameters`.
 ## System prompt
 
 The BFF sends the model a server-side system prompt (`src/systemPrompt.js`,
-`buildSystemPrompt({ mode })`), with a `chat` variant (agentic, MCP + browser
-tools) and a `page-help` variant (no tools, short answers). It is never sent to
-or exposed by the UI, and a `system` field in the request body is ignored.
+`buildSystemPrompt()`) for an agentic chat with MCP and browser tools. It is never
+sent to or exposed by the UI, and a `system` field in the request body is ignored.
 
 The default rules address an end user with little technical knowledge (plain
 language, no tool names), ground answers in the MCP tools, and point only to the
 functional docs (https://etendosoftware.github.io/etendo-docs/) plus Etendo
-support when the agent cannot answer. In that case the chat variant also calls
+support when the agent cannot answer. In that case the agent also calls
 the MCP `etendo_feedback` tool once, silently, so the team can review the gap.
 
 For local experiments set `AI_BFF_SYSTEM_PROMPT_FILE=/path/to/prompt.md`: if the
-file is readable and non-empty, its content replaces the default for both modes.
+file is readable and non-empty, its content replaces the default.
 It is read on every request, so edits apply without a restart; an unreadable or
 empty file falls back to the default.
 
@@ -297,13 +325,42 @@ the full model history (`src/historyCache.js`) in memory, keyed by the
   not compared because the client generates its own) followed by one or more new
   user messages. Edit, regenerate, retry or any count mismatch ignores the cache
   and the request uses `body.messages` as before, replacing the entry afterwards.
-- **`page-help`** never reads or writes it, and a request without an
-  `x-opencode-session` header is not cached.
+- A request without an `x-opencode-session` header is not cached.
 - **Trace:** one `[ai-bff:history]` line per chat request (`hit`, `miss` or
   `ignored` + reason), never the content.
 - **Limits:** per process. It is lost on restart and is not shared between
   replicas, so behind a load balancer use session affinity or accept the
   fallback to the DB history on a cache miss.
+
+## Chat failures: what is logged and what the user sees
+
+Every failed request is classified once (`src/chatErrors.js`) and handled in exactly one
+place per failure path, so one failure is one log line:
+
+| Path | Where | Log `stage` | User gets |
+|---|---|---|---|
+| MCP `initialize` / `tools/list` fails, provider cannot be built | outer `catch` of `handleChat` | `mcp-init`, `mcp-tools`, `provider` | HTTP 502 `{ error, code }` |
+| Provider error, auth, rate limit, malformed response while streaming | `streamText.onError` | `stream` | stream `error` chunk whose text is `{ error, code }` |
+| Model timeout (`OPENCODE_TIMEOUT_MS`) | `timeoutAsError` (the SDK ends the stream with `abort`; it becomes an `error` chunk) | `stream` | same `error` chunk, code `timeout` |
+| Bad request body (invalid JSON) | `createServer` catch | `request` | HTTP 400 `{ error, code: 'bad_request' }` |
+| Request body over the size cap | `createServer` catch | `request` | HTTP 413 `{ error, code: 'ai_request_too_large' }` |
+
+Codes: `mcp_unavailable`, `provider_auth` (401/403), `provider_rate_limited` (429),
+`provider_unavailable` (5xx), `timeout`, `malformed_response`, `bad_request`, `unknown`.
+Pre-stream upstream failures stay HTTP 502 (never 401, so they are not read as the user's own
+session failing).
+
+The log line is one JSON object (see *Logs* below): `msg` is `model stream error` (stage `stream`),
+`bad request` (stage `request`, `warn`) or `chat request failed` (the other stages), with `request_id`,
+`stage`, `code`, `session` and `error` `{name, statusCode?, url?, stack?}`. `url` is host and path only
+(no query string), both found down the chain (`lastError` of a retried call, else `cause`), and `stack` holds only the `at ...` frames (of the error, or of the first error down the chain that has any), without the `Name: message` header.
+**Never logged or returned:** `error.message`, response bodies, request values (the conversation) and
+headers. The browser only receives the fixed `code` and a fixed English text.
+
+The app-shell maps `code` to a localized `copilotError*` string (`chatErrorMessage` in
+`useAiCopilotChat.js`). Anything that is not this JSON (an HTML 502 from the load balancer, a
+network `TypeError`, the SDK's bare "An error occurred.") shows `copilotErrorGeneric`. The chat
+banner offers Retry and Dismiss.
 
 ## Logs (request and error lines)
 
@@ -314,9 +371,10 @@ event whole. Info and below go to stdout; `error` goes to stderr. Fields common 
 | `msg` | Level | Extra fields |
 |---|---|---|
 | `request` | `info`, or `error` when `status >= 500` | `method`, `route` (`/api/ai/chat` or `unmatched`, never the raw URL or query), `status`, `duration_ms`, `request_id`; `aborted:true` if the client left; `stream_error:true` if the model stream failed after the headers were sent (the status is then 200) |
-| `chat request failed` | `error` | `request_id`, `error` `{name,message,stack,statusCode?,url?}` |
+| `chat request failed` | `error` | `request_id`, `stage`, `code`, `session`, `error` `{name,statusCode?,url?,stack?}` (see *Chat failures*) |
 | `model stream error` | `error` | same as above |
-| `bad request` | `warn` | `request_id`, `error` `{name,message}` |
+| `ai limit` | `warn` | one per refusal by the usage limits: `request_id`, `kind` (the refusal `code`), `scope` (`account`, `tenant` or `prompt`), `profile` (`trial`/`standard`), `account_hash` (12 hex of a hash, never the id). Never ids in clear or content |
+| `bad request` | `warn` | same as above, without `session` |
 | `trace` | `info` | `stage`, `payload` (see *Tracing a conversation*) |
 | `turn` | `info` | only with the backend flag `support-turn-logging`: `chat_id`, `model` (the one really used), `duration_ms`, `finish_reason` (`stop`, `error`, `aborted`...), `steps`, `tool_calls` (`name`, `durationMs`, `ok`; for `check_roadmap` / `search_code` also `status` and `matches`; browser tools have `durationMs: null`), `request_id`. Never the message text, tool arguments, emails or tokens |
 | `listening` | `info` | `port` |
@@ -325,9 +383,8 @@ event whole. Info and below go to stdout; `error` goes to stderr. Fields common 
 - Every response carries `X-Request-Id`: a valid incoming `x-request-id` or ALB `x-amzn-trace-id`
   (`^[\w.:=;-]{1,128}$`) is reused, otherwise a UUID is generated. The error lines and the request
   line of the same call share it.
-- Never logged: bodies, `Authorization`, `Cookie`, API keys or the model provider's `responseBody`
-  (`serializeError` copies only the name, message, stack, and a provider call's `statusCode` and `url`; after the SDK's retries those two come from the
-  `AI_RetryError`'s `lastError`).
+- Never logged: bodies, `Authorization`, `Cookie`, API keys, the model provider's `responseBody` or, on the three
+  chat failure lines, `error.message`. After the SDK's retries, `statusCode` and `url` come from the error chain.
 - `LOG_LEVEL` (`debug`, `info` default, `warn`, `error`) sets the minimum level.
 - `SUPPORT_STRONG_MODEL` (model id, intended value `anthropic/claude-sonnet-5-5`; no default in code) is used for the
   native-support agent instead of `OPENCODE_MODEL` only when the backend flag `support-strong-model` is on for the
@@ -539,3 +596,25 @@ each step re-reads the earlier steps from the cache; the sub-call uses it too. T
 against LiteLLM: a message's `providerOptions.openaiCompatible.cache_control` goes through as is, the call-level key goes
 under `opencodeGo` (the provider's own name; under `openaiCompatible` the SDK drops keys it does not know). The usage event
 (`cachedInputTokens`, `cacheWriteInputTokens`) and the turn log (`cached_input_tokens`, `cache_write_tokens`) record it.
+
+## Following up on the user's tickets (flag `support-ticket-followup`)
+
+With native support, `support-roadmap-tool` and this flag, the agent can read the user's own support tickets and add to
+one that is open (`src/ticketTools.js`). Which tickets are the user's is decided by the core alone; a ticket that is not
+theirs reads as not found. Both calls carry the user's credential and `ETGO_SUPPORT_BFF_SECRET`.
+
+| Tool | Core call | What the model gets |
+|---|---|---|
+| `my_tickets({key?})` | `GET {support}/tickets[?key=EGS-1][&chatId=]` | the user's recent tickets, or one with the team's last public replies |
+| `add_to_ticket({key, text, findings?})` | `POST {support}/tickets/{key}/comments` | `ok`, or `ticket_closed` / `ticket_not_found` / `ticket_unavailable` |
+
+`add_to_ticket` sends the app context and the chat's attached files as an escalation does, once.
+
+`escalate_to_person` changes for kinds `suggestion` and `bug` only: before filing it reads the user's tickets and, when
+one is open, files nothing and answers `{ok:false, reason:"existing_ticket", tickets, hint}`. The model then calls
+`add_to_ticket`, or repeats with `newTopic: true` for another topic. A lookup that fails never blocks the report.
+`previousTicket` names a closed ticket the new one follows up; the core links both, and the request-wording and roadmap
+checks of suggestions do not apply to it.
+
+The prompt gets `TICKET_FOLLOWUP_RULES`, which allow naming the user's own `EGS-` numbers. With the flag off the tools,
+their schemas and the prompt are unchanged.
