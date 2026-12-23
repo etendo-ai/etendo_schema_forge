@@ -21169,6 +21169,8 @@
     "copilotBackToProfiles": "Back to agents",
     "copilotAttachFile": "Attach file",
     "copilotDropFilesHere": "Drop files here",
+    "copilotNewMessagesOne": "1 new message",
+    "copilotNewMessagesMany": "{count} new messages",
     "copilotInsertEmoji": "Insert emoji",
     "copilotInputHint": "Enter to send, Shift+Enter or Alt+Enter for a new line",
     "copilotConversations": "Conversations",

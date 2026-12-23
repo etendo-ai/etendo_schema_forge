@@ -15,11 +15,17 @@ support case thread (`SupportCases.jsx` → `SupportCaseView`), so both share th
 
 ## Input box
 
-A native `<textarea>` (`data-testid="Input__61b427"`, kept for tests and selectors) with `rows={3}`:
-it shows at least 3 lines, grows with its content up to its max height and then scrolls.
+A native `<textarea>` (`data-testid="Input__61b427"`, kept for tests and selectors) with `rows={2}`:
+it shows 2 lines, grows with its content up to 6 lines and then scrolls.
 
 While a message is being sent the box is disabled. With the `safe-sw-update` flag on it is read-only
 instead, so it keeps the focus; its value does not change.
+
+## Message area scroll
+
+A conversation is painted at its last message, with no animation (`conversationKey` marks a new one or a
+reopened panel). While the reader is at the bottom (within 48px) the view follows new content; after
+scrolling up it stays put and a "N new messages" pill offers to go to the end. Sending a message always does.
 
 ## Keyboard
 
