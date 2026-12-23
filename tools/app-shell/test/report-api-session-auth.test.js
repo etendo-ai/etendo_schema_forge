@@ -37,6 +37,9 @@ import { loadReportCli } from '../vite-plugins/report-cli.js';
 // ETP-6417: the groups render needs a core that carries `report-groups.js` (LOCAL_CORE=1 until it is published).
 const GROUPS_CORE_SKIP = typeof (await loadReportCli('report-groups').catch(() => ({}))).buildRenderGroupsTree !== 'function'
   && 'core without the groups tree (run with LOCAL_CORE=1)';
+// ETP-6942: the same for the groups format as the default of a grouped listing's render.
+const RENDER_DEFAULT_CORE_SKIP = typeof (await loadReportCli('report-query')).resolveRenderParams !== 'function'
+  && 'core without resolveRenderParams (run with LOCAL_CORE=1)';
 
 const PLUGIN_SRC = readFileSync(
   fileURLToPath(new URL('../vite-plugins/report-api.js', import.meta.url)),
@@ -648,6 +651,9 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       const res = await render('inventory-stock-report', { orgId: 'FOREIGN' }, { viewer: 'classic' });
       assert.equal(res.statusCode, 200, String(res.body).slice(0, 300));
       assert.ok(poolQueries.every((q) => !q.includes('ad_isorgincluded')), poolQueries.join('\n'));
+      const neoBody = JSON.parse(neoCall().init.body);
+      assert.equal(neoBody.orgId, 'FOREIGN');
+      assert.ok(!('viewer' in neoBody), 'viewer is not a param: the NEO handler must not get it');
       // A blank expandedNodeIds is what the old viewer sends for a parameter it has no value for: still NEO, because it names itself (ETP-6942).
       const blank = await render('inventory-stock-report', { orgId: 'FOREIGN', expandedNodeIds: '' }, { viewer: 'classic' });
       assert.equal(blank.statusCode, 200, String(blank.body).slice(0, 300));
@@ -661,6 +667,16 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       assert.equal(res.statusCode, 403, String(res.body).slice(0, 300));
       assert.equal(JSON.parse(res.body).code, 'ORG_ACCESS_DENIED');
       assert.ok(poolQueries.every((q) => q.includes('ad_isorgincluded')), 'report SQL ran after a denied check');
+    });
+
+    it('a render of that report that names neither nodes nor viewer runs the org check too, and never calls NEO (ETP-6942)', { skip: RENDER_DEFAULT_CORE_SKIP }, async () => {
+      globalThis.fetch = originalFetch;
+      stubFetch({ roleOrgs: ['O1'] });
+      const res = await render('inventory-stock-report', { orgId: 'FOREIGN' });
+      assert.equal(res.statusCode, 403, String(res.body).slice(0, 300));
+      assert.equal(JSON.parse(res.body).code, 'ORG_ACCESS_DENIED');
+      assert.ok(poolQueries.length > 0 && poolQueries.every((q) => q.includes('ad_isorgincluded')), 'report SQL ran after a denied check');
+      assert.equal(neoCall(), undefined);
     });
 
     it('runs no org check for a NEO report (nothing reads __ORGID__ there)', async () => {
