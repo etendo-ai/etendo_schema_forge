@@ -250,6 +250,12 @@ function comparedPeriodRanges(period, grain) {
 
 const bucketOf = (idx, dateFrom, dateTo, partial, grain, rules) => ({ idx, dateFrom, dateTo, partial, ...comparedRanges({ dateFrom, dateTo }, grain, rules) });
 
+/** First day of the calendar month or quarter holding `day`. */
+export function bucketStart(day, grain) {
+  const [y, m] = parts(day);
+  return iso(y, grain === 'quarter' ? m - (m % 3) : m, 1);
+}
+
 /** The calendar months (span 1) or quarters (span 3) touching the range, clipped to it. */
 function calendarBuckets({ dateFrom, dateTo }, grain) {
   const span = grain === 'quarter' ? 3 : 1;

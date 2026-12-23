@@ -2554,6 +2554,21 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
       expect(xlsx).not.toHaveProperty('showLandscape');
     });
 
+    it('the amount of a middle month opens the ledger of that month only, and the panel prints its dates', async () => {
+      queryAnswer = (params) => (params.columns === 'month'
+        ? json({ kind: 'tree', periods: periodsOf(params), hiddenCount: 0, rows: BS_ROWS.map((r) => ({ ...r, cells: periodsOf(params).map(() => r.cells[0]) })), balance: BALANCED })
+        : bsAnswer()(params));
+      renderBs({ report: BS_COLUMNS });
+      await waitFor(() => expect(rowIds().length).toBeGreaterThan(0));
+      await toMonths();
+      const amounts = (await openNode('213')).getAllByTestId('DynamicReportTable__cellLedger');
+      expect(amounts).toHaveLength(5); // July to November
+      fireEvent.click(amounts[2]);
+      await waitFor(() => expect(queriesTo('report-general-ledger')).toHaveLength(1));
+      expect(queriesTo('report-general-ledger')[0]).toMatchObject({ accountId: '213', dateFrom: '2026-09-01', dateTo: '2026-09-30' });
+      expect(await screen.findByTestId('DynamicDrillPanel__period')).toHaveTextContent('01/09/2026 – 30/09/2026');
+    });
+
     it('Total mode keeps the balance at a date: no periodTotal, no landscape', async () => {
       renderBs({ report: BS_COLUMNS });
       await waitFor(() => expect(rowIds().length).toBeGreaterThan(0));
