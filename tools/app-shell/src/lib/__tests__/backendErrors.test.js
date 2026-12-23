@@ -4409,6 +4409,32 @@ describe('parseBackendError / translateBackendErrorResponse (ETP-5692)', () => {
     assert.equal(await translateBackendErrorResponse(jsonResponse({}, 500), es), 'Error 500');
   });
 
+  describe('MISSING_REQUIRED_FIELDS (ETP-6929)', () => {
+    const labelFor = (key) => ({ startingDate: 'Fecha de inicio', tax: 'Impuesto' })[key];
+    const refusal = (message, ...fields) => jsonResponse({ error: { status: 400, code: 'MISSING_REQUIRED_FIELDS', message, fields } }, 400);
+    const generic = 'Missing required fields';
+
+    it('names the refused fields with their labels', async () => {
+      assert.equal(await translateBackendErrorResponse(refusal(generic, 'startingDate', 'tax'), es, labelFor),
+        'Completa primero los campos obligatorios: Fecha de inicio, Impuesto');
+    });
+
+    it('translates the exact generic text when there is no label resolver', async () => {
+      assert.equal(await translateBackendErrorResponse(refusal(generic, 'startingDate'), es), es('requiredFieldsMissing'));
+      assert.equal(translateBackendError(generic, es), es('requiredFieldsMissing'));
+    });
+
+    it('falls back to the generic sentence when any field is unknown, or none is given', async () => {
+      assert.equal(await translateBackendErrorResponse(refusal(generic, 'startingDate', 'other'), es, labelFor), es('requiredFieldsMissing'));
+      assert.equal(await translateBackendErrorResponse(refusal(generic), es, labelFor), es('requiredFieldsMissing'));
+    });
+
+    it('keeps a specific message sent under the same code', async () => {
+      const own = 'A person needs a first name.';
+      assert.equal(await translateBackendErrorResponse(refusal(own, 'startingDate'), es, labelFor), own);
+    });
+  });
+
   it('keeps parseBackendErrorMessage returning only the message', async () => {
     assert.equal(await parseBackendErrorMessage(jsonResponse(fenceBody)), fenceBody.error.message);
   });

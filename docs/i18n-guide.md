@@ -439,8 +439,9 @@ Three matching mechanisms coexist — know all three before adding a new backend
    the identity, so do not use that pair on a path that can receive a keyed refusal (ETP-5692).
    A refusal with NEO's generic `MISSING_REQUIRED_FIELDS` body reads as `saveMissingRequired`, naming
    the fields, when the caller passes a label resolver as third argument. `DetailView`'s line saves do
-   it by handing the line's field descriptors to `extractErrorMessage(res, fields)`. If any field has
-   no label there, or no resolver is given, the text is the generic `requiredFieldsMissing` (ETP-6929).
+   it by handing the line's field descriptors to `extractErrorMessage(res, fields)`. If any
+   refused field is not among those descriptors, or no resolver is given, the text is the generic
+   `requiredFieldsMissing` (ETP-6929).
    A post/unpost refused for a role without *Show Accounting Fields* (ETP-5684) carries
    `ETGO_AccountingAccessDenied`, mapped to `backendError.accountingAccessDenied`.
 

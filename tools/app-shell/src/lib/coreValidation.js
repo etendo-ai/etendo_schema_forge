@@ -208,14 +208,18 @@ export function mapBackendFieldErrors(payload) {
  * First structured validation error of a failed response, localized and tied to its field, or
  * null when the body has no code we recognise (the caller then falls back to its generic path).
  * Reads a CLONE, so the original body stays available. Raw backend text is never returned.
+ * A MISSING_REQUIRED_FIELDS refusal gives its first field and no message: the caller words it (ETP-6929).
  * @param {Response} res failed response.
  * @param {Function} ui translator.
- * @returns {Promise<{field:string, message:string}|null>} offending field key + localized message, or null.
+ * @returns {Promise<{field:string, message?:string}|null>} offending field key + localized message, or null.
  */
 export async function structuredBackendError(res, ui) {
   try {
-    const [field, first] = Object.entries(mapBackendFieldErrors(await res.clone().json()))[0] ?? [];
-    return first ? { field, message: ui(first.key, first.params) } : null;
+    const body = await res.clone().json();
+    const [field, first] = Object.entries(mapBackendFieldErrors(body))[0] ?? [];
+    if (first) return { field, message: ui(first.key, first.params) };
+    const { code, fields } = body?.error ?? {};
+    return code === 'MISSING_REQUIRED_FIELDS' && fields?.[0] ? { field: fields[0] } : null;
   } catch {
     return null;
   }
