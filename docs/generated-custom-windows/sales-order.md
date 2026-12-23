@@ -873,6 +873,10 @@ The printed order uses the organization's saved design (variant, color, font, te
 
 `businessPartner.agentPrompt`: names can repeat; agents tell partners apart by reading `searchKey` and `taxID` from `contacts/businessPartner` with an `id in [...]` filter. Feedback M-191.
 
+## Exporting the order list — ETP-6745
+
+The spec `agentPrompt` (`agent-prompts/sales-order/spec.md`, returned by `etendo_discover`) now tells MCP agents how the list exports: no MCP tool produces the file; in the app the list toolbar Print button (printer icon, with no rows selected) exports to Excel and CSV (with rows selected, the selection-bar printer icon prints the selected orders as documents instead), with every order the user can see up to 10,000 and without the list's active filters. For a filtered subset the agent reads the orders with `etendo_list` and builds the CSV itself.
+
 ## Public API — complete action — ETP-6157
 
 `decisions.json` opts the window into the public API's `complete` action
