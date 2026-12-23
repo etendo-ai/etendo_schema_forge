@@ -834,6 +834,13 @@ With a record id, `createPurchaseInvoice` is `availableNow:false` once nothing i
   organization's SII configuration declares posted invoices), Fecha operación and Descripción SII
   from the order when the invoice carries one, else today and the organization's default purchase
   description.
+- **Tipo factura offers `F6` and `F1` only (ETP-6284).** The step creates and completes the invoice at
+  once, and an import with DUA (`F5` / `LC`) needs its DUA and import taxes first, so it has to start as
+  a draft: create the invoice in the purchase invoice window, check *Importación con DUA* and add its
+  import taxes. The backend refuses `F5` / `LC` in `sifFields` with 422
+  `purchaseInvoiceImportNotInOneStep` before creating anything, on REST and MCP alike. Same rule in
+  the purchase order, the vendor return and both bulk actions. The SIF tab of the invoice window
+  keeps all four codes.
 - The bulk "Crear factura" builds ONE invoice, so it shows the same editable step, asked with the
   same `receiptIds`. Several receipts are invoiced with **no order on the invoice header**, so their
   preview carries no order either (organization's description, today); a single receipt with an

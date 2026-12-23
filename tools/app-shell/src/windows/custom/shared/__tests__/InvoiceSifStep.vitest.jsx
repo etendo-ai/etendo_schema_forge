@@ -695,6 +695,23 @@ describe('InvoiceSifStepPanel', () => {
     expect(screen.getByTestId('Select__sifstep_aeatsiiMotivoRectif')).toHaveTextContent('R5 - sifDataTabs.option.siiMotivoR5');
   });
 
+  it.each([
+    ['the backend lists them', ['F6', 'LC', 'F5', 'F1']],
+    ['the backend lists no codes', undefined],
+  ])('never offers an import with DUA (F5 / LC) on a purchase invoice when %s', (_, options) => {
+    render(<InvoiceSifStepPanel
+      sif={editableStep(preview({
+        systems: ['SII'],
+        fieldSpecs: [{ name: 'aeatsiiClaveTipoFc', system: 'SII', type: 'option', options }],
+        fields: { aeatsiiClaveTipoFc: 'F1' },
+      }))} />);
+    const select = screen.getByTestId('Select__sifstep_aeatsiiClaveTipoFc');
+    expect(select).toHaveTextContent('F6 - ');
+    expect(select).toHaveTextContent('F1 - ');
+    expect(select).not.toHaveTextContent('F5 - ');
+    expect(select).not.toHaveTextContent('LC - ');
+  });
+
   it('shows the art. 7.2/7.3 flag or the art. 6.1.d flag depending on the VERI*FACTU type', () => {
     const { rerender } = render(<InvoiceSifStepPanel sif={editableStep(preview())} />);
     expect(screen.getByTestId('CheckboxField__sifstep_etvfacSimpinvart7273')).toBeInTheDocument();
