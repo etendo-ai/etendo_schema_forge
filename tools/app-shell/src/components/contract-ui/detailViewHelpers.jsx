@@ -28,6 +28,8 @@ import {evalTabReadOnly} from './evalTabReadOnly.js';
 import { isCompletedStatus } from '../../lib/docStatus.js';
 import { isRequiredKeyMissing } from '@/lib/requiredFields.js';
 import { ToolbarAction } from './record-toolbar/ToolbarItem.jsx';
+import { resolveColumnLabel } from '@/lib/resolveColumnLabel.js';
+import { getStoredLocale } from '@/i18n';
 // Re-exported (not defined here) so this file's own React-component-heavy import
 // graph (PaymentLifecycleConfirmModal et al.) doesn't get pulled into callers —
 // like DataTable.jsx's inline-toggle error handling — that only need this one
@@ -2346,6 +2348,16 @@ export function getSecondarySelectionChangeHandler(linesLayout, setSecondarySele
       : undefined;
 }
 
+/** Visible label of the field called `key` in `fields`, or undefined when it is not one of them (ETP-6929). */
+export function resolveFieldLabel(fields, key, translate) {
+  return resolveColumnLabel(fields?.find((f) => f?.key === key), getStoredLocale(), translate);
+}
+
+// Every field a secondary tab shows, to name one the backend refuses.
+function secondaryTabFields(st) {
+  return [...(st.addLineFields?.entry ?? []), ...(st.Form?.fields ?? []), ...(st.Table?.listColumns ?? [])];
+}
+
 export function getSecondaryRowUpdateHandler(st, linesLayout, ctx) {
   const { api, apiBaseUrl, secondaryHooks, stIdx, token, ui, extractErrorMessage, isDocumentReadOnly, hook } = ctx;
   return !st.customAddModal && linesLayout === 'inlineEditable' && !isDocumentReadOnly ? async (row, fieldKey, value, opts) => {
@@ -2384,7 +2396,7 @@ export function getSecondaryRowUpdateHandler(st, linesLayout, ctx) {
       if (st.key === EXCHANGE_RATES_TAB_KEY) refreshHeaderCurrencyRate(hook);
     } else {
       secondaryHooks[stIdx]?.handleUpdateChild?.(row.id, previous);
-      const msg = await extractErrorMessage(res);
+      const msg = await extractErrorMessage(res, secondaryTabFields(st));
       toast.error(msg || ui('networkError'));
       // ETP-6140 — the throw only stops InlineLinesPanel from claiming the row was saved; the
       // user was already told by the toast above (see inlineLineUpdateHandlers.js).
@@ -2469,7 +2481,7 @@ export function buildSecondaryLineHandlers(deps) {
         setSecondaryLineEditColumns({});
         toast.success('Record saved');
       } else {
-        toast.error(await extractErrorMessage(res));
+        toast.error(await extractErrorMessage(res, secondaryTabFields(st)));
       }
     } catch (err) {
       toast.error(err.message || ui('networkErrorRetry'));

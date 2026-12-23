@@ -6,7 +6,7 @@ import { cleanupCreated, scoped } from './support/cleanup.ts';
 import { RUN_PREFIX, STRUCTURED_ADDRESS } from './support/env.ts';
 import { CONTACT_HINT, createAddress, createContact, createContactCategory, createContactPerson, personAttributes } from './support/fixtures.ts';
 import {
-  expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectPutWithEtag, expectStaleEtagRefused,
+  expectClearingRefused, expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectPutWithEtag, expectStaleEtagRefused,
   patch, readWithEtag, type LifecycleSpec,
 } from './support/lifecycle.ts';
 
@@ -460,6 +460,11 @@ describe('contact roles: is_customer and is_vendor', () => {
         assert.equal(error.source?.pointer, `/data/attributes/${field}`);
         assert.equal((await attributesOf(created.id))[field], false, 'a refused PATCH leaves the flag unchanged');
       }
+    });
+
+    it('[GO] refuses to clear credit_limit on an update: 400 missing_required_field, and a stale ETag is 412', async () => {
+      const created = await createContact('billing-clear-limit', { credit_limit: 100 });
+      await expectClearingRefused({ collection: 'contacts', type: 'contacts', id: created.id }, 'credit_limit', { web: 'example.com' });
     });
 
     it('publishes no lookup for the financial account: 404 unknown_lookup', async () => {
