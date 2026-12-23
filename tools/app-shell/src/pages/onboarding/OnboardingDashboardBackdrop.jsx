@@ -11,7 +11,6 @@ import {
   BankIcon as Bank,
   PlugIcon as Plug,
   GearIcon as Gear,
-  FlaskIcon as Flask,
   StorefrontIcon as Storefront,
   UserIcon as User,
 } from '@phosphor-icons/react';
@@ -37,7 +36,6 @@ const RAIL_ICONS = [
   { id: 'finance', Icon: Bank },
   { id: 'connections', Icon: Plug },
   { id: 'settings', Icon: Gear },
-  { id: 'proof-of-concept', Icon: Flask },
   { id: 'marketplace', Icon: Storefront },
 ];
 

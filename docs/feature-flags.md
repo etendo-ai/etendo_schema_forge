@@ -3,8 +3,8 @@
 **Status:** Active. Application API: OpenFeature. Remote control plane: Datadog
 Feature Flags (ETP-5751), with ConfigCat kept as a fallback until the cutover.
 
-Components use `useFeatureFlag(key, fallback)` from `lib/flags` (numeric flags such as
-`import-batch-size`, ETP-5676, use `useNumberFlag(key, fallback)` with a numeric default in
+Components use `useFeatureFlag(key, fallback)` from `lib/flags` (numeric flags, ETP-5676,
+use `useNumberFlag(key, fallback)` with a numeric default in
 `flag-keys.js`). Provider SDKs are never imported here: `lib/observability/sdk.js` is the one
 file allowed to import them (ETP-4578), and the bootstrap receives the Datadog flags SDK by
 injection — `createFlagProvider({ datadogLoader })` defaults to `loadDatadogFlags` from that
@@ -38,7 +38,7 @@ authorization boundary; backend access checks are independent.
 
 | Variable | Meaning |
 |---|---|
-| `VITE_FEATURE_FLAGS` | JSON map of flag key to boolean or finite number, for example `{"page-help-suggestions":true,"import-batch-size":10}` |
+| `VITE_FEATURE_FLAGS` | JSON map of flag key to boolean or finite number, for example `{"public-api-keys":true,"some-numeric-flag":10}` |
 | `VITE_FLAGS_PROVIDER` | `datadog` or `configcat`; preference between configured remote providers, default `datadog`. CI sets it from the `VITE_FLAGS_PROVIDER` Actions variable, which is the rollback lever to ConfigCat |
 | `VITE_DATADOG_APPLICATION_ID`, `VITE_DATADOG_CLIENT_TOKEN`, `VITE_DATADOG_SITE` | Shared with RUM; enable Datadog Feature Flags |
 | `VITE_APP_ENV` | Datadog flag environment (`production`, `experimental`, `staging`, `development`) |
@@ -71,8 +71,8 @@ Feature Flags product's own intake, which nothing else reports to. The third,
 `enableRumFeatureFlagTracking`, is **off**: the exposure hook in
 `flag-exposure.js` already adds every real evaluation to RUM for every provider.
 Leaving both on would record each flag twice in RUM, under the raw key
-(`import-batch-size`) from the SDK and under the sanitized key
-(`import_batch_size`) from the hook, and the SDK would also merge the RUM user
+(`public-api-keys`) from the SDK and under the sanitized key
+(`public_api_keys`) from the hook, and the SDK would also merge the RUM user
 into the evaluation context.
 
 **Data sent to Datadog.** The browser POSTs the whole evaluation context —
@@ -201,7 +201,7 @@ startup no-op provider is excluded from RUM context while remaining visible in
 the business exposure audit.
 
 Define flags in Datadog Feature Flags with the exact kebab-case code key
-(boolean, or numeric for `import-batch-size`) and enable them per environment.
+(boolean or numeric) and enable them per environment.
 While ConfigCat remains the fallback, keep the same keys there with a separate
 SDK key per deployment target.
 See [observability operations](ops/app-shell-observability.md#datadog-migration-etp-5605)
@@ -236,6 +236,10 @@ and debt at the start of a flag's life, following [flag debt](flag-debt.md) and
 The former `tenant-upgrade` flag is retired; permanent payment/entitlement rules
 are documented in [paid tenant infrastructure](paid-tenant-infrastructure.md).
 
+The former `demo-data-transfer` flag is retired too (ETP-5480): the demo-to-productive transfer is
+permanent; see "`demo-data-transfer` — retired" in `com.etendoerp.go`
+`docs/feature-flags-and-tenant-upgrade.md`.
+
 ## Backend-only flags
 
 A flag evaluated only in `com.etendoerp.go` (backend framework `featureflags/`, see
@@ -254,7 +258,6 @@ Its behaviour is documented in its topic doc and in `com.etendoerp.go`
 | `bp-portal-link` | `bp-self-service-portal` | [BP self-service portal](plans/2026-09-10-bp-self-service-portal.md), extended to every sales document email with 48 h links and renewal by [ETP-6209](plans/2026-11-11-customer-portal-sales-documents.md) — with the flag on, the portal link replaces the email's download button; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `company-actions` | `company-actions` | ETP-6733 (TTL placeholder 2027-03-31). Web and backend, per account (lowercase `email` rules): on, "Mis empresas" answers a pending invitation in place (Accept / Decline), renames an owned company and leaves an invited one, and the Users window revokes an unanswered invitation and resends a revoked one; off, the invitation points at its email link and none of those actions is shown. `CompanyActionsFlag` (`com.etendoerp.go`) refuses the endpoints with 403 `feature_disabled` while off. Not gated (fixes): an unaccepted invitee is not a member, and the user count follows the seat rule; flows: [`app-shell-functional-flows.md`](generated-custom-windows/app-shell-functional-flows.md) §3.2a-quinquies-bis/ter; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `currency-conversion-v2` | `currency-conversion-v2` | ETP-6365 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): `CurrencyConversionV2Flag` gates the manual conversion rate writes of `conversion-rates` (`createManualCurrency`, `createManualRate`, `updateManualRate`, `previewManualRate`, DELETE: `403 feature_disabled` when off, every channel; the MCP only sees the read actions). The browser reads `capabilities.currencyConversionV2` off `SFWindowAccessMap` (`CURRENCY_CONVERSION_V2_CAPABILITY`, `CurrencyConversionRoute`): on, the redesigned Currency Conversion page; off, the generated window read-only under its old name. No web key. The menu has two alternate entries on the `conversion-rates` route: on, *Currency Conversion* in System › Settings (`capability: "currencyConversionV2"`); off or capabilities not loaded yet, the pre-ETP-6365 *Conversion Rates* / *Rangos de conversión* in Finance (`conversion-rates-legacy`, `hideWhenCapability: "currencyConversionV2"`, see *Menu entries gated by a capability* below); window guide: [`conversion-rates.md`](generated-custom-windows/conversion-rates.md); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
-| `demo-data-transfer` | `demo-data-transfer` | Retired in `com.etendoerp.go` by ETP-5480 (`docs/feature-flags-and-tenant-upgrade.md`, "`demo-data-transfer` — retired"); the registry entry still awaits its retirement |
 | `environment-access-enforcement-off` | `environment-access-enforcement-kill-switch` | [Paid tenant infrastructure](paid-tenant-infrastructure.md) §3.7; local testing: [`stripe-local-testing.md`](stripe-local-testing.md) "The 402 body and the kill switch"; operating it: "Operating environment-access enforcement" in `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `fiscal-model-390` | `fiscal-model-390` | ETP-5716 (TTL 2027-01-01): hides the whole Modelo 390 — the catalog answer drops it and marks it `_unavailable`, and every surface (catalog drawer, declarations list, Organization's Modelo 390 section) reacts to that answer; [fiscal models guide](generated-custom-windows/fiscal-models.md) "Modelo 390 behind the backend-only flag `fiscal-model-390`"; backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |
 | `dynamic-tax-report` | `dynamic-tax-report` | ETP-6618 (TTL placeholder 2027-03-31). Backend-only, per account (lowercase `email` rules): `TaxReportFlag` makes `TaxReportHandler` answer the interactive view (`response.data.view`: grouping, filters, search, sort, KPIs) and `generate_tax_report` advertise its parameters; off, the handler and the MCP schema are byte for byte as before. The browser reads `capabilities.dynamicTaxReport` off `SFWindowAccessMap` (`DYNAMIC_TAX_REPORT_CAPABILITY`, `useDynamicReportFlags`) to open `DynamicTaxView`; independent of `dynamic-reports`. No web key. Exports print `meta.taxes` (core `buildRenderTaxes`) only for the dynamic view. Not gated: the `@NeoExtension` migration of `TaxReportHandler` changes the MCP resource attribute `reportHandler` from `taxReportHandler` to `TaxReportHandler` whatever the flag says (as ETP-5581), so "byte for byte when off" covers the report answer and the tool schema, not that attribute; window guide: [`tax-report.md`](generated-custom-windows/tax-report.md); backend: `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md` |

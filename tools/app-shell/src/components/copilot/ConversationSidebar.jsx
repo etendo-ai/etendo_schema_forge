@@ -69,7 +69,8 @@ export function ConversationSidebar({
           aria-label={ui('copilotNewConversation')}
           title={ui('copilotNewConversation')}
           data-testid="Button__db7c3f">
-          <PlusIcon className="h-4 w-4" data-testid="Plus__db7c3f" />
+          {/* Bold, by exception (ETP-6155): the 1px Regular plus at 16px blurs and reads as disabled. */}
+          <PlusIcon weight="bold" className="h-4 w-4" data-testid="Plus__db7c3f" />
         </Button>
       </div>
       {/* Search */}

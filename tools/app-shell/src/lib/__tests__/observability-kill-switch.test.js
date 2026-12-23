@@ -309,9 +309,9 @@ describe('telemetry kill switch (ETP-4578 H5)', () => {
       for (const key of NO_EXPOSURE_FLAGS) {
         hook.after({ flagKey: key, providerMetadata: { name: 'p' }, context: {} }, { value: true, variant: 'on' });
       }
-      hook.after({ flagKey: 'page-help-suggestions', providerMetadata: { name: 'p' }, context: {} }, { value: true, variant: 'on' });
+      hook.after({ flagKey: 'public-api-keys', providerMetadata: { name: 'p' }, context: {} }, { value: true, variant: 'on' });
       assert.equal(tracked.length, 1);
-      assert.deepEqual(flagged, [['page_help_suggestions', true]], 'nor as RUM flag context');
+      assert.deepEqual(flagged, [['public_api_keys', true]], 'nor as RUM flag context');
     });
   });
 });

@@ -93,7 +93,7 @@ Receive material back into stock after a sales-side return flow. The window is o
 - **ETP-4737** — `tools/app-shell/src/windows/custom/return-material-receipt/ConfirmWithCreditButton.jsx` proves the window-scoped `returnReceipt.createRectificativeInvoice`/`createRectificativeInvoiceDescription` label overrides on the shared `ConfirmWithCreditButtonBase.jsx`. `tools/app-shell/src/windows/custom/return-material-receipt/__tests__/ConfirmWithCreditButton.spec.jsx` covers the DR/CO render-condition behavior (unaffected by the rename) but does not assert the specific wording; unlike `return-to-vendor-shipment`, there is no dedicated i18n wording-regression test for this window's rename.
 - Beyond the posting-badge/status-pill coverage above, I did not find further dedicated browser automation for this window's other flows (import-only lines, invoice-status percent bar, related documents); shared route and generated-window loading evidence is documented in `docs/generated-custom-windows/app-shell-functional-flows.md`.
 - The generated `ReturnMaterialReceiptPage.jsx` includes `AttachmentsTab` in its `customTabs` prop, wired to the `M_InOut` AD table.- **ETP-3995 — Related Documents tab i18n**: The generated page file now uses `labelKey: 'relatedDocuments'` in the `customTabs` prop instead of a hardcoded `label: 'Related Documents'` string, so the tab title renders via the active UI language (e.g. "Documentos relacionados" in Spanish) regardless of the browser locale.
-- **ETP-4728 — "Imprimir" button (`print-return-material-receipt`)**: `DocumentPrintDrawer.jsx` derives the reportId as `print-{windowName}` (`print-return-material-receipt`), but the matching artifact directory did not exist, so `POST /api/reports/print-return-material-receipt/render` 404'd on `report-contract.json` and the print action failed with a 500. Added `artifacts/print-return-material-receipt/{report-contract.json,template.hbs,helpers.js,mock-data.json}`, adapted from `print-goods-shipment` (same `M_InOut`/`M_InOutLine` header+lines shape, no pricing) with `category: "sales"` (matching this window's `window.category`) and the info-grid label kept as "Customer" since this window's business partner role is the customer returning goods. The lines query applies `ABS(iol.movementqty)` as a defensive display guard: the actual runtime writer for this window's lines (`ReturnShipmentUtils.buildAndSaveReturnLine`, in `com.etendoerp.go`) already persists `MovementQty` positive for `MovementType = 'C+'` — diverging from the Etendo core convention (`RMInOutPickEditLines.java` negates it) — so `ABS()` guards the report against either sign without affecting the already-positive values the app actually writes. No `M_InOut` record with `MovementType = 'C+'` existed in the local dev DB to smoke-test end to end, so the render pipeline (SQL joins + Handlebars template) was validated against an existing `M_InOut` record of a different movement type via `POST /api/reports/print-return-material-receipt/render` — HTML render returns 200 with header (doc type, document number, business partner, movement date, status) and lines correctly populated with positive quantities.
+- **ETP-4728 — "Imprimir" button (`print-return-material-receipt`)**: `DocumentPrintDrawer.jsx` then derived the reportId as `print-{windowName}` (`print-return-material-receipt`), but the matching artifact directory did not exist, so `POST /api/reports/print-return-material-receipt/render` 404'd on `report-contract.json` and the print action failed with a 500. Added `artifacts/print-return-material-receipt/{report-contract.json,template.hbs,helpers.js,mock-data.json}`, adapted from `print-goods-shipment` (same `M_InOut`/`M_InOutLine` header+lines shape, no pricing) with `category: "sales"` (matching this window's `window.category`) and the info-grid label kept as "Customer" since this window's business partner role is the customer returning goods. The lines query applies `ABS(iol.movementqty)` as a defensive display guard: the actual runtime writer for this window's lines (`ReturnShipmentUtils.buildAndSaveReturnLine`, in `com.etendoerp.go`) already persists `MovementQty` positive for `MovementType = 'C+'` — diverging from the Etendo core convention (`RMInOutPickEditLines.java` negates it) — so `ABS()` guards the report against either sign without affecting the already-positive values the app actually writes. No `M_InOut` record with `MovementType = 'C+'` existed in the local dev DB to smoke-test end to end, so the render pipeline (SQL joins + Handlebars template) was validated against an existing `M_InOut` record of a different movement type via `POST /api/reports/print-return-material-receipt/render` — HTML render returns 200 with header (doc type, document number, business partner, movement date, status) and lines correctly populated with positive quantities.
 - **ETP-4721 — Copy link**: `tools/app-shell/src/hooks/useCopyLinkAction.js` implements `useCopyLinkAction` (grid selection-bar copy) and `useCopyRecordLinkAction` (detail-topbar copy); `tools/app-shell/src/components/contract-ui/CopyLinkButton.jsx` and `CopyRecordLinkButton.jsx` render the tooltip-wrapped buttons for each context. `tools/app-shell/src/windows/custom/return-material-receipt/index.jsx` wires the grid action into `bulkActions` and passes `hideLink` to `<ListView>`. **Since ETP-5260**, the detail-topbar button no longer lives in `ConfirmWithCreditButton.jsx` (`topbarRight`) — it moved to `ReturnMaterialReceiptSecondaryActions.jsx` (`topbarSecondary`), left of Save/Confirm; `ConfirmWithCreditButtonBase` stays in `topbarRight`, unaffected.
 - **ETP-4707**: `artifacts/return-material-receipt/decisions.json` sets `entities.header.fields.posted` to `readOnly`/`badge: true` with `badgeLabels`/`badgeVariants`, adds `window.menuActions` (`post`) and `window.statusPills` (posted/not-posted), and excludes the raw `etblkpBulkposting` process via `window.processOverrides`. The generated `ReturnMaterialReceiptPage.jsx` shows an empty `processes` array (no more raw "Bulk Posting" button), a `post` entry rendered from `menuActions`, and `extraBadges` includes the `posted` status pill. New/updated field-level (`badge`/`badgeLabels`/`badgeVariants`) and window-level (`statusPills`) reference documentation lives in `docs/decisions-reference.md`.
 - **ETP-4707 test coverage**: `e2e/tests/flows/posting-badge-status.mocked.spec.js` is the first automated (mocked) coverage of this pattern, and exercises **this window directly** (`return-material-receipt` is the representative pick over the sibling `return-to-vendor-shipment`, since both share byte-identical `decisions.json` shape, generator output, and shared rendering components — a second parametrized copy of the sibling would duplicate assertions without covering new code). It asserts the "Contabilizado"/"Sin contabilizar" list badge, the localized "Contabilizar" kebab item, and the accounting-status pill on the detail header. Renderer-level unit coverage for `badge`/`badgeLabels`/`badgeVariants` lives in `tools/app-shell/src/components/contract-ui/__tests__/DataTable.cellRenderers.vitest.jsx`.
@@ -137,7 +137,7 @@ Two independent bugs, closed in the same change:
   so the list view's print buttons keep their existing, untouched behavior.
 - **`HELPERS is not defined` ReferenceError.** `useReturnReceiptPdf.js`'s
   `generateReturnReceiptPdf`/`generateReturnReceiptHtml` — the functions
-  `documentPdfRegistry.js` actually calls for detail-view Print, multi-select print, and
+  `documentPdfRegistry.js` used at the time for detail-view Print, multi-select print, and
   list-view email — referenced a module-level `HELPERS` identifier that was never declared or
   imported; only `RETURN_DOC_HELPERS` was imported, and it was already used correctly by the
   `useReturnReceiptPdf` hook in the same file. Because `hidePrintWhen: true` kept Print
@@ -169,19 +169,14 @@ autoFetch: false`) that used to hold the customer's uploaded receipt is removed 
 is no longer surfaced anywhere in this window's UI (customer documents now live exclusively
 in the generic multi-file Attachments tab).
 
-**Deliberate scope decision — no PDF caching added.** Unlike the sibling
-`return-to-vendor-shipment`/`goods-shipment` (which pass `pdfCacheConfig` /
-`attachmentConfig` with `sourceBlob`/`recordUpdated` to auto-store the rendered PDF as the
-record's marked `M_InOut` attachment and read it back on the next open, per
-`docs/document-printables.md` §"The PDF cache"), this window's fix does **not** enable that
-layer. Any record whose preview was opened under the ETP-4408 behavior (2026-07-06 onward)
-may already have a customer-supplied file marked as the main `M_InOut` attachment; turning on
-the read-side cache now would risk serving that stale customer document back as if it were a
-cached Etendo PDF — reintroducing the exact bug this ticket fixes, just through the cache
-path instead of the left panel wiring. `docs/document-printables.md`'s opt-out list is updated
-accordingly (D18). A follow-up ticket should verify (via a DB query for `M_InOut` records with
-a marked attachment predating a real Etendo-rendered re-render) whether any such stale
-attachments exist in production before enabling caching for this window.
+**Receipt PDF (ETP-6775).** `useReturnReceiptPdf` requests a fresh PDF by receipt ID through
+the [authenticated report API](../document-printables.md#authenticated-report-api-etp-6775).
+Print and `generateReturnReceiptPdf` use the same `return-material-receipt` template. The preview
+skips the main `M_InOut` attachment because ETP-4408 allowed a customer upload to occupy
+that slot. When checking an older receipt, verify that the left panel shows the Etendo
+receipt and the customer's file remains available in Attachments. Before enabling reuse,
+check for customer files still marked as main, as described in
+[decision D18](../document-printables.md#decisions-on-record).
 
 `return-to-vendor-shipment` is explicitly **out of scope** for ETP-5124's left-panel fix — its
 preview already shows the system-generated PDF by default and was never touched by ETP-4408's
@@ -226,20 +221,14 @@ All three gaps are closed:
    is auto-enabled once the header exposes `documentNo`, which this window does) — `make regen
    ONLY=return-material-receipt` regenerated `ReturnMaterialReceiptPage.jsx` with the bare
    `sendDocument` boolean-shorthand prop, exactly like `goods-shipment`'s generated output.
-3. **Preview wiring:** `ReturnMaterialReceiptPreview.jsx` now passes
-   `onEmail: isSendable ? sendModal.openEmailModal : undefined` (gated on
-   `documentStatus === 'CO'`, matching the grid's own `emailAction.visibleWhen`) into
-   `buildReturnPreviewContent`, and passes `pdfBlobLoading={pdfLoading}` on `ReceiptSendModal` (a
-   second, independent bug: without it the send modal's PDF preview skips its loading spinner and
-   shows an unpaginated raw-HTML fallback whenever opened before jsreport finishes rendering — see
-   `docs/document-printables.md` / the `emails` skill for the pattern, already fixed elsewhere for
-   `InvoicePreview`/`OrderPreview`/`QuotationPreview`/`GoodsShipmentPreview` but missed here).
+3. **Preview wiring.** `ReturnMaterialReceiptPreview.jsx` offers Send for completed receipts
+   when the user has write access. It passes the current PDF URL and loading state to
+   `ReceiptSendModal`. The modal waits for that PDF and disables Send if rendering fails.
 
 **Email history (ETP-5069) added to this window's preview**, matching Sales Invoice/Order/Quotation
 and Goods Shipment: `ReturnDocStatsPanel.jsx` (shared with `return-to-vendor-shipment`) gained a new
 optional `emailsCard` prop — when passed, it renders `EmailsCard` between the status summary and
-`RelatedDocumentsCard`; when omitted (as `return-to-vendor-shipment` still does — it has no working
-send contract yet), nothing changes for that window. `ReturnMaterialReceiptPreview.jsx` passes
+`RelatedDocumentsCard`. Both return windows now supply the card. `ReturnMaterialReceiptPreview.jsx` passes
 `emailsCard={{ onSend, documentId, apiBaseUrl, refreshSignal }}`, and a new `emailsRefreshSignal`
 state, bumped via `onSent` on `ReceiptSendModal` (also newly threaded through
 `PreviewActionButtons.jsx`'s `PreviewSendModal`/`ReceiptSendModal`, which previously accepted no

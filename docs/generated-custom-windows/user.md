@@ -357,3 +357,7 @@ Over NEO/MCP, `user/user` declares two actions, for administrators only (com.ete
 ## Partner accepted on save (ETP-6510)
 
 The user's partner can be any partner the picker offers. Before, NEO refused one that is not a customer on save with 422 `REFERENCE_NOT_ALLOWED`. Rule: `com.etendoerp.go/docs/neo-headless.md`, "The window's direction and the partner role".
+
+## ETP-6787 — Platform users are not offered or listed
+
+The Supervisor drop-down and the Users and Contacts lists no longer include the platform (client 0) accounts (`admin`, `System`, …) for a tenant session. The backend filters them out of every `AD_User` selector and of the `user` and `contacts` list reads (`SupportUserSelectorPolicy`, `SupportUserExclusion`; see `com.etendoerp.go` `docs/neo-headless.md` §4.4). No frontend, decisions or contract change.

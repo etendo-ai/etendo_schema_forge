@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/return-to-vendor-shipment/useReturnToVendorPdf.js
 // Mocks must come before imports (Vitest hoisting)
 
 vi.mock('@/i18n', () => ({
@@ -5,7 +6,14 @@ vi.mock('@/i18n', () => ({
 }));
 
 const mockRenderPdf = vi.fn(() => Promise.resolve(new Blob(['%PDF'], { type: 'application/pdf' })));
-const mockRenderHtml = vi.fn(() => Promise.resolve('<html></html>'));
+
+const attachments = vi.hoisted(() => ({
+  fetchMainAttachment: vi.fn(),
+  fetchAttachmentBlob: vi.fn(),
+  fetchBrandingUpdated: vi.fn(),
+}));
+vi.mock('@/components/copilot/ocr/listAttachments', () => attachments);
+
 const mockFetchJson = vi.fn();
 const mockFetchAll = vi.fn();
 const mockFetchOptionalJson = vi.fn();
@@ -25,17 +33,23 @@ vi.mock('../../shared/pdfUtils.js', async (importOriginal) => {
     fetchLocationAddress: (...args) => mockFetchLocationAddress(...args),
     fetchImageDataUrl: (...args) => mockFetchImageDataUrl(...args),
     buildLocationAddressLines: (...args) => mockBuildLocationAddressLines(...args),
-    renderPdf: (...args) => mockRenderPdf(...args),
-    renderHtml: (...args) => mockRenderHtml(...args),
   };
 });
 
+vi.mock('@etendo-ai/app-shell-core/auth/api', () => ({
+  apiFetch: async (url, opts) => {
+    const pdf = await mockRenderPdf(url, JSON.parse(opts.body));
+    return { ok: true, headers: new Headers({ 'Content-Type': 'application/pdf' }), blob: async () => pdf };
+  },
+}));
+
+import { buildPrintable } from '../../../../../../../templates/reports/printables.js';
+import { buildClientPdfBlob } from '../../shared/documentPdfRegistry.js';
 import { renderHook, waitFor } from '@testing-library/react';
 import {
-  useReturnToVendorPdf,
+  useReturnToVendorPdf, buildReturnToVendorData,
   getReturnToVendorPdfLabels,
   generateReturnToVendorPdf,
-  generateReturnToVendorHtml,
 } from '../useReturnToVendorPdf.js';
 
 const HEADER_STUB = {
@@ -109,6 +123,36 @@ describe('useReturnToVendorPdf', () => {
     mockRenderPdf.mockResolvedValue(new Blob(['%PDF'], { type: 'application/pdf' }));
   });
 
+  it.each([
+    { state: 'current', uploadedAt: '2026-08-24T11:00:00Z', reuse: true },
+    { state: 'stale', uploadedAt: '2026-08-24T09:00:00Z', reuse: false },
+  ])('respects a $state marked attachment for a completed vendor return', async ({ uploadedAt, reuse }) => {
+    global.URL.createObjectURL = vi.fn(() => 'blob:vendor-return');
+    global.URL.revokeObjectURL = vi.fn();
+    const apiBaseUrl = '/sws/neo/return-to-vendor-shipment';
+    const cache = { tableName: 'M_InOut', storeCondition: true, recordUpdated: '2026-08-24T10:00:00Z' };
+    const cached = new Blob(['%PDF-cached'], { type: 'application/pdf' });
+    const fresh = new Blob(['%PDF-fresh'], { type: 'application/pdf' });
+    attachments.fetchMainAttachment.mockResolvedValue({ id: 'att-1', uploadedAt });
+    attachments.fetchBrandingUpdated.mockResolvedValue(null);
+    attachments.fetchAttachmentBlob.mockResolvedValue(cached);
+    mockRenderPdf.mockResolvedValue(fresh);
+
+    const { result } = renderHook(() => useReturnToVendorPdf('RTV1', apiBaseUrl, 'tok', cache));
+    await waitFor(() => expect(result.current.loading).toBe(false));
+    expect(attachments.fetchMainAttachment).toHaveBeenCalledWith({
+      token: 'tok', tableName: 'M_InOut', recordId: 'RTV1', apiBaseUrl,
+    });
+    expect(result.current.pdfBlob).toBe(reuse ? cached : fresh);
+    expect(attachments.fetchAttachmentBlob).toHaveBeenCalledTimes(reuse ? 1 : 0);
+    expect(mockRenderPdf).toHaveBeenCalledTimes(reuse ? 0 : 1);
+    if (!reuse) {
+      expect(mockRenderPdf).toHaveBeenCalledWith('/api/reports/printables', expect.objectContaining({
+        kind: 'document', spec: 'return-to-vendor-shipment', format: 'pdf', recordIds: ['RTV1'],
+      }));
+    }
+  });
+
   it('returns initial state with nulls and loading false when shipmentId is null', () => {
     const { result } = renderHook(() => useReturnToVendorPdf(null, '/api/return-to-vendor', 'tok'));
     expect(result.current.pdfUrl).toBeNull();
@@ -137,15 +181,7 @@ describe('useReturnToVendorPdf', () => {
   });
 });
 
-// ── ETP-4939 regression: DESTINATARIO card must resolve (bug 2) ────────────────
-//
-// MOVEMENT_TEMPLATE_PARTIES (the shared fragment every movement-doc hook composes
-// into its TEMPLATE) only ever reads `{{customerName}}` / `{{#each customerAddressLines}}`
-// for the DESTINATARIO card. buildReturnToVendorData currently emits `vendorName` /
-// `vendorAddressLines` instead — names the shared template never reads — so the
-// card renders empty. These assertions inspect the actual `data` object handed to
-// renderPdf (mockRenderPdf.mock.calls[0]), not just the label strings, which is the
-// gap the previous version of this suite left open.
+// The reference builder must emit the shared customer fields consumed by the movement layout.
 describe('useReturnToVendorPdf — data passed to the shared parties template (bug 2)', () => {
   beforeEach(() => {
     vi.clearAllMocks();
@@ -166,29 +202,30 @@ describe('useReturnToVendorPdf — data passed to the shared parties template (b
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
     expect(mockRenderPdf).toHaveBeenCalledTimes(1);
-    // renderPdf(content, css, helpers, data)
-    return mockRenderPdf.mock.calls[0];
+    const record = await buildReturnToVendorData('RTV1', '/sws/neo', 'tok');
+    return buildPrintable(mockRenderPdf.mock.calls[0][1], { documentData: [record] }).data;
   }
 
   it('populates data.customerName from the vendor business-partner identifier', async () => {
-    const [, , , data] = await renderAndGetRenderPdfData();
+    const data = await renderAndGetRenderPdfData();
     expect(data.customerName).toBe('Vendor A');
   });
 
   it('populates data.customerAddressLines from the vendor location', async () => {
-    const [, , , data] = await renderAndGetRenderPdfData();
+    const data = await renderAndGetRenderPdfData();
     expect(data.customerAddressLines).toEqual(['Calle Falsa 123', '28080 Madrid']);
   });
 
   it('does NOT emit vendorName / vendorAddressLines (the shared template never reads them)', async () => {
-    const [, , , data] = await renderAndGetRenderPdfData();
+    const data = await renderAndGetRenderPdfData();
     expect(data).not.toHaveProperty('vendorName');
     expect(data).not.toHaveProperty('vendorAddressLines');
   });
 
   it('includes labels.deliverySection so the DESTINATARIO card eyebrow renders', async () => {
-    const [, , , data] = await renderAndGetRenderPdfData();
-    expect(data.labels).toHaveProperty('deliverySection', 'shipmentPdfDeliverySection');
+    const data = await renderAndGetRenderPdfData();
+    expect(data.labels.deliverySection).toEqual(expect.any(String));
+    expect(data.labels.deliverySection).not.toBe('shipmentPdfDeliverySection');
   });
 });
 
@@ -218,7 +255,7 @@ describe('useReturnToVendorPdf — TEMPLATE must compose the shared signature fr
       useReturnToVendorPdf('rtv-1', '/api/return-to-vendor', 'tok'),
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
-    const [content] = mockRenderPdf.mock.calls[0];
+    const { content } = buildPrintable(mockRenderPdf.mock.calls[0][1], { documentData: [HEADER_STUB] }).template;
     expect(content).toContain('doc-signature');
   });
 
@@ -227,7 +264,7 @@ describe('useReturnToVendorPdf — TEMPLATE must compose the shared signature fr
       useReturnToVendorPdf('rtv-1', '/api/return-to-vendor', 'tok'),
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
-    const [content] = mockRenderPdf.mock.calls[0];
+    const { content } = buildPrintable(mockRenderPdf.mock.calls[0][1], { documentData: [HEADER_STUB] }).template;
     expect(content).toContain('{{labels.signatureReceiver}}');
   });
 
@@ -236,71 +273,49 @@ describe('useReturnToVendorPdf — TEMPLATE must compose the shared signature fr
       useReturnToVendorPdf('rtv-1', '/api/return-to-vendor', 'tok'),
     );
     await waitFor(() => expect(result.current.loading).toBe(false));
-    const [content] = mockRenderPdf.mock.calls[0];
+    const { content } = buildPrintable(mockRenderPdf.mock.calls[0][1], { documentData: [HEADER_STUB] }).template;
     expect(content).toContain('{{labels.signatureDate}}');
   });
 });
 
-// ── ETP-5124 regression: print-registry entry functions ────────────────────────
-//
-// `documentPdfRegistry.js` calls generateReturnToVendorPdf/Html directly — never
-// through useReturnToVendorPdf/renderHook — for the Print button, the list-view
-// multi-select print, and list-view email. A prior version of this suite only
-// exercised the hook, so a `HELPERS is not defined` ReferenceError inside these
-// two standalone functions (they referenced a bare `HELPERS` instead of the
-// imported `RETURN_DOC_HELPERS`) shipped unnoticed until it broke Print in
-// production. These tests call the functions directly to close that gap.
-describe('generateReturnToVendorPdf / generateReturnToVendorHtml (print-registry entry points)', () => {
-  const labels = getReturnToVendorPdfLabels((key) => key);
 
+// Standalone downloads and batch printing go through the same record-authorized route.
+describe('return-to-vendor-shipment authenticated print', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    mockFetchJson.mockResolvedValue(HEADER_STUB);
-    mockFetchAll.mockResolvedValue([]);
-    mockFetchOptionalJson.mockResolvedValue(null);
-    mockFetchLocationAddress.mockResolvedValue(null);
-    mockFetchImageDataUrl.mockResolvedValue(null);
-    mockBuildLocationAddressLines.mockReturnValue([]);
     mockRenderPdf.mockResolvedValue(new Blob(['%PDF'], { type: 'application/pdf' }));
-    mockRenderHtml.mockResolvedValue('<html></html>');
   });
 
-  it('generateReturnToVendorPdf does not throw ReferenceError calling the print-registry entry function directly', async () => {
-    await expect(
-      generateReturnToVendorPdf('rtv-1', '/api/return-to-vendor', 'tok', labels),
-    ).resolves.toBeInstanceOf(Blob);
-  });
-
-  it('generateReturnToVendorPdf resolves with the PDF blob returned by renderPdf', async () => {
-    const pdf = await generateReturnToVendorPdf('rtv-1', '/api/return-to-vendor', 'tok', labels);
-    expect(pdf).toBeInstanceOf(Blob);
+  it('requests the document by ID with no caller-provided template or data', async () => {
+    const pdf = await generateReturnToVendorPdf('RTV1', '/api/return-to-vendor-shipment', 'tok');
     expect(pdf.type).toBe('application/pdf');
+    expect(mockRenderPdf).toHaveBeenCalledWith('/api/reports/printables', {
+      kind: 'document', spec: 'return-to-vendor-shipment', format: 'pdf', recordIds: ['RTV1'], locale: 'es_ES',
+    });
+    expect(mockFetchJson).not.toHaveBeenCalled();
   });
 
-  it('generateReturnToVendorPdf calls renderPdf with the shared RETURN_DOC_HELPERS (not an undefined HELPERS)', async () => {
-    await generateReturnToVendorPdf('rtv-1', '/api/return-to-vendor', 'tok', labels);
+  it('renders the signature and shared movement helpers from the trusted layout', async () => {
+    await generateReturnToVendorPdf('RTV1', '/api/return-to-vendor-shipment', 'tok');
+    const request = mockRenderPdf.mock.calls[0][1];
+    const { template } = buildPrintable(request, { documentData: [HEADER_STUB] });
+    expect(template.content).toContain('doc-signature');
+    expect(template.helpers).toContain('function fmt(');
+  });
+
+  it('batches IDs in order into one server-rendered PDF', async () => {
+    await buildClientPdfBlob({ windowName: 'return-to-vendor-shipment', documentIds: ['D1', 'D2'], token: 'tok' });
     expect(mockRenderPdf).toHaveBeenCalledTimes(1);
-    const [, , helpers, data] = mockRenderPdf.mock.calls[0];
-    expect(helpers).toBe(''); // mocked RETURN_DOC_HELPERS value — proves the real export was passed through, not a bare `HELPERS` identifier
-    expect(data.labels).toBe(labels);
+    const request = mockRenderPdf.mock.calls[0][1];
+    expect(request.recordIds).toEqual(['D1', 'D2']);
+    const { template, data } = buildPrintable(request, { documentData: [{ documentNo: 'A' }, { documentNo: 'B' }] });
+    expect(template.content).toContain('break-before:page');
+    expect(data.documents.map(doc => doc.documentNo)).toEqual(['A', 'B']);
   });
 
-  it('generateReturnToVendorHtml does not throw ReferenceError calling the print-registry entry function directly', async () => {
-    await expect(
-      generateReturnToVendorHtml('rtv-1', '/api/return-to-vendor', 'tok', labels),
-    ).resolves.toEqual(expect.any(String));
-  });
-
-  it('generateReturnToVendorHtml resolves with the HTML string returned by renderHtml', async () => {
-    const html = await generateReturnToVendorHtml('rtv-1', '/api/return-to-vendor', 'tok', labels);
-    expect(html).toBe('<html></html>');
-  });
-
-  it('generateReturnToVendorHtml calls renderHtml with the shared RETURN_DOC_HELPERS (not an undefined HELPERS)', async () => {
-    await generateReturnToVendorHtml('rtv-1', '/api/return-to-vendor', 'tok', labels);
-    expect(mockRenderHtml).toHaveBeenCalledTimes(1);
-    const [, , helpers, data] = mockRenderHtml.mock.calls[0];
-    expect(helpers).toBe('');
-    expect(data.labels).toBe(labels);
+  it('reports a failed request without disclosing the server response', async () => {
+    mockRenderPdf.mockRejectedValueOnce(new Error('private response'));
+    await expect(generateReturnToVendorPdf('RTV1', '/api/return-to-vendor-shipment', 'tok'))
+      .rejects.toThrow('reportServiceUnavailable');
   });
 });

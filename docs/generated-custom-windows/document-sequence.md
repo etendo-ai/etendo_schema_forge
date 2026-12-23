@@ -149,7 +149,7 @@ the spec exposes only a handful of rows (seven series; a tenant with two quotati
 as F&B International Group, has two `Quotation` rows, so eight), always one page. Other columns
 keep the server order. Only the grid is re-sorted: Print → PDF/CSV of the list keeps the server
 order (by stored name), because `ListView` hands its server-side sort (`sortColumn` /
-`sortDirection`) to `ReportDrawer`, which fetches and orders the rows itself. The MCP is unchanged:
+`sortDirection`) and its filtered query to `ReportDrawer`, which fetches the rows itself in that order. The MCP is unchanged:
 `etendo_list` still returns and sorts by the stored name.
 
 ## Which sequences the list shows

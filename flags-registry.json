@@ -200,7 +200,7 @@
     {
       "id": "acct-process-monitor",
       "description": "Admin-only page to monitor the scheduled accounting server process and launch a run manually, without waiting for its next automatic execution.",
-      "owner": "sebastianbarrozo",
+      "owner": "fran-roig",
       "jira": "ETP-5269",
       "created": "2026-09-10",
       "paths": [
@@ -265,7 +265,9 @@
           "acctProcess"
         ],
         "evidence": {
-          "userDocs": "https://help.etendo.ai/sistema/configuracion/como-revisar-el-proceso-contable/como-revisar-el-proceso-contable/"
+          "userDocs": "https://help.etendo.ai/sistema/configuracion/como-revisar-el-proceso-contable/como-revisar-el-proceso-contable/",
+          "datadog": "https://etendoproject.atlassian.net/browse/ETP-6425?focusedCommentId=153097 — no Datadog allocation history proves the rollout: ConfigCat was serving the flag (https://etendoproject.atlassian.net/browse/ETP-6425?focusedCommentId=150748). The owner accepted retiring it without that evidence",
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6425?focusedCommentId=153097 — the owner accepted the page as permanent. The manual trigger ran against a pending backlog in a local environment (ETP-6923), not in Production"
         },
         "production": {
           "removalCommits": [
@@ -284,15 +286,30 @@
         "ticketItems": [
           {
             "id": "datadog-activation",
-            "note": "Datadog evidence of the effective activation for the whole production audience, reviewed with Platform"
+            "note": "Datadog evidence of the effective activation for the whole production audience, reviewed with Platform",
+            "accepted": {
+              "by": "fran-roig",
+              "date": "2026-12-22",
+              "ref": "https://etendoproject.atlassian.net/browse/ETP-6425?focusedCommentId=153097"
+            }
           },
           {
             "id": "prod-manual-run-two-companies",
-            "note": "Manual run in Production with pending documents in two companies: A posted, B still pending, one AD_PROCESS_RUN for the caller's client, recurring request unchanged"
+            "note": "Manual run in Production with pending documents in two companies: A posted, B still pending, one AD_PROCESS_RUN for the caller's client, recurring request unchanged",
+            "accepted": {
+              "by": "fran-roig",
+              "date": "2026-12-22",
+              "ref": "https://etendoproject.atlassian.net/browse/ETP-6425?focusedCommentId=153097"
+            }
           },
           {
             "id": "prod-denials",
-            "note": "Denials observed in Production: restricted role via menu, favorites, palette, direct URL and webhook (with and without trigger); System context; running or queued job"
+            "note": "Denials observed in Production: restricted role via menu, favorites, palette, direct URL and webhook (with and without trigger); System context; running or queued job",
+            "accepted": {
+              "by": "fran-roig",
+              "date": "2026-12-22",
+              "ref": "https://etendoproject.atlassian.net/browse/ETP-6425?focusedCommentId=153097"
+            }
           },
           {
             "id": "docs-in-production",
@@ -308,7 +325,12 @@
           },
           {
             "id": "acceptance-5-visibility-and-denial",
-            "note": "An admin finds and opens the monitor from menu and palette with no overrides; a restricted role is denied by URL and webhook; unit and E2E tests pass"
+            "note": "An admin finds and opens the monitor from menu and palette with no overrides; a restricted role is denied by URL and webhook; unit and E2E tests pass",
+            "accepted": {
+              "by": "fran-roig",
+              "date": "2026-12-22",
+              "ref": "https://etendoproject.atlassian.net/browse/ETP-6425?focusedCommentId=153097"
+            }
           },
           {
             "id": "acceptance-7-flag-debt-audit",
@@ -316,14 +338,37 @@
           },
           {
             "id": "acceptance-8-production-smoke",
-            "note": "Production smoke test after deploy (discovery and read with an authorized session) and the rollback condition if it fails, keeping the Datadog configuration available to the previous version"
+            "note": "Production smoke test after deploy (discovery and read with an authorized session) and the rollback condition if it fails, keeping the Datadog configuration available to the previous version",
+            "accepted": {
+              "by": "fran-roig",
+              "date": "2026-12-22",
+              "ref": "https://etendoproject.atlassian.net/browse/ETP-6425?focusedCommentId=153097"
+            }
           },
           {
             "id": "manual-trigger-runtime-verification-closed",
-            "note": "manual-trigger-runtime-verification closed with linked evidence (test users, scope, channel, document processing, rejection results)"
+            "note": "manual-trigger-runtime-verification closed with linked evidence (test users, scope, channel, document processing, rejection results)",
+            "accepted": {
+              "by": "fran-roig",
+              "date": "2026-12-22",
+              "ref": "https://etendoproject.atlassian.net/browse/ETP-6425?focusedCommentId=153097"
+            }
           }
         ],
-        "ttlNote": "Removal target once the manual trigger has been exercised against a real accounting backlog and the page is accepted as permanent."
+        "ttlNote": "Removal target once the manual trigger has been exercised against a real accounting backlog and the page is accepted as permanent.",
+        "accepted": [
+          {
+            "item": "manual-trigger-runtime-verification",
+            "by": "fran-roig",
+            "date": "2026-12-22",
+            "ref": "https://etendoproject.atlassian.net/browse/ETP-6425?focusedCommentId=153097"
+          }
+        ],
+        "signOff": {
+          "by": "fran-roig",
+          "date": "2026-12-22",
+          "ref": "https://etendoproject.atlassian.net/browse/ETP-6425?focusedCommentId=153097"
+        }
       }
     },
     {
@@ -522,20 +567,20 @@
     },
     {
       "id": "demo-data-transfer",
-      "description": "After an account buys a productive environment, copy the products and contacts it chose at checkout from its demo tenant into the new productive tenant, as a durable server-side job whose progress and retry are shown as a First Steps row (ETP-5364). Gated OFF by default in ETP-5443: with the flag off the durable job does not start, its two endpoints answer 404 and the First Steps catalogue is the pre-ETP-5364 one. The pre-existing synchronous onboarding transfer remains active with the flag off.",
-      "owner": "sebastianbarrozo",
+      "description": "After an account buys a productive environment, copy the products and contacts it chose at checkout from its demo tenant into the new productive tenant, as a durable server-side job whose progress and retry are shown as a First Steps row (ETP-5364). Permanent since ETP-5480.",
+      "owner": "fran-roig",
       "jira": "ETP-5364",
       "created": "2026-09-22",
       "paths": [
         "tools/app-shell/src/pages/first-steps/demoDataTransferStep.js",
         "tools/app-shell/src/pages/first-steps/useDemoDataTransfer.js"
       ],
-      "$pathsComment": "Owned code only. Shared toggle points, NOT owned: EtendoGoJwtServlet.java (two route conditions, the recordDemoDataTransferSelection guard, startDemoDataTransferBestEffort and the two handlers), firstStepsConfig.js (the optional transfer argument threaded through the catalogue helpers), FirstStepsContext.jsx, FirstStepsPage.jsx (DataTransferAction and the row wiring), firstStepsIcons.js and the three locale files. UpgradePage.jsx / lib/upgrade/api.js now send the `dataTransfer` selection with billing purchase creation as well as the legacy checkout-session request. These shared checkout paths remain ungated: with the flag off the server does not record a durable job selection, while an explicit copy on POST /onboarding drives ETP-5421's synchronous OnboardingDataTransferService. With the flag on the backend records the checkout choice before contacting the provider and runs only the durable job after onboarding commits. A resumed paid purchase uses its recorded selection; a flag-on purchase missing that selection continues onboarding without transfer, shows a warning, and needs operator recovery for the missing data. The other ETP-5364 changes (R39 data-fixes, the demo banner notice, the fiscal step gate, TopBar, the team link) are not part of this feature and are not gated.",
+      "$pathsComment": "Owned code only. Shared code that carries the feature, NOT owned: EtendoGoJwtServlet.java (the two routes and their handlers, recordDemoDataTransferSelection, startDemoDataTransferBestEffort), firstStepsConfig.js (the optional transfer argument threaded through the catalogue helpers), FirstStepsContext.jsx, FirstStepsPage.jsx (DataTransferAction and the row wiring), firstStepsIcons.js, UpgradePage.jsx / lib/upgrade/api.js (the checkout selection) and the three locale files. Only the selection recorded with the purchase is copied: a demo purchase without one continues onboarding without transfer, shows a warning, and needs operator recovery for the missing data.",
       "deferredItems": [
         {
           "id": "executor-never-shut-down",
           "kind": "open",
-          "note": "The worker ExecutorService (now created lazily on first submission, ETP-5443) is never shut down — EtendoGoJwtServlet overrides no destroy(), and nothing else holds the service. Its thread is a daemon, so it does not block JVM exit, but a Tomcat context reload leaves the old thread and its classloader alive. AND THEREFORE each redeploy with the flag on leaks one thread and one webapp classloader until the JVM restarts; with the flag off no executor is ever created, so nothing leaks today.",
+          "note": "The worker ExecutorService (now created lazily on first submission, ETP-5443) is never shut down — EtendoGoJwtServlet overrides no destroy(), and nothing else holds the service. Its thread is a daemon, so it does not block JVM exit, but a Tomcat context reload leaves the old thread and its classloader alive. AND THEREFORE a context reload on an instance that has run a transfer leaks one thread and one webapp classloader until the JVM restarts; an instance that never ran one creates no executor. A redeploy that replaces the JVM leaks nothing.",
           "refs": [
             "DemoDataTransferService#executor",
             "EtendoGoJwtServlet — no destroy() override"
@@ -553,24 +598,86 @@
           },
           {
             "path": "tools/app-shell/src/pages/first-steps/__tests__/FirstStepsContext.vitest.jsx",
-            "note": "Shared spec; carries the flag-off absence and flag-on splice cases for this feature."
+            "note": "Shared spec; carries the row's absence before the status is read and its splice afterwards."
           },
           {
             "path": "tools/app-shell/src/pages/__tests__/FirstStepsPage.vitest.jsx",
-            "note": "Shared spec; the transfer suite runs with available: true, the rest of the file on the flag-off catalogue."
-          },
-          {
-            "path": "tools/app-shell/test/demo-data-transfer-product-import-fields.test.js"
+            "note": "Shared spec; the transfer suite runs with available: true, the rest of the file on the base catalogue."
           }
         ],
         "e2e": [
           {
             "path": "e2e/tests/flows/platform/first-steps-demo-data-transfer.mocked.spec.js",
-            "note": "Covers RUNNING progress, FAILED retry, and row absence with the flag off."
+            "note": "Covers RUNNING progress, FAILED retry, and row absence when the status cannot be read."
           }
         ]
       },
-      "$flagRetiredComment": "Flag retired: ETP-5443's DemoDataTransferFlag gate is no longer in com.etendoerp.go (no FLAG_DEMO_DATA_TRANSFER constant, no etendo.go.flags.demo-data-transfer property), so the durable job is not gated. The feature keeps scoring its paths, tests and deferred items. Re-adding a gate means a header flag plus a GoFeatureFlags constant and a contribution with flagKey. The frontend names it still references: useDemoDataTransfer, demoDataTransferStep, demoDataTransfer, DataTransferAction, firstStepsDemoDataTransfer."
+      "$flagRetiredComment": "SHIPPED — ETP-5480 removed the backend gate (DemoDataTransferFlag, GoFeatureFlags.FLAG_DEMO_DATA_TRANSFER, the etendo.go.flags.demo-data-transfer property) and made the durable job unconditional. ETP-6923 removed what the browser kept for the flag-off case: the 404 reading in useDemoDataTransfer.js and the browser-side selection fallback in UpgradePage.jsx. The backend still answers dataTransferEnabled: true, which nothing reads once that web version is deployed. The feature keeps scoring its paths, tests and deferred items. The `retirement` record keeps the gate's open items.",
+      "$testSpecsComment": "tools/app-shell/test/demo-data-transfer-product-import-fields.test.js was removed on purpose by Issue #1658 (ETP-5501: node tests that execute no product code) and is no longer declared here.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-5480",
+        "key": "demo-data-transfer",
+        "symbols": [
+          "demo-data-transfer",
+          "FLAG_DEMO_DATA_TRANSFER",
+          "DemoDataTransferFlag"
+        ],
+        "evidence": {
+          "userDocs": "https://help.etendo.ai/primeros-pasos/como-crear-tu-cuenta/como-crear-tu-cuenta/",
+          "datadog": "https://etendoproject.atlassian.net/browse/ETP-5480?focusedCommentId=153098 — no rollout history exists: the Datadog key was created after ETP-5480 had removed the gate. The owner accepted retiring it without that evidence"
+        },
+        "ticketItems": [
+          {
+            "id": "purchase-from-demo",
+            "note": "Purchase from a demo choosing products and contacts: the asynchronous transfer starts from the purchase's demo, the data appears in the productive environment and First Steps shows the progress",
+            "accepted": {
+              "by": "fran-roig",
+              "date": "2026-12-22",
+              "ref": "https://etendoproject.atlassian.net/browse/ETP-5480?focusedCommentId=153098"
+            }
+          },
+          {
+            "id": "status-and-retry-endpoints",
+            "note": "GET /demo-data-transfer and POST /demo-data-transfer/retry answer (no 404) with a valid session, and a failed job can be retried",
+            "accepted": {
+              "by": "fran-roig",
+              "date": "2026-12-22",
+              "ref": "https://etendoproject.atlassian.net/browse/ETP-5480?focusedCommentId=153098"
+            }
+          },
+          {
+            "id": "purchase-without-selection",
+            "note": "Purchase from a productive environment, or an old checkout without a stored selection: no demo is inferred, no transfer starts, the environment is created and the transfer stays NOT_REQUESTED",
+            "accepted": {
+              "by": "fran-roig",
+              "date": "2026-12-22",
+              "ref": "https://etendoproject.atlassian.net/browse/ETP-5480?focusedCommentId=153098"
+            }
+          },
+          {
+            "id": "registry-and-docs",
+            "note": "schema_forge follow-up: flag retired from flags-registry.json and docs/feature-flags.md, merged to main and deployed (ETP-6923)"
+          },
+          {
+            "id": "datadog-archive",
+            "note": "Flag archived in Datadog in every environment (ETP-6923)"
+          }
+        ],
+        "accepted": [
+          {
+            "item": "executor-never-shut-down",
+            "by": "fran-roig",
+            "date": "2026-12-22",
+            "ref": "https://etendoproject.atlassian.net/browse/ETP-5480?focusedCommentId=153098"
+          }
+        ],
+        "signOff": {
+          "by": "fran-roig",
+          "date": "2026-12-22",
+          "ref": "https://etendoproject.atlassian.net/browse/ETP-5480?focusedCommentId=153098"
+        }
+      }
     },
     {
       "id": "environment-access-enforcement-kill-switch",
@@ -598,40 +705,40 @@
     },
     {
       "id": "import-batch-size",
-      "description": "Global NUMERIC operational override of how many rows the generic import sends per POST /sws/neo/batch. 0 or unset means no override: each window's window.import.limit.batchSize applies (default 1). A valid number (rounded down, clamped to 1..50 by the engine) wins over every window. One flag, no per-window variants; concurrency is not affected.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6919",
+        "key": "import-batch-size",
+        "symbols": ["import-batch-size", "IMPORT_BATCH_SIZE", "resolveImportBatchSize", "importBatchSize"],
+        "ttlNote": "Operational lever while multi-row import batching is being measured on real tenants. Retire it (delete the flag, keep window.import.limit.batchSize) once the per-window values are settled.",
+        "evidence": {
+          "datadog": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153007",
+          "userDocs": "not-user-visible: operational setting of the generic import, no screen or control exposes it",
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153003"
+        },
+        "ticketItems": [
+          { "id": "no-per-row-simsearch", "note": "ETP-5676: confirming an import makes no simsearch call per row", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" },
+          { "id": "reviewed-candidate-by-id", "note": "ETP-5676: a candidate picked in the review popover is sent by id", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" },
+          { "id": "contacts-country-same", "note": "ETP-5676: same behaviour for contacts and country", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" },
+          { "id": "call-count-tests", "note": "ETP-5676: tests verify the number of calls (test file on main)", "evidence": "https://github.com/etendo-ai/schema_forge_core/blob/main/packages/app-shell-core/src/lib/import/__tests__/fkResolvers.test.js", "env": "production" },
+          { "id": "chunked-batch-requests", "note": "ETP-5676: N rows send about ceil(N/chunk) batch requests", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" },
+          { "id": "partial-failure-per-row", "note": "ETP-5676: a failing row is reported on its own and the rest are created. QA provoked it through MCP, not through the import dialog", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=151280", "env": "production" },
+          { "id": "batch-count-and-partial-tests", "note": "ETP-5676: tests verify request count and partial failure (test file on main)", "evidence": "https://github.com/etendo-ai/schema_forge_core/blob/main/packages/app-shell-core/src/lib/import/__tests__/importEngine.test.js", "env": "production" },
+          { "id": "category-cache", "note": "ETP-5676: same new category in different case creates one; a new file does not reuse resolutions (the latter covered by ImportDialog.test.jsx on main)", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" }
+        ],
+        "signOff": { "by": "valenvivaldi", "date": "2026-12-22", "ref": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153003" }
+      },
+      "description": "Multi-row import batching: the generic import sends window.import.limit.batchSize rows per POST /sws/neo/batch (default 1, clamped to 1..50 by the engine).",
       "owner": "valenvivaldi",
       "jira": "ETP-5676",
       "created": "2026-10-08",
-      "flag": {
-        "key": "import-batch-size",
-        "defaultValue": 0,
-        "ttl": "2027-03-31",
-        "ttlNote": "Operational lever while multi-row import batching is being measured on real tenants. Retire it (delete the flag, keep window.import.limit.batchSize) once the per-window values are settled.",
-        "symbols": [
-          "import-batch-size",
-          "IMPORT_BATCH_SIZE",
-          "useNumberFlag",
-          "resolveImportBatchSize",
-          "importBatchSize"
-        ]
-      },
-      "paths": [
-        "tools/app-shell/src/lib/importBatchSize.js"
-      ],
-      "$pathsComment": "Owned code only. flag-keys.js, lib/flags/index.js, useFeatureFlag.js (useNumberFlag), bootstrap.js and useWindowImportDialog.js are shared toggle points.",
+      "$flagRetiredComment": "SHIPPED - the `flag` object (import-batch-size, a numeric override) was removed in ETP-6919: the flag never had a value, and the per-window window.import.limit.batchSize is now the only setting. resolveImportBatchSize (lib/importBatchSize.js) is deleted. useNumberFlag stays as flag framework code with no consumer. Re-grepped after removal: the remaining matches of the old symbols are in this registry.",
+      "paths": [],
+      "$pathsComment": "No owned code: the batch size is read in the shared useWindowImportDialog.js.",
       "testSpecs": {
         "unit": [
           {
-            "path": "tools/app-shell/src/lib/__tests__/importBatchSize.vitest.js",
-            "expected": true
-          },
-          {
-            "path": "tools/app-shell/src/lib/flags/__tests__/useFeatureFlag.vitest.jsx",
-            "expected": true
-          },
-          {
-            "path": "tools/app-shell/src/components/contract-ui/__tests__/ListView.importLabels.vitest.jsx",
-            "expected": true
+            "path": "tools/app-shell/src/components/contract-ui/__tests__/ListView.importLabels.vitest.jsx"
           }
         ],
         "e2e": []
@@ -653,23 +760,29 @@
     },
     {
       "id": "batch-redundant-callout-skip",
-      "description": "Per-batch skip of create-cascade callouts proven redundant (ETP-5676): inside one /sws/neo/batch request sent with _skipRedundantCallouts: true, a callout is skipped once an earlier operation with the same tab, field, trigger value and caller-sent fields showed that every value it writes is discarded. The skip code is PERMANENT; the flag is a backend-only, environment-level kill switch whose true value turns the skip off for every batch, whatever the request asks. Inverted on purpose: false or unset means the opt-in is honoured.",
+      "retirement": {
+        "branch": "ship",
+        "ticket": "ETP-6919",
+        "key": "batch-callout-skip-disabled",
+        "symbols": ["batch-callout-skip-disabled", "FLAG_BATCH_CALLOUT_SKIP_DISABLED", "calloutSkipKillSwitchOn"],
+        "ttlNote": "Agreed date, confirmed by the owner (Valentin Vivaldi) on 2026-10-14. Retirement condition: the skip has run on real tenant imports without a wrong default being reported.",
+        "evidence": {
+          "datadog": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153007",
+          "userDocs": "not-user-visible: backend-only kill switch",
+          "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153007"
+        },
+        "ticketItems": [
+          { "id": "etp-5676-acceptance", "note": "ETP-5676 acceptance criteria, copied line by line on the import-batch-size entry; QA pass 4 ran in Production with the skip on", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=151280", "env": "production" }
+        ],
+        "signOff": { "by": "valenvivaldi", "date": "2026-12-22", "ref": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153003" }
+      },
+      "description": "Per-batch skip of create-cascade callouts proven redundant (ETP-5676): inside one /sws/neo/batch request sent with _skipRedundantCallouts: true, a callout is skipped once an earlier operation with the same tab, field, trigger value and caller-sent fields showed that every value it writes is discarded.",
       "owner": "valenvivaldi",
       "jira": "ETP-5676",
       "created": "2026-10-14",
-      "flag": {
-        "key": "batch-callout-skip-disabled",
-        "scope": "backend",
-        "defaultValue": false,
-        "ttl": "2027-01-31",
-        "ttlNote": "Agreed date, confirmed by the owner (Valentin Vivaldi) on 2026-10-14. Retirement condition: the skip has run on real tenant imports without a wrong default being reported. Retiring it ships the skip: delete the flag check in NeoBatchScope.calloutSkipKillSwitchOn() and the GoFeatureFlags constant, keep NeoCalloutDiscardMemory and the _skipRedundantCallouts option.",
-        "symbols": [
-          "batch-callout-skip-disabled"
-        ],
-        "$symbolsComment": "Backend-only flag: nothing in the browser evaluates it, so it must never be declared in flag-keys.js (same rule as bp-portal-link). The property and env-var spellings are listed because a grep for the bare key misses Openbravo.properties and the ECS task definition. Evaluated with an empty context, once per batch, when NeoBatchScope opens."
-      },
+      "$flagRetiredComment": "SHIPPED - the `flag` object (batch-callout-skip-disabled, an inverted environment-level kill switch) was removed in ETP-6919. The panel history shows it was on (skip disabled) in Production until 2026-11-25 and off since. NeoBatchScope no longer checks it and turning the skip off now takes a deploy. Re-grepped after removal: the remaining matches are the registries, the retired note in com.etendoerp.go docs and the historical design plan (docs/plans/2026-10-08-etp-5676-import-throughput-plan.md).",
       "paths": [],
-      "$pathsComment": "No owned code: the skip (NeoCalloutDiscardMemory, the _skipRedundantCallouts option in BatchService/McpToolRouter/ToolRegistry, the import's postBatch in useWindowImportDialog.js) is permanent and is NOT deleted when the flag retires. The toggle point is NeoBatchScope.calloutSkipKillSwitchOn(); GoFeatureFlags is shared framework code. Docs: com.etendoerp.go docs/neo-headless.md section 'Bulk writes through /sws/neo/batch - per-row cost options (ETP-5676)'.",
+      "$pathsComment": "No owned code: the skip (NeoCalloutDiscardMemory, the _skipRedundantCallouts option in BatchService/McpToolRouter/ToolRegistry, the import's postBatch in useWindowImportDialog.js) is permanent. Docs: com.etendoerp.go docs/neo-headless.md section 'Bulk writes through /sws/neo/batch - per-row cost options (ETP-5676)'.",
       "testSpecs": {
         "unit": [
           {
@@ -2251,6 +2364,20 @@
           "userDocs": "https://help.etendo.ai/primeros-pasos/como-usar-rutinas-con-tu-agente/como-usar-rutinas-con-tu-agente/",
           "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6236?focusedCommentId=152517"
         },
+        "production": {
+          "removalCommits": [
+            {
+              "repo": "com.etendoerp.go",
+              "sha": "3a6a84c060068f3de9636b2b0a771c15e1f89b94"
+            },
+            {
+              "repo": "schema_forge",
+              "sha": "95e4073d90e5e2277ab157f53d80fd01836ce4a8"
+            }
+          ],
+          "deployRun": "https://jenkins-go.etendo.cloud/job/etendo-prod/222/",
+          "liveCheck": "https://etendoproject.atlassian.net/browse/ETP-6794?focusedCommentId=153118"
+        },
         "ticketItems": [
           {
             "id": "remeasure-etp-6600",
@@ -2343,27 +2470,6 @@
       "paths": [
         "tools/app-shell/src/lib/workInProgress.js"
       ],
-      "testSpecs": {
-        "unit": [],
-        "e2e": []
-      }
-    },
-    {
-      "id": "page-help-suggestions",
-      "description": "Enables proactive DOM-based page-help suggestions next to the Copilot.",
-      "owner": "sebastianbarrozo",
-      "jira": "ETP-5064",
-      "created": "2026-08-27",
-      "flag": {
-        "key": "page-help-suggestions",
-        "defaultValue": false,
-        "ttlNote": "No TTL declared: registered by ETP-4697 so FLAG_DEFAULTS and the registry agree.",
-        "symbols": [
-          "page-help-suggestions",
-          "PAGE_HELP_SUGGESTIONS"
-        ]
-      },
-      "paths": [],
       "testSpecs": {
         "unit": [],
         "e2e": []
@@ -3614,28 +3720,8 @@
           }
         ]
       },
-      "$deferredItemsClosedComment": "2026-12-21, ETP-6831: public-api-flag-per-key-owner CLOSED — on a public API request (a PublicApiCaller from PublicApiKeyAttribution, read through the request RequestContext binds) CustomFieldsFlag#isEnabled (com.etendoerp.go) now targets the tenant OWNER's account (GoAccountResolver#tenantOwnerAccountEmail: the AD_User flagged EM_ETGO_IS_OWNER, then its active ETGO_ACCOUNT) plus the key's tenant, never the key's own user, so every key of a tenant gets the same custom_fields contract. No owner or an inactive owner reads off, never falling back to the key's user. App and MCP stay per person. Evidence: CustomFieldsFlagTest#twoPublicApiKeysOfOneTenantWithDifferentUsersGetTheSameAnswer (failed before the change, passes after), plus aPublicApiRequestOnATenantWithNoResolvableOwnerIsOff and aRequestWithoutAPublicApiCallerStaysPerUser; gateway wording now 'not enabled for this tenant' (CUSTOM_FIELDS_DISABLED_DETAIL); docs/public-api.md §4.14 Flag. Mirrored in com.etendoerp.go flags-registry.json.",
+      "$deferredItemsClosedComment": "2026-12-21, ETP-6831: public-api-flag-per-key-owner CLOSED — on a public API request (a PublicApiCaller from PublicApiKeyAttribution, read through the request RequestContext binds) CustomFieldsFlag#isEnabled (com.etendoerp.go) now targets the tenant OWNER's account (GoAccountResolver#tenantOwnerAccountEmail: the AD_User flagged EM_ETGO_IS_OWNER, then its active ETGO_ACCOUNT) plus the key's tenant, never the key's own user, so every key of a tenant gets the same custom_fields contract. No owner or an inactive owner reads off, never falling back to the key's user. App and MCP stay per person. Evidence: CustomFieldsFlagTest#twoPublicApiKeysOfOneTenantWithDifferentUsersGetTheSameAnswer (failed before the change, passes after), plus aPublicApiRequestOnATenantWithNoResolvableOwnerIsOff and aRequestWithoutAPublicApiCallerStaysPerUser; gateway wording now 'not enabled for this tenant' (CUSTOM_FIELDS_DISABLED_DETAIL); docs/public-api.md §4.14 Flag. Mirrored in com.etendoerp.go flags-registry.json. 2026-12-22, ETP-6828: custom-fields-or-junction CLOSED (fixed) — an advanced filter that joins its rows with OR sends each custom-field condition inside `criteria` as an `attrFilter` leaf (customFieldColumns.js columnsForJunction, ListView advancedFilterPart), and NEO ORs it with the native conditions on the list, count, _distinct, _summary and listTotals (NeoContributedCriteria, NeoListAggregateQuery in com.etendoerp.go); the AND-only notice is gone and a preset saved in OR, older ones included, is applied as a real OR. 2026-12-22, ETP-6829: custom-fields-global-search CLOSED (won't fix, decision Román 2026-12-22) — the list has had no text search box since eac7fb700 (2026-03-13), so there is no search to extend; the advanced filter finds a record by a custom-field value.",
       "deferredItems": [
-        {
-          "id": "custom-fields-or-junction",
-          "kind": "precondition",
-          "note": "ETP-6591 (decision D1, Román 2026-12-14): the backend always ANDs attribute filters with the rest of the list's filter, so the advanced filter hides custom-field columns from its field picker while the junction is OR (with a hint saying why). Therefore a user cannot express 'custom field X = A OR status = B', and a saved preset in OR mode cannot carry a custom-field condition. USER-ACCEPTED by Román on 2026-12-17 as debt for the alpha, whose scope is internal users only; it does not block ETP-6592. Fix before beta (before custom fields reach external users): either an OR-capable attribute filter in NEO, or a product decision that AND-only is the final behaviour (then this item closes as accepted, with an explicit yes).",
-          "refs": [
-            "ListView — advancedFilterPart",
-            "AdvancedFilterBuilder",
-            "ETP-6591"
-          ]
-        },
-        {
-          "id": "custom-fields-global-search",
-          "kind": "precondition",
-          "note": "ETP-6591 leaves custom-field columns out of the grid's quick/global text search: it builds criteria over AD columns only, and attribute values live in ETGO_ATTR_RECORD_VALUE. Therefore typing a value the user sees in a custom-field column into the search box finds nothing, with no hint why, which reads as a bug. USER-ACCEPTED by Román on 2026-12-17 as debt for the alpha, whose scope is internal users only; it does not block ETP-6592. Fix before beta (before custom fields reach external users): let the search also match attribute text values (an OR-able attribute condition in NEO, same building block as custom-fields-or-junction).",
-          "refs": [
-            "useEntity — applyFilterParams",
-            "custom-fields-or-junction",
-            "ETP-6591"
-          ]
-        },
         {
           "id": "custom-fields-return-windows-no-tab",
           "kind": "open",
