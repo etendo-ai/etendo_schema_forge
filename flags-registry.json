@@ -3874,6 +3874,41 @@
           ]
         }
       ]
+    },
+    {
+      "id": "company-actions",
+      "description": "In-app company actions of \"Mis empresas\" and the Users window (ETP-6733). On: a pending invitation is answered in place (Accept / Decline), an owned company can be renamed, a company the account was invited to can be left, and an admin can revoke an unanswered invitation and resend a revoked one once the user is active again. Off: the invitation is accepted from its email link and none of those actions is shown, as before ETP-6733. com.etendoerp.go evaluates the same key per account (CompanyActionsFlag) and refuses the endpoints with 403 feature_disabled.",
+      "owner": "fran-roig",
+      "jira": "ETP-6733",
+      "created": "2026-12-21",
+      "flag": {
+        "key": "company-actions",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027. Revisit once the first accounts are targeted.",
+        "symbols": [
+          "company-actions",
+          "COMPANY_ACTIONS",
+          "actionsEnabled",
+          "companyActionsEnabled",
+          "myCompaniesInvitationHint"
+        ],
+        "$symbolsComment": "`company-actions` is the key (flag-keys.js). `COMPANY_ACTIONS` is the constant, imported by MyCompaniesPage.jsx and windows/custom/user/index.jsx. `actionsEnabled` is the prop that MyCompaniesPage threads into PendingInvitation, OwnedCompaniesTable and InvitedCompaniesTable; `companyActionsEnabled` gates \"Revoke invitation\" and the resend of a REVOKED invitation in the Users window. `myCompaniesInvitationHint` is the flag-off copy of a pending invitation: retiring the flag ON deletes it from the three locales."
+      },
+      "paths": [],
+      "$pathsComment": "No owned file: every change lives in shared files (MyCompaniesPage.jsx, lib/myCompanies/api.js, windows/custom/user/index.jsx, PendingInvitationPill.jsx, resendInvitationApi.js), which are toggle points. Not gated, because they are fixes rather than features: the user count of \"Mis empresas\" follows the seat rule, and the Users window labels DECLINED / LEFT / REVOKED invitations.",
+      "testSpecs": {
+        "unit": [
+          {
+            "path": "tools/app-shell/src/pages/__tests__/MyCompaniesPage.vitest.jsx",
+            "note": "Flag on: answer, rename and leave. Flag off: the invitation points at its email with no buttons; no rename, no leave, and the row menu only where a subscription is managed."
+          },
+          {
+            "path": "tools/app-shell/src/windows/custom/user/__tests__/index.vitest.jsx",
+            "note": "Flag on: Revoke invitation and the resend of a revoked one. Flag off: no Revoke button and a REVOKED invitation is not resendable."
+          }
+        ]
+      }
     }
   ]
 }

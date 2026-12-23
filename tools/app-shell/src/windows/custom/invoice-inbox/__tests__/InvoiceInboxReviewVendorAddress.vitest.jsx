@@ -808,6 +808,188 @@ describe('new vendor address — a country the browser cannot name is stored as 
   });
 });
 
+describe.each([['ON', { structuredAddressForSepa: true }], ['OFF', {}]])('new vendor address — tax id key row above the tax id (ETP-6843, flag %s)', (_flag, capabilities) => {
+  beforeEach(() => { mockCapabilities = capabilities; });
+
+  it('draws "Clave NIF País Residencia" before the tax id + street row, and the address rows stay together under it', async () => {
+    mount({ taxId: 'B81639719' });
+    const keyField = tid('invoice-inbox-review-vendor-new-taxidkey-field');
+    const taxIdField = tid('invoice-inbox-review-vendor-new-taxid-field');
+    const addressField = tid('invoice-inbox-review-vendor-new-address-field');
+    const FOLLOWING = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(keyField.compareDocumentPosition(taxIdField) & FOLLOWING).toBeTruthy();
+    expect(keyField.compareDocumentPosition(addressField) & FOLLOWING).toBeTruthy();
+    // The tax id and the street share ONE row, right after the key.
+    expect(taxIdField.parentElement).toBe(addressField.parentElement);
+    expect(taxIdField.parentElement).not.toContainElement(keyField);
+    expect(keyField.compareDocumentPosition(taxIdField.parentElement) & FOLLOWING).toBeTruthy();
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+});
+
+describe.each([['ON', { structuredAddressForSepa: true }], ['OFF', {}]])('new vendor address — address texts longer than their column (ETP-6843, CP-30b, flag %s)', (flag, capabilities) => {
+  beforeEach(() => { mockCapabilities = capabilities; });
+  const tooLong = (max, length) => L('invoiceInboxReviewAddressTooLong', { max, length });
+  const error = (id) => maybe(`invoice-inbox-review-vendor-new-${id}-error`)?.textContent ?? null;
+  const invalid = (id) => tid(`invoice-inbox-review-vendor-new-${id}`).getAttribute('aria-invalid') === 'true';
+
+  it('the first line / street of 68 chars shows "Máximo 60 caracteres (68)" and is painted invalid', async () => {
+    mount({ address: 'a'.repeat(68), city: 'Madrid' });
+    expect(error('address')).toBe(tooLong(60, 68));
+    expect(error('address')).toBe('Máximo 60 caracteres (68)');
+    expect(invalid('address')).toBe(true);
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
+  it('at the limit (60) there is no message and no invalid mark', async () => {
+    mount({ address: 'a'.repeat(60), city: 'Madrid' });
+    expect(error('address')).toBeNull();
+    expect(invalid('address')).toBe(false);
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
+  it('shortening the overflowing street clears the message', async () => {
+    mount({ address: 'a'.repeat(68), city: 'Madrid' });
+    expect(error('address')).toBe(tooLong(60, 68));
+    typeAndBlur('invoice-inbox-review-vendor-new-address', 'a'.repeat(60));
+    await waitFor(() => expect(error('address')).toBeNull());
+    expect(invalid('address')).toBe(false);
+  });
+
+  it('the length counted is the trimmed one', async () => {
+    mount({ address: `  ${'a'.repeat(60)}  `, city: 'Madrid' });
+    expect(error('address')).toBeNull();
+    await waitFor(() => expect(countryCalls).toHaveLength(1));
+  });
+
+  if (flag === 'OFF') {
+    it('the second line of 61 chars shows "Máximo 60 caracteres (61)"; at 60 it does not', async () => {
+      const { unmount } = mount({ address: 'Calle', address2: 'b'.repeat(61) });
+      expect(error('address2')).toBe(tooLong(60, 61));
+      expect(invalid('address2')).toBe(true);
+      unmount();
+      mount({ address: 'Calle', address2: 'b'.repeat(60) });
+      expect(error('address2')).toBeNull();
+      await waitFor(() => expect(countryCalls.length).toBeGreaterThan(0));
+    });
+
+    it('the building number / name fields do not exist, so nothing about them is shown', async () => {
+      mount({ address: 'Calle', buildingNumber: '9'.repeat(40), buildingName: 'n'.repeat(80) });
+      expect(maybe('invoice-inbox-review-vendor-new-buildingnumber')).toBeNull();
+      expect(maybe('invoice-inbox-review-vendor-new-buildingname')).toBeNull();
+      expect(screen.queryByText(/Máximo/)).toBeNull();
+      await waitFor(() => expect(countryCalls.length).toBeGreaterThan(0));
+    });
+  } else {
+    it('building number of 17 chars shows "Máximo 16 caracteres (17)" and name of 36 shows "Máximo 35 caracteres (36)"', async () => {
+      mount({ address: 'Calle', city: 'Madrid', buildingNumber: '9'.repeat(17), buildingName: 'n'.repeat(36) });
+      expect(error('buildingnumber')).toBe(tooLong(16, 17));
+      expect(error('buildingname')).toBe(tooLong(35, 36));
+      expect(invalid('buildingnumber')).toBe(true);
+      expect(invalid('buildingname')).toBe(true);
+      expect(error('address')).toBeNull();
+      await waitFor(() => expect(countryCalls).toHaveLength(1));
+    });
+
+    it('building number of exactly 16 and name of exactly 35 chars show no message', async () => {
+      mount({ address: 'Calle', city: 'Madrid', buildingNumber: '9'.repeat(16), buildingName: 'n'.repeat(35) });
+      expect(error('buildingnumber')).toBeNull();
+      expect(error('buildingname')).toBeNull();
+      await waitFor(() => expect(countryCalls).toHaveLength(1));
+    });
+
+    it('an empty street keeps its "Indica la calle" message (the required message, not the length one)', async () => {
+      mount({ address: '', city: 'Madrid', buildingName: 'Torre' });
+      expect(error('address')).toBe(L('invoiceInboxReviewAddressStreetRequired'));
+      await waitFor(() => expect(countryCalls).toHaveLength(1));
+    });
+
+    it('a street that is both empty-flagged by the server and overflowing is impossible; an overflowing one shows the length message over the required one', async () => {
+      mount({ address: 'a'.repeat(70), city: 'Madrid' }, ['vendorAddress.street']);
+      expect(error('address')).toBe(tooLong(60, 70));
+      await waitFor(() => expect(countryCalls).toHaveLength(1));
+    });
+  }
+
+  it('read only: the section renders the overflowing value without crashing', () => {
+    const doc = newVendorDoc({ address: 'a'.repeat(68) });
+    render(<InvoiceInboxReviewVendor document={doc} missing={missingSet(doc)} readOnly apiBaseUrl={API} />);
+    expect(tid('invoice-inbox-review-vendor-new-address')).toHaveValue('a'.repeat(68));
+  });
+});
+
+describe('new vendor address — a country the server lists as missing is shown as not chosen (ETP-6843, D1)', () => {
+  const GB = { id: 'GB', label: 'Reino Unido' };
+  const COUNTRY_FIELD = 'invoice-inbox-review-vendor-new-country-field';
+  const SERVER_LISTS_COUNTRY = { vendorAddress: { structured: true, require: 'all', fields: ['countryName'] } };
+  const countryBox = () => within(tid(COUNTRY_FIELD));
+  const hasChip = () => countryBox().queryByTestId('inline-add-field-inbox-vendor-country-chip');
+  beforeEach(() => { mockCapabilities = { structuredAddressForSepa: true }; countries = [...COUNTRIES, GB]; });
+
+  /** Opens the country list (the chip when a country is committed, the box itself otherwise). */
+  async function openCountry() {
+    const chip = hasChip();
+    if (chip) fireEvent.click(chip);
+    const box = await screen.findByTestId('inline-add-field-inbox-vendor-country');
+    fireEvent.focus(box);
+    fireEvent.click(box);
+    return box;
+  }
+
+  it('baseline: a printed "UK" the browser resolves and the server does NOT list is a chosen country (chip, region enabled)', async () => {
+    mount({ country: 'UK', address: 'Calle', city: 'London' });
+    expect(await countryBox().findByTestId('inline-add-field-inbox-vendor-country-chip')).toHaveTextContent('Reino Unido');
+    await waitFor(() => expect(maybe('invoice-inbox-review-vendor-new-region')).toBeNull());
+  });
+
+  it('the same "UK" with the server listing the country: not chosen (no "Reino Unido", no tick), region picker asks for a country first', async () => {
+    mount({ country: 'UK', address: 'Calle', city: 'London' }, ['vendorAddress'], SERVER_LISTS_COUNTRY);
+    await waitFor(() => expect(countryCalls.length).toBeGreaterThan(0));
+    expect(tid(COUNTRY_FIELD)).not.toHaveTextContent('Reino Unido');
+    expect(within(tid(COUNTRY_FIELD)).getByText(L('invoiceInboxReviewAddressCountryRequired'))).toBeInTheDocument();
+    const region = tid('invoice-inbox-review-vendor-new-region');
+    expect(region).toBeDisabled();
+    expect(region).toHaveAttribute('placeholder', L('selectCountryFirst'));
+    expect(regionCalls).toHaveLength(0);
+    // Nothing in the list is ticked (no row is the committed value), not even "Reino Unido".
+    await openCountry();
+    expect(await screen.findByTestId('inline-add-option-inbox-vendor-country-GB')).toHaveAttribute('aria-selected', 'false');
+    for (const row of screen.getAllByRole('option')) expect(row).toHaveAttribute('aria-selected', 'false');
+  });
+
+  it('the unresolved country shows the "País" placeholder input, not an (empty) chip', async () => {
+    mount({ country: 'UK', address: 'Calle', city: 'London' }, ['vendorAddress'], SERVER_LISTS_COUNTRY);
+    await waitFor(() => expect(countryCalls.length).toBeGreaterThan(0));
+    expect(hasChip()).toBeNull();
+    expect(await screen.findByTestId('inline-add-field-inbox-vendor-country')).toHaveAttribute('placeholder', L('invoiceInboxReviewFieldCountry'));
+  });
+
+  it('a normally resolved country ("España" printed, nothing listed) is chosen: chip and the matching row ticked', async () => {
+    mount({ country: 'España', address: 'Calle', city: 'Madrid' });
+    expect(await countryBox().findByTestId('inline-add-field-inbox-vendor-country-chip')).toHaveTextContent('España');
+    await openCountry();
+    expect(await screen.findByTestId('inline-add-option-inbox-vendor-country-ES')).toHaveAttribute('aria-selected', 'true');
+  });
+
+  it('once the user picks one, it shows as chosen again: chip, region enabled, the country saved', async () => {
+    mount({ country: 'UK', address: 'Calle', city: 'London' }, ['vendorAddress'], SERVER_LISTS_COUNTRY);
+    await waitFor(() => expect(countryCalls.length).toBeGreaterThan(0));
+    expect(tid(COUNTRY_FIELD)).not.toHaveTextContent('Reino Unido');
+    await openCountry();
+    fireEvent.mouseDown(await screen.findByTestId('inline-add-option-inbox-vendor-country-GB'));
+    expect(await countryBox().findByTestId('inline-add-field-inbox-vendor-country-chip')).toHaveTextContent('Reino Unido');
+    await waitFor(() => expect(maybe('invoice-inbox-review-vendor-new-region')).toBeNull());
+    expect(await screen.findByTestId('inline-add-field-inbox-vendor-region')).toBeInTheDocument();
+    await waitFor(() => expect(saved()).toEqual([{ key: 'vendor:field:location', fields: { countryName: 'GB' } }]));
+  });
+
+  it('read only: the server listing does not blank the country (nothing is editable, the printed value stays)', async () => {
+    const doc = newVendorDoc({ country: 'España' }, ['vendorAddress'], SERVER_LISTS_COUNTRY);
+    render(<InvoiceInboxReviewVendor document={doc} missing={missingSet(doc)} readOnly apiBaseUrl={API} />);
+    expect(tid('invoice-inbox-review-vendor-new-country')).toHaveValue('España');
+  });
+});
+
 describe('new vendor — "Clave NIF País Residencia"', () => {
   const KEY = 'invoice-inbox-review-vendor-new-taxidkey';
   const trigger = () => tid(KEY);
