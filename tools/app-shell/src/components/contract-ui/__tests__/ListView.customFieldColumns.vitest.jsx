@@ -102,6 +102,7 @@ vi.mock('@/hooks/useEntity', async () => {
         ? `${options.tieBreakSortColumn}:${options.tieBreakSortDirection}`
         : `${sortColumn}:${sortDirection}`;
       state.hook = {
+        buildListQuery: () => new URLSearchParams(options.trailingFilter ?? ''),
         items: [],
         loading: false,
         loadingMore: false,
@@ -553,6 +554,18 @@ describe('ListView — custom-field columns', () => {
   });
 
   describe('print drawer', () => {
+    it('gets the query of the list, with the active custom-field filter', () => {
+      state.meta = metaWith(DEFINITIONS);
+      state.restored = restoredState({
+        advancedFilter: { rowOperator: 'and', conditions: [cfCondition('cf:A', 'red')] },
+      });
+      renderList();
+
+      expect(attrFiltersOf(state.reportProps.buildListQuery().toString())).toEqual([
+        [{ definitionId: 'A', operator: 'iContains', value: 'red' }],
+      ]);
+    });
+
     it('gets no custom-field column', () => {
       state.meta = metaWith(DEFINITIONS);
       renderList();
