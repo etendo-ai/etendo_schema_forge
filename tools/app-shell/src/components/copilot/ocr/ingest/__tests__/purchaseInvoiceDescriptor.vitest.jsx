@@ -523,8 +523,92 @@ describe('purchaseInvoiceDescriptor', () => {
           expect(Date.now() - started).toBeLessThan(5000);
         });
 
-        it('keeps a trailing semicolon: only spaces and commas are dropped', async () => {
-          expect(await nameOf({ addressLine1: `${'a'.repeat(51)};bbbb`, city: 'Madrid' })).toBe(`Madrid, ${'a'.repeat(51)};`);
+        it('strips a trailing semicolon the cut leaves (the separator set is the server\'s TRAILING_SEPARATORS)', async () => {
+          expect(await nameOf({ addressLine1: `${'a'.repeat(51)};bbbb`, city: 'Madrid' })).toBe(`Madrid, ${'a'.repeat(51)}`);
+        });
+
+        // Every member of the server's `InvoiceInboxConfirmSeeds.TRAILING_SEPARATORS`: room = 60 - 6 - 2 = 52 characters of line.
+        const SEPARATORS = [
+          ['space', ' '], ['comma', ','], ['semicolon', ';'], ['colon', ':'], ['period', '.'], ['hyphen', '-'],
+          ['en dash', '\u2013'], ['em dash', '\u2014'], ['tab', '\t'], ['carriage return', '\r'], ['line feed', '\n'], ['form feed', '\f'],
+        ];
+        const ENDS_IN_SEPARATOR = /[ ,;:.\-\u2013\u2014\t\r\n\f]$/;
+
+        for (const [label, sep] of SEPARATORS) {
+          it(`cut path: a ${label} left at the end of the cut is dropped, alone or as a run`, async () => {
+            // the cut (52 characters) ends exactly on one separator
+            const single = await nameOf({ addressLine1: `${'a'.repeat(51)}${sep}bbbb`, city: 'Madrid' });
+            expect(single).toBe(`Madrid, ${'a'.repeat(51)}`);
+            // the cut ends inside a run of it
+            const run = await nameOf({ addressLine1: `${'a'.repeat(40)}${sep.repeat(20)}bbbb`, city: 'Madrid' });
+            expect(run).toBe(`Madrid, ${'a'.repeat(40)}`);
+            // no city: the line is cut to 60 first
+            const noCity = await nameOf({ addressLine1: `${'a'.repeat(59)}${sep}bbbb` });
+            expect(noCity).toBe('a'.repeat(59));
+            for (const name of [single, run, noCity]) {
+              expect(name.length).toBeLessThanOrEqual(60);
+              expect(name).not.toMatch(ENDS_IN_SEPARATOR);
+            }
+          });
+        }
+
+        it('cut path: a mix of every separator at the end of the cut is dropped, and a separator in the MIDDLE of the line stays', async () => {
+          const mix = SEPARATORS.map(([, sep]) => sep).join('');
+          expect(await nameOf({ addressLine1: `${'a'.repeat(30)}${mix}${mix}bbbb`, city: 'Madrid' })).toBe(`Madrid, ${'a'.repeat(30)}`);
+          expect(await nameOf({ addressLine1: `${'a'.repeat(10)}; ${'b'.repeat(30)}${mix}zzzz`, city: 'Madrid' })).toBe(`Madrid, ${'a'.repeat(10)}; ${'b'.repeat(30)}`);
+        });
+
+        it('a city of the real world: "Las Rozas (Madrid)" with a long line is cut before the dash, in 57 characters', async () => {
+          const name = await nameOf({ addressLine1: 'Pol\u00edgono Industrial Las Rozas, Nave 4 - Calle Mayor', city: 'Las Rozas (Madrid)' });
+          expect(name).toBe('Las Rozas (Madrid), Pol\u00edgono Industrial Las Rozas, Nave 4');
+          expect(name).toHaveLength(57);
+        });
+
+        it('a name that FITS is never stripped: its trailing period (or any separator) stays', async () => {
+          expect(await nameOf({ addressLine1: 'Calle Mayor 5.', city: 'Madrid' })).toBe('Madrid, Calle Mayor 5.');
+          expect(await nameOf({ addressLine1: 'Calle Mayor 5.' })).toBe('Calle Mayor 5.');
+          for (const sep of [';', ':', '.', '-', '\u2013', '\u2014']) {
+            expect(await nameOf({ addressLine1: `Calle 5${sep}`, city: 'Madrid' })).toBe(`Madrid, Calle 5${sep}`);
+          }
+          // exactly 60 characters ending in a period: still the fits path
+          const exactly60 = await nameOf({ addressLine1: `${'a'.repeat(51)}.`, city: 'Madrid' });
+          expect(exactly60).toHaveLength(60);
+          expect(exactly60).toBe(`Madrid, ${'a'.repeat(51)}.`);
+        });
+
+        it('a city that alone fills the column loses its trailing separators too, and the result is never over 60', async () => {
+          expect(await nameOf({ addressLine1: 'Calle 1', city: `${'c'.repeat(59)}-x` })).toBe('c'.repeat(59));
+          expect(await nameOf({ addressLine1: 'Calle 1', city: `${'c'.repeat(57)};:.-x` })).toBe('c'.repeat(57));
+          expect(await nameOf({ addressLine1: 'Calle 1', city: `${'c'.repeat(58)}\u2013\u2014xx` })).toBe('c'.repeat(58));
+        });
+
+        it('a line made only of separators is dropped with its own separator', async () => {
+          expect(await nameOf({ addressLine1: ';:-\u2013\u2014;:-'.repeat(8), city: 'c'.repeat(52) })).toBe('c'.repeat(52));
+        });
+
+        it('the leading-dot rule is unchanged: leading dots and spaces go, a leading hyphen or semicolon stays', async () => {
+          expect(await nameOf({ addressLine1: '..Calle' })).toBe('Calle');
+          expect(await nameOf({ addressLine1: 'Calle 1', city: '.Madrid' })).toBe('Madrid, Calle 1');
+          expect(await nameOf({ addressLine1: '-Calle 1', city: 'Madrid' })).toBe('Madrid, -Calle 1');
+          expect(await nameOf({ addressLine1: ';Calle 1' })).toBe(';Calle 1');
+          // on the cut path the dots are still dropped from the front, not from the middle
+          expect(await nameOf({ addressLine1: `..${'a'.repeat(80)}` })).toBe('a'.repeat(58));
+        });
+
+        it('a very long run of every separator gives a name within 60 characters that does not end in one, without hanging', async () => {
+          const run = ' ,;:.-\u2013\u2014\t\r\n\f'.repeat(20_000);
+          const started = Date.now();
+          const withCity = await nameOf({ addressLine1: `${'a'.repeat(10)}${run}`, city: 'Madrid' });
+          const noCity = await nameOf({ addressLine1: `${'a'.repeat(10)}${run}` });
+          const cityRun = await nameOf({ addressLine1: 'Calle 1', city: `Madrid${run}` });
+          expect(withCity).toBe(`Madrid, ${'a'.repeat(10)}`);
+          expect(noCity).toBe('a'.repeat(10));
+          expect(cityRun).toBe('Madrid');
+          for (const name of [withCity, noCity, cityRun]) {
+            expect(name.length).toBeLessThanOrEqual(60);
+            expect(name).not.toMatch(ENDS_IN_SEPARATOR);
+          }
+          expect(Date.now() - started).toBeLessThan(5000);
         });
       });
     });

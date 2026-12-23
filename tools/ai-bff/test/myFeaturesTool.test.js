@@ -131,13 +131,12 @@ test('the capability is read only as true, and the mode keeps it only on top of 
 });
 
 test('the rules are appended only with the flag and only for native chats; off, the prompt is the old one byte for byte', () => {
-  const native = { mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true };
+  const native = { unifiedSupport: true, nativeSupport: true, roadmapTool: true };
   const off = buildSystemPrompt(native);
   assert.equal(buildSystemPrompt({ ...native, userFeatures: false }), off);
   const on = buildSystemPrompt({ ...native, userFeatures: true });
   assert.ok(on.startsWith(off) && on.includes(USER_FEATURES_RULES));
-  assert.equal(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, userFeatures: true }), buildSystemPrompt({ mode: 'chat', unifiedSupport: true }));
-  assert.doesNotMatch(buildSystemPrompt({ ...native, mode: 'page-help', userFeatures: true }), /What the user already has/);
+  assert.equal(buildSystemPrompt({ unifiedSupport: true, userFeatures: true }), buildSystemPrompt({ unifiedSupport: true }));
 });
 
 test('the rules say what to answer for each case and never hand the model a product fact or a flag name', () => {
@@ -168,8 +167,8 @@ test('the rules tell the model what to do with a feature the account does not ha
   assert.match(USER_FEATURES_RULES, /not available in their account yet/);
   assert.match(USER_FEATURES_RULES, /offer to pass a request to the team/);
   assert.match(USER_FEATURES_RULES, /available list, answer normally/);
-  assert.match(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true, userFeatures: true }), /not_available_in_this_account/);
-  assert.doesNotMatch(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true }), /not_available_in_this_account/);
+  assert.match(buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, roadmapTool: true, userFeatures: true }), /not_available_in_this_account/);
+  assert.doesNotMatch(buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, roadmapTool: true }), /not_available_in_this_account/);
 });
 
 test('my_features is an internal tool: the browser gets only {status, matches}; the turn log gets the status and the count', async () => {

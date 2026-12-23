@@ -299,7 +299,8 @@ function listQueryParameters(entity: PublicApiEntity): OpenApiParameter[] {
       description: 'Records whose custom field <code> (GET /api/v1/custom-fields lists them) equals the value. Other operators: '
         + 'filter[custom_fields.<code>][<operator>]=<value>, by type: text eq, ne, contains (case-insensitive); number eq, ne, gt, gte, lt, lte; '
         + 'date eq, gt, gte, lt, lte (yyyy-MM-dd); list eq, ne, in (option codes, in takes a comma-separated list). '
-        + 'They count towards the filter limit. Sort with sort=custom_fields.<code> (or -custom_fields.<code>): one custom field at most, listed first.',
+        + 'They count towards the filter limit. Sort with sort=custom_fields.<code> (or -custom_fields.<code>): one custom field at most, listed first. '
+        + 'A list sorts by the label of its option, not by its code.',
       schema: { type: 'string' },
     });
   }
@@ -435,6 +436,7 @@ function customFieldPaths(schema: PublicApiSchema): Record<string, OpenApiPathIt
 
 export function buildPerEntityOpenApiPaths(schema: PublicApiSchema): Record<string, OpenApiPathItem> {
   const paths: Record<string, OpenApiPathItem> = {};
+  const lookupPaths: Record<string, OpenApiPathItem> = {};
   for (const [entityName, rawEntity] of Object.entries(schema.entities)) {
     const entity = rawEntity as PublicApiEntity;
     const parent = entity.parent ? schema.entities[entity.parent.resource] as PublicApiEntity | undefined : undefined;
@@ -535,6 +537,8 @@ export function buildPerEntityOpenApiPaths(schema: PublicApiSchema): Record<stri
     for (const operation of Object.values(item)) {
       operation.parameters = [...parentParameter, ...(operation.parameters ?? [])];
     }
+    if (Object.keys(collection).length) paths[basePath] = collection;
+    if (Object.keys(item).length) paths[itemPath] = item;
     // Business actions: top-level resources only (children are not addressable for actions).
     if (!entity.parent) {
       for (const process of entity.processes ?? []) {
@@ -560,8 +564,9 @@ export function buildPerEntityOpenApiPaths(schema: PublicApiSchema): Record<stri
       }
     }
     // Lookups: the valid values of a reference field, top-level resources only.
+    // Collected apart so they come after the resource's children too.
     for (const [fieldName, lookup] of lookupsOf(entity)) {
-      paths[lookupPath(entityName, fieldName)] = {
+      lookupPaths[lookupPath(entityName, fieldName)] = {
         get: {
           operationId: `lookup_${entityName.replace(/-/g, '_')}_${fieldName}`,
           summary: `List the valid values of ${fieldName} (${title})`,
@@ -592,10 +597,8 @@ export function buildPerEntityOpenApiPaths(schema: PublicApiSchema): Record<stri
         },
       };
     }
-    if (Object.keys(collection).length) paths[basePath] = collection;
-    if (Object.keys(item).length) paths[itemPath] = item;
   }
-  Object.assign(paths, customFieldPaths(schema));
+  Object.assign(paths, lookupPaths, customFieldPaths(schema));
   for (const pathItem of Object.values(paths)) {
     for (const operation of Object.values(pathItem)) withResponseLanguage(operation);
   }

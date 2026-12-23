@@ -482,6 +482,94 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
   - `account_subscription_moved_clicked`, the "Go to My companies" button on `/account`.
   - No event carries a company id or name.
 
+#### 3.2a-quinquies-bis Answering an invitation on "Mis empresas" (ETP-6733)
+
+- **Flag:** `company-actions` (off by default). Off, a pending invitation only says "Abre el correo
+  de la invitación para aceptarla." (`myCompaniesInvitationHint`), with no buttons, and the backend
+  refuses the answer endpoints with 403 `feature_disabled`. The member rule below (an invitee is
+  not a member until it accepts) is not gated.
+
+- **Where:** `tools/app-shell/src/pages/MyCompaniesPage.jsx` (`PendingInvitation`), API client
+  `tools/app-shell/src/lib/myCompanies/api.js` (`answerInvitation`). Backend:
+  `CompanyInvitationAnswers#accept` / `#decline` in
+  `com.etendoerp.go`.
+- **What the user sees:** every open invitation (`PENDING`/`SENT`, not past `expiresAt`) is a notice
+  with **Accept** (`my-companies-invitation-accept-<id>`) and **Decline**
+  (`my-companies-invitation-decline-<id>`). No email link is needed: the list cannot return the
+  raw token (only its hash is stored), so the invitation is named by its id.
+- **Accept:** one click, no confirmation. `POST /sws/go/company-invitations/mine/accept`
+  `{ "invitationId" }` runs the same checks and writes as the email link (`acceptExistingAccount`):
+  open invitation, active invited `AD_User`, caller's email equal to the invitation's, the
+  "joined" email afterwards. An already-accepted one answers success. The page toasts
+  `myCompaniesInvitationAccepted`, refreshes in place (no loading state) and the company moves to
+  "Soy invitado". It does not enter the company: that is a re-login the user starts with **Enter**.
+- **Decline:** confirmation dialog first (`myCompaniesInvitationDeclineTitle`), since only a new
+  invitation undoes it. `POST /sws/go/company-invitations/mine/decline` sets the invitation to
+  `DECLINED` (its email link then resolves as closed) and deactivates the invited `AD_User`, unless
+  it is the company owner or already joined through an accepted invitation, so it neither shows as
+  a live member nor takes a seat. Declining twice answers success. No email is sent to the inviter:
+  the Users window shows the "Invitación rechazada" pill.
+- **Errors:** someone else's invitation and a missing one both answer 404 `INVITATION_NOT_FOUND`
+  (ids cannot be probed); an expired/revoked/declined one answers `INVITATION_CLOSED` or
+  `EXPIRED_TOKEN`, both shown as `myCompaniesInvitationClosed`; declining an accepted one is 409
+  `INVITATION_ALREADY_ACCEPTED`; the support account gets 403. After any answer, good or bad, the
+  list is re-read, so an invitation that closed meanwhile disappears. While one answer is in flight
+  every Accept/Decline button is disabled.
+- **Not a member until accepted:** inviting creates the `AD_User` active, but a user invited into a
+  company that has no `ACCEPTED` invitation there (pending, expired, revoked or declined) is not one
+  of the account's environments. `GET /sws/go/environments` leaves the company out, so login never
+  enters it first, and `/sws/go/login` and `POST /session/environment` refuse it with 403. One HQL
+  predicate does both (`EtendoGoJwtDalHelper.HQL_USER_IS_MEMBER`, used by
+  `findEnvironmentUsersByAccountEmail` and `isEnvironmentUserOwnedByAccount`). Users with no
+  invitation row (the owner, admin-created logins, legacy users) are unaffected. Every way of joining
+  by invitation writes `ACCEPTED`: the email link, the sign-up from it and the in-app accept. The
+  same lists feed the onboarding paywall's tenant count, so a pending invitation no longer makes a
+  first own company look like an additional, paid one.
+- **Re-inviting after a decline:** the admin switches the user back on in the Users window (the
+  seat check runs there) and then uses "Reenviar invitación"; the resend refuses an inactive
+  declined user with 409 `INVITED_USER_INACTIVE`.
+
+#### 3.2a-quinquies-ter Renaming and leaving a company on "Mis empresas" (ETP-6733)
+
+- **Flag:** `company-actions`, as the answers above. Off, there is no Rename and no Leave: the row
+  menu of an owned company exists only where a subscription is managed, an invited company has no
+  menu, and the backend refuses both endpoints with 403 `feature_disabled`.
+
+- **Where:** `tools/app-shell/src/pages/MyCompaniesPage.jsx` (row menus and the two dialogs), API
+  client `tools/app-shell/src/lib/myCompanies/api.js` (`renameCompany`, `leaveCompany`). Backend:
+  `CompanyMembershipService` in `com.etendoerp.go`, routed by `EtendoGoJwtServlet`
+  (`POST /sws/go/companies/rename` `{ clientId, name }`, `POST /sws/go/companies/leave`
+  `{ clientId }`), authenticated like the invitation answers.
+- **Which company:** always resolved through the account's own member users (the same list as
+  `/environments`), so another account's company, and one the account is only invited to, answer
+  404 `COMPANY_NOT_FOUND`. The support account gets 403.
+- **Rename (owner only):** every owned row's ⋯ menu offers **Renombrar** (`my-companies-rename-<id>`),
+  demos included; "Gestionar suscripción" stays only on rows with something paid. The dialog opens
+  on the current name, keeps it within 60 characters (`AD_CLIENT.NAME`) and cannot save an empty or
+  unchanged name. The backend changes the client's name, its description when it still repeated the
+  old name, and the main organization's name when it still repeated it. The organization's legal
+  name (fiscal data), the internal names provisioning derived from the original name and Stripe are
+  left alone. HubSpot follows through the outbox (`COMPANY_RENAMED`, see the module's
+  `docs/hubspot-sync.md`): the company's deal takes the new name, and its HubSpot company too while
+  it still bears the old one. Refusals: not the owner 403
+  `NOT_COMPANY_OWNER`; blank or too long 400; a name another company already has, case ignored,
+  409 `CLIENT_NAME_IN_USE` (production holds `AD_CLIENT.NAME` unique; the message never says which
+  company has it). On success the list refreshes in place and `ENVIRONMENT_LIST_REFRESH_EVENT` makes
+  the side-menu switcher re-read its list. A refused rename keeps the dialog open with what was typed.
+- **Leave (never the owner):** every invited row gets a ⋯ menu with **Abandonar empresa**
+  (`my-companies-leave-<id>`) behind a confirmation. The backend deactivates the account's user in
+  that company (it stops being a member and frees its seat) and turns its accepted invitation into
+  `LEFT` (its email link then resolves as closed). The owner gets 403 `OWNER_CANNOT_LEAVE`; a legacy
+  company with no flagged owner gets 409 `COMPANY_OWNER_UNKNOWN`, since nobody can tell its creator
+  from a guest. No email goes to the owner: the Users window shows the "Abandonó la empresa" pill.
+- **Leaving the company the session is in** ends the session: the dialog says so
+  (`myCompaniesLeaveDescriptionCurrent`) and the page signs out after the leave. The next login
+  enters another company of the account, or the onboarding when none is left. Leaving any other
+  company keeps the session and refreshes the list.
+- **Coming back:** like after a decline, the owner switches the user back on in the Users window
+  (the seat check runs there) and then uses "Reenviar invitación"; the resend refuses an inactive
+  departed user with 409 `INVITED_USER_INACTIVE`.
+
 #### 3.2a-sexies Changing plan from `/account` (ETP-5053)
 
 - **Where:** `tools/app-shell/src/components/account/SubscriptionSection.jsx` (the **Change plan**
@@ -708,6 +796,10 @@ Any authenticated route can also be opened with `?embedded=1`; in that mode the 
   `SKIPPED`, or `NOT_REQUESTED`. A `RUNNING` or `FAILED` transfer keeps that row incomplete;
   the number of completed steps depends on the returned status. The provider waits for the
   initial transfer response before exposing progress to the page and sidebar.
+  "Productive" here is what the environment is, not whether it is paying (`useTenantPlan` →
+  `isProductiveTenant`, ETP-6878): one created with an access pass reports `plan: "free"` with
+  `environmentType: "PRODUCTIVE"` and gets the productive list. The same answer decides whether
+  the accounting calendar tour is offered.
 - **Demo data transfer (`action: 'dataTransfer'`).** This productive-only row reports the
   persisted transfer job for products and contacts. It is not a checkbox, and its id is not
   written to `ETGO_ACCOUNT.FIRST_STEPS.completed`. The row shows progress while the job runs,

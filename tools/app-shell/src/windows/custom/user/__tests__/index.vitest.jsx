@@ -61,8 +61,16 @@ vi.mock('@/lib/userRoleAssignmentsApi.js', () => ({
   ROLE_WRITE_CONFLICT_CODE: 'CONCURRENT_MODIFICATION',
 }));
 
+// ETP-6733 — "Revoke invitation" ships behind `company-actions`; on unless a test turns it off.
+const flagState = vi.hoisted(() => ({ companyActions: true }));
+vi.mock('@/lib/flags', () => ({
+  COMPANY_ACTIONS: 'company-actions',
+  useFeatureFlag: (key) => (key === 'company-actions' ? flagState.companyActions : false),
+}));
+
 vi.mock('@/lib/resendInvitationApi.js', () => ({
   resendInvitation: vi.fn(),
+  revokeInvitation: vi.fn(),
 }));
 
 vi.mock('@/lib/promoteUserRoleApi.js', () => ({
@@ -177,7 +185,7 @@ import { fileURLToPath } from 'node:url';
 import { render, screen, within, waitFor, fireEvent, act } from '@testing-library/react';
 import UserWindow from '../index.jsx';
 import { fetchUserRoleAssignments, saveUserRoleAssignments } from '@/lib/userRoleAssignmentsApi.js';
-import { resendInvitation } from '@/lib/resendInvitationApi.js';
+import { resendInvitation, revokeInvitation } from '@/lib/resendInvitationApi.js';
 import { promoteUserToAdmin, demoteUserFromAdmin } from '@/lib/promoteUserRoleApi.js';
 import { fetchRolesOverview } from '@/lib/rolesApi.js';
 import { RECORD_SAVE_TOAST_ID } from '@/hooks/useEntity';
@@ -188,6 +196,7 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 
 beforeEach(() => {
   vi.clearAllMocks();
+  flagState.companyActions = true;
   lastUserPageProps = null;
   // No admin role by default — see the `vi.mock('@/lib/rolesApi.js', ...)` comment above.
   fetchRolesOverview.mockResolvedValue({ roles: [] });
@@ -540,11 +549,12 @@ describe('UserWindow — support session', () => {
     localStorage.clear();
   });
 
-  it('hides create, the active toggle and the resend action', () => {
+  it('hides create, the active toggle, the resend and the revoke actions', () => {
     render(<UserWindow recordId="user-1" data={{ id: 'user-1', active: true, invitationStatus: 'PENDING' }} />);
     expect(lastUserPageProps.hideCreate).toBe(true);
     expect(screen.queryByTestId('ActiveStatusToggle__switch')).not.toBeInTheDocument();
     expect(screen.queryByTestId('ResendInvitationButton')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('RevokeInvitationButton')).not.toBeInTheDocument();
     expect(lastUserPageProps.extraActions({ data: { id: 'user-1', invitationStatus: 'PENDING' } })).toEqual([]);
   });
 
@@ -608,9 +618,9 @@ describe('UserWindow — pending-invitation topbarExtra pill (ETP-4830)', () => 
     expect(pill).toHaveAttribute('data-status', 'ACCEPTED');
   });
 
-  it('renders nothing when invitationStatus is REVOKED (terminal, non-actionable state)', () => {
+  it('renders the revoked pill when invitationStatus is REVOKED (ETP-6733)', () => {
     render(<UserWindow recordId="user-1" data={{ id: 'user-1', invitationStatus: 'REVOKED' }} />);
-    expect(screen.queryByTestId('document-status-pill')).not.toBeInTheDocument();
+    expect(screen.getByTestId('document-status-pill')).toHaveTextContent('invitationRevokedBadge');
   });
 
   it('renders nothing when invitationStatus is absent (e.g. an existing pre-ETP-4830 user)', () => {
@@ -880,13 +890,47 @@ describe('UserWindow — "Resend invitation" button (ETP-4999 — moved from top
     expect(screen.queryByTestId('ResendInvitationButton')).not.toBeInTheDocument();
   });
 
-  it.each(['ACCEPTED', 'REVOKED'])('renders nothing when invitationStatus is %s (not eligible for resend)', (status) => {
+  it.each(['ACCEPTED', 'REVOKED'])('renders nothing when invitationStatus is %s and the user is not active again', (status) => {
     render(<UserWindow recordId="user-1" data={{ id: 'user-1', invitationStatus: status }} />);
     expect(screen.queryByTestId('ResendInvitationButton')).not.toBeInTheDocument();
   });
 
   it.each(['PENDING', 'SENT', 'EXPIRED', 'DELIVERY_FAILED'])('renders when invitationStatus is %s (eligible for resend)', (status) => {
     render(<UserWindow recordId="user-1" data={{ id: 'user-1', invitationStatus: status }} />);
+    expect(screen.getByTestId('ResendInvitationButton')).toBeInTheDocument();
+  });
+
+  // ETP-6733 — declining deactivates the user; the server refuses the resend until it is active.
+  it('offers a resend after a decline only once the user is active again', () => {
+    const { unmount } = render(<UserWindow recordId="user-1"
+      data={{ id: 'user-1', invitationStatus: 'DECLINED', active: false }} />);
+    expect(screen.queryByTestId('ResendInvitationButton')).not.toBeInTheDocument();
+    unmount();
+
+    render(<UserWindow recordId="user-1"
+      data={{ id: 'user-1', invitationStatus: 'DECLINED', active: true }} />);
+    expect(screen.getByTestId('ResendInvitationButton')).toBeInTheDocument();
+  });
+
+  it('offers a resend after the member left only once the user is active again', () => {
+    const { unmount } = render(<UserWindow recordId="user-1"
+      data={{ id: 'user-1', invitationStatus: 'LEFT', active: false }} />);
+    expect(screen.queryByTestId('ResendInvitationButton')).not.toBeInTheDocument();
+    unmount();
+
+    render(<UserWindow recordId="user-1"
+      data={{ id: 'user-1', invitationStatus: 'LEFT', active: true }} />);
+    expect(screen.getByTestId('ResendInvitationButton')).toBeInTheDocument();
+  });
+
+  it('offers a resend after a revoke only once the user is active again (ETP-6733)', () => {
+    const { unmount } = render(<UserWindow recordId="user-1"
+      data={{ id: 'user-1', invitationStatus: 'REVOKED', active: false }} />);
+    expect(screen.queryByTestId('ResendInvitationButton')).not.toBeInTheDocument();
+    unmount();
+
+    render(<UserWindow recordId="user-1"
+      data={{ id: 'user-1', invitationStatus: 'REVOKED', active: true }} />);
     expect(screen.getByTestId('ResendInvitationButton')).toBeInTheDocument();
   });
 
@@ -949,6 +993,64 @@ describe('UserWindow — "Resend invitation" button (ETP-4999 — moved from top
 
     resolveResend({ status: 'success', invitation: { status: 'SENT' } });
     await waitFor(() => expect(screen.getByTestId('ResendInvitationButton').closest('button')).not.toBeDisabled());
+  });
+});
+
+describe('UserWindow — "Revoke invitation" (ETP-6733)', () => {
+  it.each(['PENDING', 'SENT', 'EXPIRED', 'DELIVERY_FAILED'])('is offered for an unanswered invitation (%s)', (status) => {
+    render(<UserWindow recordId="user-1" data={{ id: 'user-1', invitationStatus: status, active: true }} />);
+    expect(screen.getByTestId('RevokeInvitationButton')).toBeInTheDocument();
+  });
+
+  it.each(['ACCEPTED', 'DECLINED', 'LEFT', 'REVOKED'])('is not offered once the invitation is %s', (status) => {
+    render(<UserWindow recordId="user-1" data={{ id: 'user-1', invitationStatus: status, active: true }} />);
+    expect(screen.queryByTestId('RevokeInvitationButton')).not.toBeInTheDocument();
+  });
+
+  it('asks first, then revokes, toasts and refreshes', async () => {
+    revokeInvitation.mockResolvedValue({ status: 'success', invitation: { status: 'REVOKED' } });
+    const onRefresh = vi.fn();
+    render(<UserWindow recordId="user-1"
+      data={{ id: 'user-1', email: 'ana@example.com', invitationStatus: 'SENT', active: true }}
+      onRefresh={onRefresh} />);
+
+    fireEvent.click(screen.getByTestId('RevokeInvitationButton'));
+    const dialog = await screen.findByRole('dialog');
+    expect(revokeInvitation).not.toHaveBeenCalled();
+    expect(within(dialog).getByText(/ana@example\.com/)).toBeInTheDocument();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'revokeInvitationConfirm' }));
+
+    await waitFor(() => expect(revokeInvitation).toHaveBeenCalledWith('user-1'));
+    await waitFor(() => expect(toastSuccess).toHaveBeenCalledWith('revokeInvitationSuccessToast'));
+    expect(onRefresh).toHaveBeenCalled();
+  });
+
+  it('tells an already answered invitation apart from any other failure', async () => {
+    const answered = Object.assign(new Error('cannot be revoked'), { code: 'INVITATION_NOT_REVOCABLE' });
+    revokeInvitation.mockRejectedValueOnce(answered).mockRejectedValueOnce(new Error('boom'));
+    render(<UserWindow recordId="user-1" data={{ id: 'user-1', invitationStatus: 'SENT', active: true }} />);
+
+    fireEvent.click(screen.getByTestId('RevokeInvitationButton'));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'revokeInvitationConfirm' }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('revokeInvitationNotRevocable'));
+
+    fireEvent.click(screen.getByTestId('RevokeInvitationButton'));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: 'revokeInvitationConfirm' }));
+    await waitFor(() => expect(toastError).toHaveBeenCalledWith('revokeInvitationErrorFallback'));
+  });
+
+  it('is neither offered nor lets a revoked invitation be resent with the company-actions flag off', () => {
+    flagState.companyActions = false;
+    const { unmount } = render(<UserWindow recordId="user-1"
+      data={{ id: 'user-1', invitationStatus: 'SENT', active: true }} />);
+    expect(screen.queryByTestId('RevokeInvitationButton')).not.toBeInTheDocument();
+    expect(screen.getByTestId('ResendInvitationButton')).toBeInTheDocument();
+    unmount();
+
+    render(<UserWindow recordId="user-1"
+      data={{ id: 'user-1', invitationStatus: 'REVOKED', active: true }} />);
+    expect(screen.queryByTestId('ResendInvitationButton')).not.toBeInTheDocument();
   });
 });
 

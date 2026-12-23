@@ -8,6 +8,7 @@
  * Covered surfaces (DetailView.jsx):
  *   - headerExtra slotProps.onRefresh / onRefreshChildren / onSave (~4011-4026)
  *   - LinesEmptyState onRefresh (one forced fetchById; it re-reads the lines, ETP-5602)
+ *   - bottomSection onRefresh and onSave (save-first only when the header is dirty)
  *   - justSaved fast-path: force-fetch children + one-shot state clear (~2989-3005)
  *
  * Harness mirrors DetailView.neoActionMenu.vitest.jsx, but useLocation/useNavigate
@@ -646,5 +647,84 @@ describe('DetailView — stale grid rows after a form mutation (ETP-5378)', () =
 
     expectInvalidatedBeforeRefetch(mockHook.fetchById);
     expect(mockHook.fetchById).toHaveBeenCalledWith('123', { force: true });
+  });
+});
+
+describe('DetailView — bottomSection slot refresh and save', () => {
+  beforeEach(() => {
+    resetState();
+    mockHook.isDirtyHeader = false;
+  });
+
+  afterEach(() => { mockHook.isDirtyHeader = false; });
+
+  /** Renders a bottomSection that records what its `onSave` resolved to. */
+  function renderBottomSection() {
+    const results = [];
+    const BottomSection = ({ onRefresh, onSave }) => (
+      <div>
+        <button data-testid="bottom-refresh" onClick={() => onRefresh()}>refresh</button>
+        <button data-testid="bottom-save" onClick={async () => { results.push(await onSave()); }}>save</button>
+      </div>
+    );
+    renderDetailView({ bottomSection: BottomSection });
+    return results;
+  }
+
+  it('onRefresh drops the entity caches and force-refetches the record with its lines', async () => {
+    const user = userEvent.setup();
+    renderBottomSection();
+
+    mockHook.invalidateEntityCache.mockClear();
+    mockHook.fetchById.mockClear();
+    mockHook.fetchChildren.mockClear();
+    await user.click(screen.getByTestId('bottom-refresh'));
+
+    expect(mockHook.invalidateEntityCache).toHaveBeenCalled();
+    expect(mockHook.fetchById).toHaveBeenCalledWith('123', { force: true });
+    expect(mockHook.fetchChildren).not.toHaveBeenCalled();
+    expect(mockHook.invalidateEntityCache.mock.invocationCallOrder.at(-1))
+      .toBeLessThan(mockHook.fetchById.mock.invocationCallOrder.at(-1));
+  });
+
+  it('stays mounted, with an empty `lines`, when the document has no lines', () => {
+    mockHook.children = [];
+    const BottomSection = ({ lines }) => <span data-testid="bottom-lines">{lines.length}</span>;
+    renderDetailView({ bottomSection: BottomSection });
+
+    expect(screen.getByTestId('bottom-lines')).toHaveTextContent('0');
+  });
+
+  it('onSave does not save a clean header and lets the caller proceed', async () => {
+    const user = userEvent.setup();
+    const results = renderBottomSection();
+
+    await user.click(screen.getByTestId('bottom-save'));
+
+    await waitFor(() => expect(results).toEqual([true]));
+    expect(mockHook.handleSave).not.toHaveBeenCalled();
+  });
+
+  it('onSave saves a dirty header first and lets the caller proceed', async () => {
+    mockHook.isDirtyHeader = true;
+    const user = userEvent.setup();
+    const results = renderBottomSection();
+
+    await user.click(screen.getByTestId('bottom-save'));
+
+    await waitFor(() => expect(results).toEqual([true]));
+    expect(mockHook.handleSave).toHaveBeenCalledTimes(1);
+  });
+
+  it('onSave returns false when saving a dirty header fails', async () => {
+    mockHook.isDirtyHeader = true;
+    mockHook.handleSave = vi.fn().mockResolvedValue(null);
+    const user = userEvent.setup();
+    const results = renderBottomSection();
+
+    await user.click(screen.getByTestId('bottom-save'));
+
+    await waitFor(() => expect(results).toEqual([false]));
+    expect(mockHook.handleSave).toHaveBeenCalledTimes(1);
   });
 });

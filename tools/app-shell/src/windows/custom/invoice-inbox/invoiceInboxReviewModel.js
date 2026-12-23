@@ -7,6 +7,9 @@
  */
 import { CONFIRMABLE_ERROR_CODES, STATUS } from './invoiceInboxFilters.js';
 import { effectiveTaxIdKey } from './invoiceInboxTaxIdKey.js';
+import {
+  ADDRESS_LINE_MAX_LENGTH, BUILDING_NAME_MAX_LENGTH, BUILDING_NUMBER_MAX_LENGTH, STREET_NAME_MAX_LENGTH,
+} from '@etendo-ai/app-shell-core/lib/locationAddress.js';
 
 /**
  * Exact-decimal money math (ETP-6050 S2, plan 9.4c). The formula the backend
@@ -892,6 +895,7 @@ export const SAVE_ERROR_LABEL_KEYS = Object.freeze({
   missing_exchange_rate: 'invoiceInboxConfirmErrorExchangeRate',
   vendor_address_missing: 'invoiceInboxConfirmErrorVendorAddress',
   vendor_address_incomplete: 'invoiceInboxConfirmErrorVendorAddressIncomplete',
+  vendor_address_too_long: 'invoiceInboxConfirmErrorVendorAddressTooLong',
   vendor_address_not_bill_to: 'invoiceInboxConfirmErrorVendorAddressNotBillTo',
   address_not_editable: 'invoiceInboxSaveErrorAddressNotEditable',
   QUOTA_EXCEEDED: 'invoiceInboxConfirmErrorQuota',
@@ -968,7 +972,12 @@ export function canConfirm(review) {
 }
 
 /** `validation.missing` codes the server adds for a confirm blocker that no input shows, by kind. */
-const BLOCKER_CODES = Object.freeze({ exchangeRate: 'exchangeRate', vendorAddress: 'vendorAddress' });
+const BLOCKER_CODES = Object.freeze({
+  exchangeRate: 'exchangeRate',
+  vendorAddress: 'vendorAddress',
+  // ETP-6843 (CP-30b): a LOCAL blocker (never sent by the server): an address text longer than its column.
+  addressTooLong: 'addressTooLong',
+});
 
 /**
  * The blockers of a confirm the server reports in `validation.missing` that no input shows (the
@@ -1063,27 +1072,82 @@ function partsFromCodes(missing, empty) {
 }
 
 /**
- * ETP-6361 — the review with the address blocker of the new vendor added to `validation.missing` as `vendorAddress`
- * when, with the `structured-address-for-sepa` capability, the vendor to create has an incomplete address (see
- * `vendorAddressMissingParts`). The footer counter, the banner and every confirm gate (`canConfirm`) then read it like
- * a blocker the server reported, with no round trip. The review is returned as it is when nothing is missing, the
- * capability is off, the vendor is not a new one or the document is settled.
+ * ETP-6843 (CP-30b) — the address texts of the vendor to create and the most each column takes (the server refuses a longer
+ * one after the click). `structuredOnly` ones exist only with the `structured-address-for-sepa` capability; the street /
+ * first line and the second line apply in both layouts. The keys are the `vendor.extracted` ones.
+ */
+const ADDRESS_LENGTH_LIMITS = Object.freeze([
+  { key: 'address', max: STREET_NAME_MAX_LENGTH, structuredOnly: false },
+  { key: 'address2', max: ADDRESS_LINE_MAX_LENGTH, structuredOnly: false },
+  { key: 'buildingNumber', max: BUILDING_NUMBER_MAX_LENGTH, structuredOnly: true },
+  { key: 'buildingName', max: BUILDING_NAME_MAX_LENGTH, structuredOnly: true },
+]);
+
+/**
+ * ETP-6843 (CP-30b) — which address texts of the vendor to create exceed their column, seeded by the OCR or typed.
+ * The inputs cap what is typed, so only a seeded value can overflow. The length is the trimmed one (what the person sees).
+ *
+ * @param {object} [extracted] the `vendor.extracted` (or `addressDraft`) block, with the user's edits
+ * @param {boolean} [structured] the `structured-address-for-sepa` capability
+ * @returns {{address: ?{length: number, max: number}, address2: ?object, buildingNumber: ?object, buildingName: ?object}}
+ *   one entry per key: `{length, max}` when it overflows, else `null`
+ */
+export function vendorAddressTooLongParts(extracted, structured = false) {
+  const data = extracted ?? {};
+  const parts = { address: null, address2: null, buildingNumber: null, buildingName: null };
+  for (const { key, max, structuredOnly } of ADDRESS_LENGTH_LIMITS) {
+    if (structuredOnly && !structured) continue;
+    const length = String(data[key] ?? '').trim().length;
+    if (length > max) parts[key] = { length, max };
+  }
+  return parts;
+}
+
+/** The address of the vendor a confirm would CREATE: a new vendor's, or the draft of a linked one that has none. */
+function creatableAddress(vendor) {
+  if (vendor?.state === 'new') return vendor.extracted;
+  if (vendor?.state === 'linked' && vendor.addressCreatable === true) return vendor.addressDraft;
+  return null;
+}
+
+/**
+ * The local blockers the address to create has, as `validation.missing` codes: `vendorAddress` (ETP-6361, new vendor only:
+ * with the `structured-address-for-sepa` capability, street or city empty, see `vendorAddressMissingParts`) and `addressTooLong`
+ * (ETP-6843, CP-30b: a text longer than its column, see `vendorAddressTooLongParts`; in both layouts).
+ */
+function localAddressBlockers(vendor, structured) {
+  const address = creatableAddress(vendor);
+  if (!address) return [];
+  const codes = [];
+  // The incomplete-address blocker stays the new vendor's: a linked vendor's draft is checked by the server (`vendorAddress`).
+  if (structured && vendor.state === 'new') {
+    const parts = vendorAddressMissingParts(address, [], true);
+    if (parts.street || parts.city) codes.push(BLOCKER_CODES.vendorAddress);
+  }
+  if (Object.values(vendorAddressTooLongParts(address, structured)).some(Boolean)) codes.push(BLOCKER_CODES.addressTooLong);
+  return codes;
+}
+
+/**
+ * ETP-6361 — the review with the address blockers of the vendor to create added to `validation.missing` (`vendorAddress`
+ * when, with the `structured-address-for-sepa` capability, its address is incomplete, see `vendorAddressMissingParts`;
+ * ETP-6843 `addressTooLong` when a text overflows its column, see `vendorAddressTooLongParts`). The footer counter, the
+ * banner and every confirm gate (`canConfirm`) then read them like a blocker the server reported, with no round trip.
+ * The review is returned as it is when nothing is missing, the vendor is neither a new one nor a linked one whose
+ * address is created, or the document is settled.
  *
  * @param {object} review the review answer (with the user's pending edits applied)
  * @param {boolean} structured the capability
  * @returns {object}
  */
 export function withLocalAddressBlocker(review, structured) {
-  if (!structured || !review?.document || isSettledStatus(review.status)) return review;
-  const vendor = review.document.header?.vendor;
-  if (vendor?.state !== 'new') return review;
-  const parts = vendorAddressMissingParts(vendor.extracted, [], true);
-  if (!parts.street && !parts.city) return review;
+  if (!review?.document || isSettledStatus(review.status)) return review;
   const missing = Array.isArray(review.document.validation?.missing) ? review.document.validation.missing : [];
-  if (missing.includes('vendorAddress')) return review;
+  const added = localAddressBlockers(review.document.header?.vendor, structured).filter((code) => !missing.includes(code));
+  if (added.length === 0) return review;
   return {
     ...review,
-    document: { ...review.document, validation: { ...review.document.validation, missing: [...missing, 'vendorAddress'] } },
+    document: { ...review.document, validation: { ...review.document.validation, missing: [...missing, ...added] } },
   };
 }
 

@@ -29,7 +29,7 @@ function detectBase() {
 export const NEO_BASE = `${detectBase()}/sws/neo`;
 
 /**
- * Shared GET + response-unwrap mechanics for the NEO pseudo-spec bridge webhook
+ * Shared fetch + response-unwrap mechanics for the NEO pseudo-spec bridge webhook
  * family. Same fetch conventions across every caller: no `Content-Type` header
  * (a GET with no body — `application/json` isn't a CORS-safelisted value, so
  * setting it unnecessarily triggers a preflight OPTIONS request, and risks it
@@ -64,14 +64,17 @@ export const NEO_BASE = `${detectBase()}/sws/neo`;
  * @param {(data: object) => (object|null|undefined)} resolveFallback - the
  *   caller's own final shape check, tried only after the shared `result`
  *   handling above finds no match.
+ * @param {{method?: string}} [options] - HTTP verb, `GET` by default. Webhooks that change
+ *   state pass `POST` (ETP-6777): `apiFetch` then adds `X-Go-CSRF`, and the backend refuses a GET
+ *   for them. Still no body and no `Content-Type`; the parameters stay in the query string.
  * @returns {Promise<object>} the unwrapped payload.
  */
-export async function fetchNeoWebhookJson(url, webhookName, resolveFallback) {
+export async function fetchNeoWebhookJson(url, webhookName, resolveFallback, { method = 'GET' } = {}) {
   // ETP-5022: shared by every NEO webhook caller, so a missing Accept-Language here made all
   // of them resolve reference data in the AD language.
   // ETP-5455: no explicit `token` (it was the dead legacy sf_auth_token read); apiFetch sends
   // the current session's credential.
-  const res = await apiFetch(url, { baseUrl: '' });
+  const res = await apiFetch(url, { baseUrl: '', method });
   const text = await res.text();
   let data;
   let parsed = true;

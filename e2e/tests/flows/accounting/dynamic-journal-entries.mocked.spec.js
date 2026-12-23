@@ -18,8 +18,8 @@ import { chooseReportOption } from '../../helpers/selectors.js';
  * drill, so it gets its own spec.
  *
  * Pins what only shows end to end: the list loads on its own, an entry opens and closes on screen
- * (no request), the month grouping adds bands, the type filter reloads and lives in the URL (surviving a
- * reload), and an entry number drills to the entry's lines. The flag is fixed when Vite starts, so the
+ * (no request), the month grouping adds bands, the type filter narrows the loaded rows without a request and
+ * lives in the URL (a reload sends it to the server), and an entry number drills to the entry's lines. The flag is fixed when Vite starts, so the
  * flag-on tests skip themselves unless the server has it (see dynamic-profit-loss.mocked.spec.js):
  *
  *   VITE_FEATURE_FLAGS='{"dynamic-reports":true}' npx vite --port 3105
@@ -124,7 +124,7 @@ test.describe('Journal Entries — interactive view (ETP-6513)', () => {
     expect(queries).toHaveLength(sent);
   });
 
-  test('the type filter reloads, is kept in the URL and survives a reload', async ({ page }) => {
+  test('the type filter narrows on screen, is kept in the URL and survives a reload', async ({ page }) => {
     test.skip(!FLAG_ON, SKIP_MSG);
     const queries = await installMocks(page);
     await page.goto(REPORT);
@@ -132,9 +132,9 @@ test.describe('Journal Entries — interactive view (ETP-6513)', () => {
 
     const sent = queries.length;
     await page.getByTestId('DynamicReportPanel__list-entryFamily-invoice').check();
-    await expect.poll(() => queries.length).toBeGreaterThan(sent);
-    expect(queries.at(-1).entryFamily).toBe('invoice');
+    await expect(page.getByTestId('DynamicJournalView__entry')).toHaveCount(1);
     await expect.poll(() => new URL(page.url()).searchParams.get('entryFamily')).toBe('invoice');
+    expect(queries).toHaveLength(sent);
 
     await page.reload();
     await expect(page.getByTestId('DynamicReportPanel__list-entryFamily-invoice')).toBeChecked();
