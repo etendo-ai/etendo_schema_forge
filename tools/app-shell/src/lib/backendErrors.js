@@ -17,7 +17,11 @@ function sameKeyEntries(key, ...messages) {
   return Object.fromEntries(messages.map((message) => [message, key]));
 }
 
+const MISSING_FIELDS_MESSAGE = 'Missing required fields';
+
 const BACKEND_ERROR_MAP = {
+  // ETP-6929 — NEO's generic MISSING_REQUIRED_FIELDS text, for a caller that cannot name the fields.
+  [MISSING_FIELDS_MESSAGE]: 'requiredFieldsMissing',
   // ETP-5073 / DOC-04. The lines sidebar renders the server's message verbatim rather than going
   // through the concurrency-conflict dialog the main form uses, so without this entry the user
   // reads it in English. Both spellings are mapped: the sentence Etendo GO now sends, and core's
@@ -2411,6 +2415,21 @@ export function hasMappedMessageKey(messageKeys) {
   return Array.isArray(messageKeys) && messageKeys.some((key) => Boolean(BACKEND_ERROR_KEY_MAP[key]));
 }
 
+// ETP-6929 — the fields of a MISSING_REQUIRED_FIELDS refusal. Only under NEO's generic text: a
+// handler that explains itself under the same code keeps its own sentence.
+function missingFieldsEntry(data) {
+  const { code, message, fields } = data?.error ?? {};
+  const named = code === 'MISSING_REQUIRED_FIELDS' && message === MISSING_FIELDS_MESSAGE
+    && Array.isArray(fields) && fields.length > 0;
+  return named ? { missingFields: fields } : {};
+}
+
+// "Complete the required fields first: A, B", or null when any of them has no visible label.
+function translateMissingFields(fields, t, labelFor) {
+  const labels = fields?.map((key) => labelFor?.(key));
+  return labels?.every(Boolean) ? t('saveMissingRequired', { fields: labels.join(', ') }) : null;
+}
+
 function codeEntry(data) {
   const code = extractBackendErrorCode(data);
   return code ? { code } : {};
@@ -2459,6 +2478,7 @@ export async function parseBackendError(res) {
     ...(quota ? { quota } : {}),
     ...(quotaCheckFailed ? { quotaCheckFailed } : {}),
     ...codeEntry(data),
+    ...missingFieldsEntry(data),
     // ETP-6002 CP-30: its sentence needs the details of the body, which the fields above drop.
     ...(Object.hasOwn(IMPORT_REFUSAL_KEYS, extractBackendErrorCode(data) ?? '') ? { importRefusalBody: data } : {}),
   };
@@ -2476,12 +2496,16 @@ export async function parseBackendErrorMessage(res) {
  *
  * @param {Response} res the failed response (its body is consumed)
  * @param {function} t the `ui` function from `useUI()`
+ * @param {(key: string) => string|undefined} [labelFor] visible label of a field key, so a refusal
+ *   for missing required fields names them (ETP-6929); without it the generic sentence is used
  * @returns {Promise<string>} the translated message
  */
-export async function translateBackendErrorResponse(res, t) {
+export async function translateBackendErrorResponse(res, t, labelFor) {
   const {
-    message, messageKeys, messageParams, quota, quotaCheckFailed, code, importRefusalBody,
+    message, messageKeys, messageParams, quota, quotaCheckFailed, code, importRefusalBody, missingFields,
   } = await parseBackendError(res);
+  const missing = translateMissingFields(missingFields, t, labelFor);
+  if (missing) return missing;
   const importRefusal = translateMappedImportRefusal(importRefusalBody, t);
   if (importRefusal) return importRefusal;
   return translateBackendError(message ?? `Error ${res.status}`, t,

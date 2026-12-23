@@ -1925,7 +1925,7 @@ The public API publishes the billing preferences of the Financial tab. `decision
 
 | Public field | Internal field | Lookup | Notes |
 |--------------|----------------|--------|-------|
-| `credit_limit` | `creditLimit` | — | JSON number. Not part of the create strip below: sent as `null` on create it reads `0`. |
+| `credit_limit` | `creditLimit` | — | JSON number. Not part of the create strip below: sent as `null` on create it reads `0`. On an update `null` is refused with `400` (ETP-6929): send `0` for no limit. |
 | `price_list` | `priceList` | `GET /api/v1/contacts/lookups/price_list` | Sales price lists only: the reference itself filters `IsSOPriceList='Y'`, so no context is sent. |
 | `purchase_price_list` | `purchasePricelist` | `GET /api/v1/contacts/lookups/purchase_price_list` | Purchase price lists only (`IsSOPriceList='N'`, same reason). |
 | `payment_terms` | `paymentTerms` | `GET /api/v1/contacts/lookups/payment_terms` | No context. |
