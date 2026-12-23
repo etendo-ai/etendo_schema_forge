@@ -23964,8 +23964,7 @@
     "customFieldsOptionDuplicate": "Otra opción de este campo ya usa ese valor. Cambiá la etiqueta y volvé a intentarlo.",
     "customFields": "Campos personalizados",
     "customFieldsTabSaved": "Campos personalizados guardados",
-    "customFieldsTabLockedHint": "Este registro ya no admite cambios en sus campos personalizados.",
-    "customFieldsFilterAlwaysAnd": "Las condiciones de campos personalizados siempre se combinan con Y"
+    "customFieldsTabLockedHint": "Este registro ya no admite cambios en sus campos personalizados."
   },
   "menus": {
     "Public API Keys": {
