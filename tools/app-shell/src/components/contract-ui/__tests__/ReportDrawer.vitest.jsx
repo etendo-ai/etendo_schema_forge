@@ -681,16 +681,27 @@ describe('ReportDrawer — list filters drive the refetch', () => {
   });
 });
 
-// The grid's boolean cell reads Y/N as well as true/false, and a `Posted` column also carries posting codes.
-describe('ReportDrawer — boolean columns (ETP-6745)', () => {
-  const columns = [{ key: 'posted', column: 'Posted', type: 'boolean', label: 'Posted' }];
-  const CASES = [
-    ['Y', 'yes'], [true, 'yes'], ['true', 'yes'],
-    ['N', 'no'], [false, 'no'], ['false', 'no'], ['', 'no'], [undefined, 'no'],
-    ['E', 'postedStatusError'], ['i', 'postedStatusInvalidAccount'], ['ZZ', 'ZZ'],
+// Every export path prints the text the grid cell shows; Excel and CSV keep amounts as numbers.
+describe('ReportDrawer — cells read as the grid shows them (ETP-6745)', () => {
+  const columns = [
+    { key: 'posted', column: 'Posted', type: 'boolean', badge: true,
+      badgeLabels: { true: { es_ES: 'Contabilizado', en_US: 'Posted' }, false: { es_ES: 'Sin contabilizar', en_US: 'Not posted' } } },
+    { key: 'level', type: 'enum', enumLabels: { S: 'Subaccount' } },
+    { key: 'date', type: 'date' },
+    { key: 'done', type: 'percent' },
+    { key: 'total', type: 'amount' },
+    { key: 'custom', type: 'custom', render: () => null, exportText: (row) => `pill ${row.level}` },
   ];
-  const rows = CASES.map(([posted], i) => ({ id: String(i), posted, posted$_identifier: 'identifier' }));
-  const expected = CASES.map(([, text]) => text);
+  const rows = [
+    { id: '1', posted: 'N', level: 'S', date: '2026-03-12', done: null, total: 1234.5 },
+    { id: '2', posted: 'E', level: 'S', date: null, done: 40, total: null },
+  ];
+  const DATE = new Intl.DateTimeFormat('en-US', { year: 'numeric', month: '2-digit', day: '2-digit' })
+    .format(new Date('2026-03-12T00:00:00'));
+  const SHOWN = [
+    ['Not posted', 'Subaccount', DATE, '0%', '1.234,50', 'pill S'],
+    ['postedStatusError', 'Subaccount', '—', '40%', '—', 'pill S'],
+  ];
 
   async function renderedBy(jsreportUp) {
     let payload;
@@ -700,30 +711,39 @@ describe('ReportDrawer — boolean columns (ETP-6745)', () => {
         payload = JSON.parse(options.body);
         return Promise.resolve({ ok: true, text: () => Promise.resolve('<html></html>') });
       }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: [] } }) });
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: rows } }) });
     });
-    render(<ReportDrawer {...BASE_PROPS} columns={columns} rows={rows} />);
+    render(<ReportDrawer {...BASE_PROPS} columns={columns} />);
     const cells = () => [...(screen.getByTitle('Report Preview').contentDocument.querySelectorAll('tbody td'))];
-    await waitFor(() => (jsreportUp ? expect(payload).toBeDefined() : expect(cells()).toHaveLength(CASES.length)));
+    await waitFor(() => (jsreportUp ? expect(payload).toBeDefined() : expect(cells()).toHaveLength(12)));
     return { payload, cells };
   }
 
-  it('prints them in the jsreport listing (preview, PDF, Excel) and in the CSV', async () => {
-    const { payload } = await renderedBy(true);
+  function compile(payload, template, meta) {
     const hb = Handlebars.create();
+    const names = 'ifCond, csvField, csvNum, csvSep, fixed2, round2, numCellType, formatCurrency, formatDate';
     // eslint-disable-next-line no-new-func
-    const helpers = new Function(`${payload.template.helpers}; return { ifCond, csvField, csvNum, csvSep, fixed2, formatDate };`)();
+    const helpers = new Function(`${payload.template.helpers}; return { ${names} };`)();
     Object.entries(helpers).forEach(([name, fn]) => hb.registerHelper(name, fn));
-    const html = new DOMParser().parseFromString(hb.compile(payload.template.content)(payload.data), 'text/html');
-    const spans = [...html.querySelectorAll('tbody td.cell-boolean span')];
-    expect(spans.map(s => s.textContent)).toEqual(expected);
-    expect(spans.map(s => s.className)).toEqual(expected.map(t => (t === 'yes' ? 'yes' : 'no')));
-    const csv = hb.compile(CSV_TEMPLATE)(payload.data).split('\n').slice(1, CASES.length + 1);
-    expect(csv).toEqual(expected);
+    return hb.compile(template)({ ...payload.data, meta: { ...payload.data.meta, ...meta } });
+  }
+
+  const tableText = (html) => [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('tbody tr')]
+    .map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.trim()));
+
+  it('in the jsreport listing, with typed amounts in Excel and CSV', async () => {
+    const { payload } = await renderedBy(true);
+    expect(tableText(compile(payload, payload.template.content))).toEqual(SHOWN);
+    const xlsx = compile(payload, payload.template.content, { isXlsx: true });
+    expect(tableText(xlsx)[0][4]).toBe('1234.5');
+    expect(xlsx).toContain('data-cell-type="number"');
+    // The stored UI locale is es_ES here: ';' separator and ',' decimal (ETP-6719).
+    const csv = compile(payload, CSV_TEMPLATE).split('\n').slice(1, 3);
+    expect(csv).toEqual([`Not posted;Subaccount;${DATE};0%;1234,50;pill S`, 'postedStatusError;Subaccount;—;40%;;pill S']);
   });
 
-  it('prints them in the HTML fallback used without jsreport', async () => {
+  it('in the HTML fallback used without jsreport', async () => {
     const { cells } = await renderedBy(false);
-    expect(cells().map(c => c.textContent)).toEqual(expected);
+    expect(cells().map(c => c.textContent)).toEqual(SHOWN.flat());
   });
 });

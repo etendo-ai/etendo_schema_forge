@@ -8,12 +8,11 @@ import {
   CircleNotchIcon,
   EyeIcon,
 } from '@phosphor-icons/react';
-import { resolveIdentifier } from '@/lib/resolveIdentifier.js';
 import { escapeHtml } from '@/lib/escapeHtml.js';
-import { statusLabel } from '@/lib/statusBadge.js';
-import { resolvePostedStatus, postedStatusLabel } from '@/lib/postedStatus.js';
+import { createGridDateFormatter, gridCellText } from '@/lib/gridCellText.js';
+import { useCurrency } from '@/hooks/useCurrency.jsx';
 import { useAnimatedOpen } from '@/lib/useAnimatedOpen.js';
-import { useUI, getStoredLocale } from '@/i18n';
+import { useUI, useLocale, useLocaleSwitch, useMenuLabel, getStoredLocale } from '@/i18n';
 import { buildJsreportHelpersString } from '../../../../../templates/reports/helpers/report-html-helpers.js';
 import { getCurrencyFormatConfig } from '@/lib/currencyFormatConfig.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
@@ -114,9 +113,9 @@ const LISTING_TEMPLATE = `<!DOCTYPE html>
             <td class="cell-boolean">{{#ifCond (lookup ../this this.key) '===' @root.meta.yesLabel}}<span class="yes">{{lookup ../this this.key}}</span>{{else}}<span class="no">{{lookup ../this this.key}}</span>{{/ifCond}}</td>
           {{else}}{{#ifCond this.type '===' 'amount'}}{{#if @root.meta.isXlsx}}
             <td class="cell-amount" data-cell-type="{{numCellType (lookup ../this this.key)}}" data-cell-format-str="#,##0.00">{{round2 (lookup ../this this.key)}}</td>{{else}}
-            <td class="cell-amount">{{formatCurrency (lookup ../this this.key)}}</td>{{/if}}
+            <td class="cell-amount">{{#if (lookup ../this.__text this.key)}}{{lookup ../this.__text this.key}}{{else}}{{formatCurrency (lookup ../this this.key)}}{{/if}}</td>{{/if}}
           {{else}}{{#ifCond this.type '===' 'date'}}
-            <td>{{formatDate (lookup ../this this.key)}}</td>
+            <td>{{#if (lookup ../this.__text this.key)}}{{lookup ../this.__text this.key}}{{else}}{{formatDate (lookup ../this this.key)}}{{/if}}</td>
           {{else}}
             <td{{#if @root.meta.isXlsx}}{{#if (lookup @root.meta.numericTypes this.type)}} data-cell-type="{{numCellType (lookup ../this this.key)}}"{{/if}}{{/if}}>{{lookup ../this this.key}}</td>
           {{/ifCond}}{{/ifCond}}{{/ifCond}}
@@ -211,23 +210,19 @@ function blankReportFrame(iframe, showingBlob) {
   } catch { /* cross-origin safety */ }
 }
 
-// The text of a boolean cell, read as the grid reads it (ETP-6745): the backend sends Y/N as often as true/false, and a
-// `Posted` column also carries posting codes, which keep their own label. Any other value prints as it is.
-function booleanCellText(value, column, ui) {
-  if (value === true || value === 'Y' || value === 'true') return ui('yes');
-  if (value == null || value === '' || value === false || value === 'N' || value === 'false') return ui('no');
-  const posted = resolvePostedStatus(column.column, value);
-  return posted ? postedStatusLabel(posted, ui) : String(value);
-}
+// Columns whose value stays a number in the row, so Excel and CSV get it typed; `__text` carries what the grid shows.
+const KEEPS_VALUE = { amount: true, ...NUMERIC_COLUMN_TYPES };
 
-function resolveRows(rawRows, columns, ui) {
+// ETP-6745: every cell is the text the grid column shows (`gridCellText`). `__text` overrides the template's own
+// formatting of amounts and dates, which the `rows` of other callers (the design preview) still go through.
+function resolveRows(rawRows, columns, ctx) {
   return rawRows.map(row => {
-    const resolved = {};
+    const resolved = { __text: {} };
     for (const col of columns) {
-      const key = col.key;
-      let val = col.type === 'boolean' ? booleanCellText(row[key], col, ui) : resolveIdentifier(row, key);
-      if (col.type === 'status') val = statusLabel(val);
-      resolved[key] = val ?? '';
+      const text = gridCellText(row, col, ctx);
+      const value = !col.exportText && KEEPS_VALUE[col.type];
+      resolved[col.key] = value ? row[col.key] ?? '' : text;
+      if (col.type === 'amount' || col.type === 'date') resolved.__text[col.key] = text;
     }
     return resolved;
   });
@@ -355,10 +350,15 @@ export default function ReportDrawer({
   const apiFetch = useApiFetch(apiBaseUrl);
   // A string, so the fetch below re-runs only when the filters change.
   const filterQuery = open ? printFilterQuery(buildListQuery) : '';
-  // The rows carry translated boolean text. Read through a ref: the fetch must not re-run on a new `ui` identity, only
-  // on a language change, which `yesLabel` tracks.
-  const uiRef = useRef(ui);
-  uiRef.current = ui;
+  // The rows carry the grid's translated text. Read through a ref: the fetch must not re-run on a new function
+  // identity, only on what changes that text (language, tracked by `locale` and `yesLabel`, and currency).
+  const { locale } = useLocaleSwitch();
+  const sessionCurrency = useCurrency();
+  const cellContext = useRef(null);
+  cellContext.current = {
+    locale, ui, sessionCurrency, tMenu: useMenuLabel(), dictionary: useLocale(),
+    dateFormatter: createGridDateFormatter(locale || 'en_US'),
+  };
   const yesLabel = ui('yes');
 
   // ETP-5988 — the organization's saved list design. Not behind the settings flag (it only hides the
@@ -393,7 +393,7 @@ export default function ReportDrawer({
   // Fetch all records when drawer opens
   useEffect(() => {
     if (open && Array.isArray(providedRows)) {
-      setReportRows(resolveRows(providedRows, columns || [], uiRef.current));
+      setReportRows(resolveRows(providedRows, columns || [], cellContext.current));
       setFetchingData(false);
       setError(null);
       return;
@@ -417,7 +417,7 @@ export default function ReportDrawer({
     fetchAllRecords(apiFetch, entity, printSortBy(sortColumn, sortDirection, columns), filterQuery)
       .then(rows => {
         if (cancelled) return;
-        const resolved = resolveRows(rows, columns || [], uiRef.current);
+        const resolved = resolveRows(rows, columns || [], cellContext.current);
         setReportRows(resolved);
         setFetchingData(false);
       })
@@ -428,7 +428,7 @@ export default function ReportDrawer({
       });
 
     return () => { cancelled = true; };
-  }, [open, apiBaseUrl, apiFetch, entity, token, sortColumn, sortDirection, columns, providedRows, filterQuery, yesLabel]);
+  }, [open, apiBaseUrl, apiFetch, entity, token, sortColumn, sortDirection, columns, providedRows, filterQuery, yesLabel, locale, sessionCurrency]);
 
   // ETP-5300 (Lea's QA comment) — the drawer is never unmounted between opens
   // (ListView always renders it; only `shouldRender` toggles), so `activeFormat`
@@ -528,7 +528,7 @@ export default function ReportDrawer({
             : '';
           const headerCells = cols.map(c => `<th>${escapeHtml(c.label || c.key)}</th>`).join('');
           // Sonar S4624 — row cells built apart so no template literal is nested in another.
-          const rowCells = r => cols.map(c => `<td>${escapeHtml(r[c.key])}</td>`).join('');
+          const rowCells = r => cols.map(c => `<td>${escapeHtml(r.__text?.[c.key] ?? r[c.key])}</td>`).join('');
           const bodyRows = reportRows.map(r => `<tr>${rowCells(r)}</tr>`).join('');
           const html = `<!DOCTYPE html><html><head><meta charset="UTF-8"><style>${resolveListingCss(listingConfig, REPORT_CSS)}</style></head><body><div class="report-container"><div class="report-header"><div><div class="report-title">${escapeHtml(title || ui('report'))}</div></div><div class="report-meta"><div>${now}</div><div>${reportRows.length} ${escapeHtml(reportLabels.recordsLabel)}</div></div></div>${filtersHtml}<table class="report-table"><thead><tr>${headerCells}</tr></thead><tbody>${bodyRows}</tbody></table><div class="report-footer"><div class="report-summary">${escapeHtml(reportLabels.totalLabel)}: ${reportRows.length} ${escapeHtml(reportLabels.recordsLabel)}</div><div>${escapeHtml(reportLabels.generatedByLabel)}</div></div></div></body></html>`;
           writeToIframe(html);

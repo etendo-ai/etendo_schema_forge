@@ -3274,3 +3274,7 @@ A receipt of a sales invoice that carries a remittance method («Remesa de cobro
   time to press «Ver remesa».
 
 **Duplicate document number on Confirm (ETP-6876).** Completing an invoice whose number is already used in the fiscal year (core `C_INVOICE_POST`, `@DifferentDocumentNo@`) is refused with a reworded message (`ClassicMessageRemap`, `neo_hints_{es,en}.properties`) that says what to do: check the next number in Document Sequence and create the invoice again (`documentNo` is read-only, so the existing draft keeps the duplicate number). The refusal is identified by `messageKeys: ["DifferentDocumentNo"]`; the toast and the modal error line offer a «Ir a Secuencias de documentos» / "Go to Document Sequence" action to `/document-sequence`, shown only when the role reaches the Document Sequence window (AD window 112; in bulk confirm the button appears only when a single selected invoice failed, several duplicates show the shared text without a button; `documentNoRecoveryFor` in `lib/periodNotAvailable.js`, registered by `AppLayout`). Same recovery helper as the closed-period toast. Shared with purchase-invoice.
+
+## List export of the custom cells — ETP-6745
+
+The list print/export writes what each cell shows. The hand-drawn columns of `InvoiceHeaderTable` (document type, due date, SII / TBAI / Verifactu status, pending payment, delivery) declare `exportText(row)` for it; a new custom column must do the same. See `docs/ui-customization.md`, "Cell text in the export".
