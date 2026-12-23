@@ -660,6 +660,9 @@ The popup opened by "Crear Factura Rectificativa" on a completed (CO), not-yet-i
   implemented), so neither the mandatory rectification codes of the customer return nor its `R1` default and fallback apply here. `sifFields` and `sifDefaults` are declared on every channel, MCP included: the header
   handler is bound by `@NeoExtension` since ETP-6179 (the row's `Java_Qualifier`, the class's
   `@Named` and the artifact's `javaQualifier` were removed).
+- Tipo factura offers `F6` and `F1` only: this step also creates and completes the invoice, so an
+  import with DUA (`F5` / `LC`) is not offered and `createReturnInvoice` refuses it with 422
+  `purchaseInvoiceImportNotInOneStep` before creating anything (ETP-6284).
 
 How the step itself works — the backend `sifDefaults` preview, when it appears, the
 `sifFields` it sends and the fail-open rule — is described once in [sales-order.md → Fiscal data step before the invoice is created](sales-order.md#fiscal-data-step-before-the-invoice-is-created--etp-6179).

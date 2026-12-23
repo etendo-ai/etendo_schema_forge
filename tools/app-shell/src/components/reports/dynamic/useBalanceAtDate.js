@@ -1,5 +1,5 @@
 import { useCallback, useMemo } from 'react';
-import { compareDates, compareRulesOf, endShortcutDate, fiscalYearStart, ledgerStartFor, matchingEndShortcut } from './dynamicDates.js';
+import { bucketStart, compareDates, compareRulesOf, endShortcutDate, fiscalYearStart, ledgerStartFor, matchingEndShortcut } from './dynamicDates.js';
 
 const COMPARE_LABEL_KEYS = { sameDateLastYear: 'dynamicReportSameDateLastYear', previousFiscalYearClose: 'dynamicReportPreviousFiscalYearClose' };
 /** ETP-6292: in Mes / Trimestre each column compares on its own date, so the labels name the rule, not one date. */
@@ -12,11 +12,12 @@ const PERIOD_COMPARE_LABEL_KEYS = { sameDateLastYear: 'dynamicReportSameDateLast
  *  - `queryFrom`: the start the request asks for: the fiscal year of Hasta (Desde never changes the amounts), so editing Desde sends no request;
  *  - `rules`: the one-day comparisons (`comparedRanges`); `compareOptions`: their panel labels, each naming its date;
  *  - `withLedgerStart(patch)`: keeps Desde inside the fiscal year of Hasta; moving Hasta to another year brings it to that year's start;
- *  - `drillRange(drill)`: the ledger's range for the clicked cell: from Desde (current bucket) or the year start (compared one) to the cell's date;
+ *  - `drillRange(drill)`: the ledger's range for the clicked cell in Total: from Desde (current bucket) or the year start (compared one) to the cell's date;
  *  - `shortcut` / `endShortcutDates` / `onEndShortcut`: the end-date shortcuts.
  *
  * ETP-6292 `periodMode` (Mes / Trimestre): Desde is the first column, so it is taken as it is (no clamp) and asked for;
- * the comparison labels name the rule without a date, since each column compares on its own.
+ * the comparison labels name the rule without a date, since each column compares on its own. `drillRange` then gives
+ * the column's own dates, the month or quarter of a compared date, or Desde to Hasta for a name click.
  */
 export function useBalanceAtDate({ ledgerStart, endShortcuts, compareModes, years, state, today, fmt, ui, periodMode = false }) {
   const rules = useMemo(() => compareRulesOf(compareModes, years), [compareModes, years]);
@@ -35,10 +36,15 @@ export function useBalanceAtDate({ ledgerStart, endShortcuts, compareModes, year
   const drillRange = useCallback((drill) => {
     if (!drill || !ledgerStart) return drill?.range ?? null;
     const to = drill.range?.to ?? state.dateTo;
+    if (periodMode) {
+      if (!drill.range) return { from: state.dateFrom, to };
+      // A compared cell carries only its date (`atDay`), so its month or quarter is worked out from it.
+      return drill.compared ? { from: bucketStart(to, state.columns), to } : drill.range;
+    }
     // The view's own date (the name click, or the current bucket's cell) honours Desde; a compared date is another fiscal year.
     const own = !drill.range || drill.range.to === state.dateTo;
     return { from: ledgerStartFor(years, own ? state.dateFrom : '', to), to };
-  }, [ledgerStart, years, state.dateFrom, state.dateTo]);
+  }, [ledgerStart, periodMode, years, state.columns, state.dateFrom, state.dateTo]);
 
   // A mode whose date does not exist (no earlier fiscal year) is not offered.
   const compareOptions = useMemo(() => {

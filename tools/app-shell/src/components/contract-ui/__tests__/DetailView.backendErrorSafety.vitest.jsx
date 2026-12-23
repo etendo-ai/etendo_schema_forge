@@ -1,9 +1,13 @@
+// @covers tools/app-shell/src/components/contract-ui/DetailView.jsx
+// @covers tools/app-shell/src/components/contract-ui/detailViewHelpers.jsx
+// @covers tools/app-shell/src/components/contract-ui/inlineLineUpdateHandlers.js
+// @covers tools/app-shell/src/lib/backendErrors.js
 /**
  * ETP-4557 — the DetailView inline error fallback (`extractErrorMessage`) must not
  * toast server internals (SQL, Java class names), while actionable messages survive.
  * Uses the real `lib/backendErrors.js`; harness mirrors DetailView.notesMaxLength.
  */
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { toast } from 'sonner';
 import { DetailView } from '../DetailView.jsx';
@@ -72,7 +76,7 @@ vi.mock('@/hooks/useCurrency', () => ({
 }));
 
 vi.mock('@/hooks/useLineGrossAmount', () => ({
-  useLineGrossAmount: () => ({ grossAmount: 0, calculate: vi.fn() }),
+  useLineGrossAmount: () => ({ grossAmount: 0, calculate: vi.fn(), prepareLineForPost: (line) => line }),
   ORDER_LINE_CONFIG: {
     qtyField: 'orderedQuantity',
     priceField: 'unitPrice',
@@ -89,8 +93,12 @@ vi.mock('@/hooks/useDocumentAction', () => ({
 
 vi.mock('@/i18n', () => ({
   useMenuLabel: () => (k) => k,
-  useUI: () => (k) => k,
-  useLabel: () => () => '',
+  useUI: () => (k, params) => {
+    if (k === 'requiredFieldsMissing') return 'Completa todos los campos obligatorios';
+    return params?.fields ? `${k}:${params.fields}` : k;
+  },
+  getStoredLocale: () => 'es_ES',
+  useLabel: () => (column) => ({ DateFrom: 'Fecha de inicio' })[column] ?? null,
 }));
 
 vi.mock('@/components/layout/PageMetaContext', () => ({
@@ -253,5 +261,80 @@ describe('DetailView inline save — backend error safety (ETP-4557)', () => {
   it('keeps an actionable business message', async () => {
     const message = 'Cannot delete a line from a completed order';
     expect(await saveNotesFailingWith(message)).toBe(message);
+  });
+});
+
+describe('DetailView line save — a required field sent empty (ETP-6929)', () => {
+  // The grid and the form hand their callbacks here, so each write path runs its real handler.
+  const grid = {};
+  const form = {};
+  const LineTable = (props) => { grid[props.entity] = props; return null; };
+  const LineForm = (props) => { form[props.entity] = props; return null; };
+  const LINE_FIELDS = [
+    { key: 'startingDate', column: 'DateFrom', type: 'date', label: 'Starting Date' },
+    { key: 'account', column: 'Acct', type: 'selector', label: 'Account', labels: { en_US: 'Account', es_ES: 'Cuenta' } },
+  ];
+  LineForm.fields = LINE_FIELDS;
+  const ROW = { id: 'L1', startingDate: '2026-01-01', account: 'A1' };
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    mockHook.children = [ROW];
+  });
+  afterEach(() => { mockHook.children = []; });
+
+  function rejectWith(error) {
+    globalThis.fetch = vi.fn(async () => new Response(
+      JSON.stringify({ error }), { status: 400, headers: { 'Content-Type': 'application/json' } },
+    ));
+  }
+  const missing = (...fields) => ({ status: 400, code: 'MISSING_REQUIRED_FIELDS', message: 'Missing required fields', fields });
+
+  async function saveLine(entity, layout) {
+    renderDetailView({
+      notesField: undefined,
+      linesLayout: layout === 'inline' ? 'inlineEditable' : 'table',
+      DetailTable: LineTable,
+      DetailForm: LineForm,
+      addLineFields: { entry: LINE_FIELDS, derived: [] },
+      secondaryTabs: [{ key: 'costing', label: 'Costing', Table: LineTable, Form: LineForm, addLineFields: { entry: LINE_FIELDS } }],
+    });
+    if (entity === 'costing') fireEvent.click(await screen.findByTestId('tab-costing'));
+    await waitFor(() => expect(grid[entity]).toBeTruthy());
+    if (layout === 'inline') {
+      await act(() => grid[entity].onUpdateRow(ROW, 'startingDate', '').catch((e) => { if (!e.userNotified) throw e; }));
+    } else {
+      act(() => grid[entity].onRowClick(ROW));
+      await waitFor(() => expect(form[entity]).toBeTruthy());
+      act(() => form[entity].onChange('startingDate', '', 'DateFrom'));
+      // The panel's own Save, not the header one (which carries `action-save`).
+      const save = () => screen.getAllByRole('button', { name: /^save$/i }).find((b) => b.dataset.testid !== 'action-save');
+      await waitFor(() => expect(save()).toBeTruthy());
+      fireEvent.click(save());
+    }
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    return toast.error.mock.calls[0][0];
+  }
+
+  it.each([
+    ['lines', 'inline'], ['lines', 'sidebar'], ['costing', 'inline'], ['costing', 'sidebar'],
+  ])('names the field with its visible label (%s, %s)', async (entity, layout) => {
+    rejectWith(missing('startingDate'));
+    expect(await saveLine(entity, layout)).toBe('saveMissingRequired:Fecha de inicio');
+  });
+
+  it('names every field, with its per-locale label when it has one', async () => {
+    rejectWith(missing('startingDate', 'account'));
+    expect(await saveLine('costing', 'inline')).toBe('saveMissingRequired:Fecha de inicio, Cuenta');
+  });
+
+  it('shows the translated generic message when a field is not on the line', async () => {
+    rejectWith(missing('startingDate', 'somethingElse'));
+    expect(await saveLine('costing', 'inline')).toBe('Completa todos los campos obligatorios');
+  });
+
+  it('keeps a specific explanation sent under the same code', async () => {
+    rejectWith({ ...missing('startingDate'), message: 'A person needs a first name.' });
+    expect(await saveLine('costing', 'inline')).toBe('A person needs a first name.');
   });
 });

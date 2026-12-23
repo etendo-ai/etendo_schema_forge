@@ -180,6 +180,12 @@ describe('ledgerReportUrl (ETP-6512)', () => {
     expect(q.has('accountIds')).toBe(false);
   });
 
+  it('always asks for includeZero, so an account with only an opening balance shows (single account or range)', () => {
+    for (const [fromAccountId, toAccountId] of [['700', '700'], ['430', '439']]) {
+      expect(query(ledgerReportUrl({ basePath: '', params: { ...BASE, fromAccountId, toAccountId } })).get('includeZero')).toBe('true');
+    }
+  });
+
   it('carries period, org and dimensions, and skips empty values', () => {
     const q = query(ledgerReportUrl({ basePath: '', params: { ...BASE, fromAccountId: '700', toAccountId: '700' } }));
     expect(Object.fromEntries(q)).toMatchObject({ dateFrom: '2026-01-01', dateTo: '2026-03-31', orgId: 'O1', bPartnerId: 'B1', projectId: 'P1' });

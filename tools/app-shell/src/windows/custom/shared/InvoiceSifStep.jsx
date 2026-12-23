@@ -13,6 +13,7 @@ import {
   TBAI_REVERSEINVOICECODE_OPTIONS,
   VERIFACTU_INV_TYPE_OPTIONS,
 } from '@/windows/custom/shared/useSifFieldPatcher.js';
+import { IMPORT_DUA_TYPE_KEYS } from '@/windows/custom/shared/importDua.js';
 import { normalizeDateInputValue } from '@/windows/custom/fiscal-config/fiscalConfig.utils.js';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import RequiredMark from '@/components/ui/required-mark.jsx';
@@ -62,9 +63,17 @@ const FIELD_LABEL_KEYS = {
   tbaiReverseinvoicecode: 'sifDataTabs.field.tbaiReverseinvoicecode',
 };
 
+/**
+ * ETP-6284 — the purchase *Tipo factura* codes of the step: the SIF tab's without the import with
+ * DUA ones (F5 / LC). The step creates AND completes the invoice, and an import needs its DUA and
+ * its import taxes first, so it starts as a draft; the backend refuses those codes here too.
+ */
+const ONE_STEP_PURCHASE_TYPE_OPTIONS =
+  PURCHASE_CLAVE_TIPO_FC_OPTIONS.filter(o => !IMPORT_DUA_TYPE_KEYS.includes(o.value));
+
 const FIELD_OPTIONS = {
   aeatsiiClaveTipo: CLAVE_TIPO_OPTIONS,
-  aeatsiiClaveTipoFc: PURCHASE_CLAVE_TIPO_FC_OPTIONS,
+  aeatsiiClaveTipoFc: ONE_STEP_PURCHASE_TYPE_OPTIONS,
   aeatsiiMotivoRectif: SII_MOTIVO_RECTIF_OPTIONS,
   etvfacInvType: VERIFACTU_INV_TYPE_OPTIONS,
   tbaiReverseinvoicecode: TBAI_REVERSEINVOICECODE_OPTIONS,
