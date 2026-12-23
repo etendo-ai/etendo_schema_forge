@@ -16,7 +16,11 @@ vi.mock('@/components/access/ProcessAccessGuard.jsx', () => ({
 vi.mock('../InvoiceInboxEmailSettings.jsx', () => ({
   InvoiceMailHistoryPage: () => <div data-testid="mail-history" />,
 }));
-vi.mock('../InvoiceInboxPage.jsx', () => ({ default: (props) => <div data-testid="inbox-page" data-api={props.apiBaseUrl} /> }));
+vi.mock('../InvoiceInboxPage.jsx', () => ({
+  default: ({ apiBaseUrl, canManageMail }) => (
+    <div data-testid="inbox-page" data-api={apiBaseUrl} data-can-manage-mail={canManageMail} />
+  ),
+}));
 
 import InvoiceInboxRoute, { INVOICE_INBOX_WINDOW_ID } from '../index.jsx';
 
@@ -35,8 +39,20 @@ describe('InvoiceInbox route guard', () => {
   it('renders the page, forwarding props, when the capability is on and the window access is granted', () => {
     renderRoute();
     expect(screen.getByTestId('inbox-page')).toHaveAttribute('data-api', '/sws/neo/invoice-inbox');
+    expect(screen.getByTestId('inbox-page')).toHaveAttribute('data-can-manage-mail', 'false');
     expect(mockWindowIds).toContain(INVOICE_INBOX_WINDOW_ID);
     expect(INVOICE_INBOX_WINDOW_ID).toBe('81AC659E93504927B459E0CAE80CE923');
+  });
+
+  it('derives mail access from the current role again on a role switch within the same organization', () => {
+    const route = () => <MemoryRouter><InvoiceInboxRoute canManageMail onHistory={vi.fn()} /></MemoryRouter>;
+    mockCapabilities = { invoiceInbox: true, isAdminOrClientAdmin: true };
+    const view = render(route());
+    expect(screen.getByTestId('inbox-page')).toHaveAttribute('data-can-manage-mail', 'true');
+
+    mockCapabilities = { invoiceInbox: true, isAdminOrClientAdmin: false };
+    view.rerender(route());
+    expect(screen.getByTestId('inbox-page')).toHaveAttribute('data-can-manage-mail', 'false');
   });
 
   it('denies access without the invoiceInbox capability', () => {
@@ -95,9 +111,14 @@ const historyRoute = () => (
 
 it('opens the dedicated settings page for an authorized administrator', () => {
   mockCapabilities.isAdminOrClientAdmin = true;
-  render(historyRoute());
+  const view = render(historyRoute());
   expect(screen.getByTestId('mail-history')).toBeInTheDocument();
   expect(screen.queryByTestId('inbox-page')).toBeNull();
+
+  mockCapabilities = { invoiceInbox: true };
+  view.rerender(historyRoute());
+  expect(screen.queryByTestId('mail-history')).toBeNull();
+  expect(screen.getByTestId('window-access-denied')).toBeInTheDocument();
 });
 
 it.each([

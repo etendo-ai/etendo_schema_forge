@@ -157,10 +157,10 @@ describe('Datadog observability provider (behind the gateway)', () => {
     const { calls, sdk } = sdkRecorder();
     const provider = createDatadogProvider({ env: datadogEnv, logger: silent, loader: async () => ({ datadogRum: sdk }) });
     const observability = createObservability({ logger: silent });
-    await observability.addFeatureFlagEvaluation('page-help-suggestions', true);
+    await observability.addFeatureFlagEvaluation('public-api-keys', true);
     await observability.initObservability({ providers: [provider], logger: silent });
     assert.deepEqual(calls.filter(([method]) => method === 'addFeatureFlagEvaluation'),
-      [['addFeatureFlagEvaluation', 'page_help_suggestions', true]]);
+      [['addFeatureFlagEvaluation', 'public_api_keys', true]]);
   });
 
   // The SDK collects views, resources and unhandled errors on its own: beforeSend is the only

@@ -19,7 +19,7 @@ vi.mock('@/components/ui/date-field', () => ({
   DateField: ({ value, onChange, 'data-testid': testId }) => <input data-testid={testId} value={value} onChange={(e) => onChange(e.target.value)} />,
 }));
 vi.mock('@/components/reports/PopupMultiSelector.jsx', () => ({
-  PopupMultiSelector: ({ label, maxItems, 'data-testid': testId }) => <button type="button" data-testid={testId} data-max={maxItems}>{label}</button>,
+  PopupMultiSelector: ({ label, maxItems, onChange, 'data-testid': testId }) => <button type="button" data-testid={testId} data-max={maxItems} onClick={() => onChange('700', 'Ventas', ['Ventas'], [{ id: '700', name: 'Ventas' }])}>{label}</button>,
 }));
 vi.mock('@/components/reports/reportFilename.js', () => ({
   buildReportFilename: (id, format) => `${id}.${format}`,
@@ -207,6 +207,27 @@ describe('DynamicLedgerView — query params (ETP-6512)', () => {
     fireEvent.click(screen.getByTestId('DynamicReportPanel__toggle-includeClosingEntries'));
     await waitFor(() => expect(ledgerQueries().at(-1).includeClosingEntries).toBe('true'));
     expect(ledgerQueries().length).toBeGreaterThan(before);
+  });
+
+  it('an account filter cuts the loaded rows with no request, and the export still sends it', async () => {
+    renderView();
+    await loaded();
+    const sent = ledgerQueries().length;
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__accountIds'));
+    expect(accounts().map((r) => r.dataset.accountKey)).toEqual(['700']);
+    fireEvent.click(screen.getByTestId('DynamicReportView__export-pdf'));
+    await waitFor(() => expect(apiFetchMock.mock.calls.some(([u]) => u.endsWith('/render'))).toBe(true));
+    expect(JSON.parse(apiFetchMock.mock.calls.find(([u]) => u.endsWith('/render'))[1].body).params.accountIds).toBe('700');
+    expect(ledgerQueries()).toHaveLength(sent);
+  });
+
+  it('a dimension filter still asks the server', async () => {
+    renderView();
+    await loaded();
+    const sent = ledgerQueries().length;
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+    await waitFor(() => expect(ledgerQueries()).toHaveLength(sent + 1));
+    expect(ledgerQueries().at(-1).bPartnerId).toBe('700');
   });
 
   it('an account range bound takes one account; the account list takes up to the picker cap', async () => {

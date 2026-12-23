@@ -453,7 +453,7 @@ docs-api-build: docs-api-generate ## Build the static self-hosted API documentat
 
 .PHONY: docs-api-dev
 docs-api-dev: ## Docusaurus is disabled while Scalar is the active API documentation
-	@echo 'Docusaurus is disabled for now. Use Scalar at http://localhost:4300/docs'
+	@echo 'Docusaurus is disabled for now. Use Scalar at http://localhost:4300/api'
 
 # --- Push-to-NEO Delta Dump ---
 

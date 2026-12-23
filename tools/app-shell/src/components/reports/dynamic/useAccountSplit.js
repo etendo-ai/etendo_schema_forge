@@ -9,15 +9,15 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
  * ETP-6239: `params` carries `columns` / `periods`, so each part has `cells[]` (one per period) in every
  * mode, Total included; the comparison is a display choice and never reloads a split.
  *
- * Any change of the params or the dimension drops every loaded split and aborts what is in flight.
+ * Any change of the params, the dimension or `version` (the report was refreshed) drops every loaded split and aborts what is in flight.
  * Returns `{ splits, toggle }`: `splits[node_id]` = `{ loading, rows, error }`; `toggle(row)` opens
  * (and loads) or closes one row.
  */
-export function useAccountSplit(reportId, params, splitBy, { locale } = {}) {
+export function useAccountSplit(reportId, params, splitBy, { locale, version = 0 } = {}) {
   const apiFetch = useApiFetch('');
   const [splits, setSplits] = useState({});
   const controllers = useRef(new Map());
-  const key = `${splitBy}|${JSON.stringify(params ?? {})}`;
+  const key = `${version}|${splitBy}|${JSON.stringify(params ?? {})}`;
 
   useEffect(() => () => {
     controllers.current.forEach((c) => c.abort());

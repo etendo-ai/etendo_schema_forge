@@ -36,6 +36,7 @@ One row per account with opening balance, period debit, period credit and closin
 Selections (org, period, pickers, `groupBy`, the toggles, `compareMovements`) persist in the URL, see `docs/dynamic-reports.md`.
 
 ## Dynamic view behaviour
+- **Data time and Refresh (ETP-6601).** The title row shows when the data was read, with a **Refresh** button. Going back to filters already seen sends no request. See [Dynamic reports → Answers kept while the report is open](../dynamic-reports.md#answers-kept-while-the-report-is-open-etp-6601).
 - **Level and fold.** The account level is the initial fold. The tree is mixed (local charts have E>E, E>D, E>S, C>C, C>S, D>D), so at the chosen level nested same-level nodes are shown and their other children folded. A leaf with no ancestor at the chosen level is still shown and counted in the totals.
 - **Grouping / dimensions.** With `groupBy`, each subaccount (S leaf) gets one child row per dimension value (empty value = "none"), starting expanded. Order is account then dimension. A row with no dimension value is not drillable.
 - **Comparison.** `compareTo` offers current vs same period last year / previous period. **Closing** is always compared. Debit and credit are compared only with **Comparar también movimientos** (`compareMovements`, off by default, display only, no re-query). Opening is never compared. The variation % keeps the mathematical sign (denominator `abs(ref)`), neutral colour.

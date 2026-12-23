@@ -1,0 +1,80 @@
+/* Page shell of the API reference: header, beta badge and notice.
+   Colors, logo and type follow the etendo.ai brand manual. The dark rules key on the
+   body class that Scalar sets, so the shell always shows the mode Scalar shows. */
+:root {
+  --shell-background: #fff;
+  --shell-text: #1b1a1f;
+  --shell-border: #e1e2ea;
+  --shell-badge-background: #ebe6ff;
+  --shell-badge-border: #b3a1ff;
+  --shell-badge-text: #1b1a1f;
+  --shell-notice-background: #f5f3ff;
+  --shell-notice-text: #1b1a1f;
+  color-scheme: light;
+}
+.dark-mode {
+  --shell-background: #1b1a1f;
+  --shell-text: #fff;
+  --shell-border: #3a3943;
+  --shell-badge-background: #322d49;
+  --shell-badge-border: #6d62a0;
+  --shell-badge-text: #b3a1ff;
+  --shell-notice-background: #26252c;
+  --shell-notice-text: #d5d3de;
+  color-scheme: dark;
+}
+body {
+  margin: 0;
+  background: var(--shell-background);
+  color: var(--shell-text);
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  /* The space of Plus Jakarta Sans is narrow (.17em). */
+  word-spacing: .06em;
+}
+/* The logo keeps a clear space of one symbol height on its four sides. */
+.etendo-header {
+  align-items: center;
+  border-bottom: 1px solid var(--shell-border);
+  display: flex;
+  gap: 24px;
+  min-height: 76px;
+  padding: 0 32px;
+}
+.etendo-logo { display: block; height: 28px; width: auto; }
+.etendo-logo-dark, .dark-mode .etendo-logo-light { display: none; }
+.dark-mode .etendo-logo-dark { display: block; }
+.etendo-title {
+  border-left: 1px solid var(--shell-border);
+  font-size: 16px;
+  font-weight: 700;
+  letter-spacing: -.02em;
+  padding-left: 24px;
+  word-spacing: .1em;
+}
+.etendo-beta {
+  background: var(--shell-badge-background);
+  border: 1px solid var(--shell-badge-border);
+  border-radius: 999px;
+  color: var(--shell-badge-text);
+  font-family: "Space Mono", ui-monospace, monospace;
+  font-size: 12px;
+  letter-spacing: .08em;
+  margin-left: -8px;
+  padding: 3px 10px;
+  text-transform: uppercase;
+}
+.etendo-notice {
+  background: var(--shell-notice-background);
+  border-bottom: 1px solid var(--shell-border);
+  color: var(--shell-notice-text);
+  font-size: 15px;
+  line-height: 1.6;
+  padding: 10px 32px;
+}
+@media (max-width: 640px) {
+  .etendo-header { gap: 16px; min-height: 60px; padding: 0 18px; }
+  .etendo-logo { height: 18px; }
+  .etendo-title { font-size: 14px; padding-left: 16px; }
+  .etendo-beta { font-size: 11px; margin-left: -6px; padding: 2px 8px; }
+  .etendo-notice { padding: 10px 18px; }
+}

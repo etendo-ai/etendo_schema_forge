@@ -1,11 +1,11 @@
 import { useEffect } from 'react';
 import { toast } from 'sonner';
-import { CircleNotchIcon, DownloadSimpleIcon, FileHtmlIcon, FileTextIcon, FileXlsIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowsClockwiseIcon, CircleNotchIcon, DownloadSimpleIcon, FileHtmlIcon, FileTextIcon, FileXlsIcon, WarningIcon, XIcon } from '@phosphor-icons/react';
 import { InfoBanner } from '@/components/InfoBanner.jsx';
 import { Button } from '@/components/ui/button';
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip';
 import { cn } from '@/lib/utils';
-import { useUI } from '@/i18n';
+import { useLocaleSwitch, useUI } from '@/i18n';
 import { buildReportFilename } from '@/components/reports/reportFilename.js';
 import { writeReportUrlState } from './reportUrlState.js';
 import { matchingShortcut, matchingYear, openingPeriod, pickedYearPeriod, shortcutPeriod } from './dynamicDates.js';
@@ -191,6 +191,21 @@ export function ListTableHead({ columns, ui, cell, caretColumn = true }) {
         {columns.map(([key, numeric]) => <th key={key} className={`${cell} ${numeric ? 'text-right' : 'text-left'}`}>{ui(key)}</th>)}
       </tr>
     </thead>
+  );
+}
+
+/** ETP-6601: when the data on screen was read (nothing without data), and the button that reads it again (the views keep their answers). */
+export function ReportFreshness({ data, asOf, onRefresh }) {
+  const ui = useUI();
+  const { locale } = useLocaleSwitch();
+  const time = data && asOf && new Intl.DateTimeFormat(locale.replace('_', '-'), { hour: '2-digit', minute: '2-digit' }).format(asOf);
+  return (
+    <div className="ml-auto flex items-center gap-1 text-xs text-muted-foreground">
+      {time && <span data-testid="DynamicReportView__asOf">{ui('dynamicReportDataAsOf', { time })}</span>}
+      <ReportIconButton label={ui('refresh')} onClick={onRefresh} testId="DynamicReportView__refresh" data-testid="ReportIconButton__refresh">
+        <ArrowsClockwiseIcon className="w-4 h-4" data-testid="ArrowsClockwise__c51cea" />
+      </ReportIconButton>
+    </div>
   );
 }
 
