@@ -214,6 +214,28 @@ describe('vendorAddress blocker banner of a vendor that exists in Etendo (ETP-68
   });
 });
 
+describe('addressTooLong blocker banner (ETP-6843, CP-30b)', () => {
+  const missing = ['addressTooLong'];
+
+  it('a new vendor with an overflowing address text: its own title and body, no link and no recheck', () => {
+    renderBanners(reviewOf({ vendor: { state: 'new', extracted: { address: 'x'.repeat(68) } }, missing }), { editor: { recheck: vi.fn() } });
+    expect(tid('invoice-inbox-review-banner-blocker-addressTooLong-title')).toHaveTextContent(L('invoiceInboxBlockerAddressTooLongTitle'));
+    expect(tid('invoice-inbox-review-banner-blocker-addressTooLong-body')).toHaveTextContent(L('invoiceInboxBlockerAddressTooLongBody'));
+    expect(screen.queryByRole('link')).toBeNull();
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('a linked vendor whose address is created shows the same banner', () => {
+    renderBanners(reviewOf({ vendor: { state: 'linked', id: 'V1', addressCreatable: true, addressDraft: { address: 'x'.repeat(68) } }, missing }));
+    expect(tid('invoice-inbox-review-banner-blocker-addressTooLong-title')).toHaveTextContent(L('invoiceInboxBlockerAddressTooLongTitle'));
+  });
+
+  it('no banner when nothing overflows', () => {
+    renderBanners(reviewOf({ vendor: { state: 'new', extracted: { address: 'Calle' } }, missing: [] }));
+    expect(maybe('invoice-inbox-review-banner-blocker-addressTooLong')).toBeNull();
+  });
+});
+
 describe('InvoiceInboxReviewRefusal (ETP-6843)', () => {
   const renderRefusal = (props) => render(<MemoryRouter><InvoiceInboxReviewRefusal onDismiss={vi.fn()} {...props} /></MemoryRouter>);
 
@@ -250,6 +272,22 @@ describe('InvoiceInboxReviewRefusal (ETP-6843)', () => {
     expect(text).toContain('La dirección que se creará en el proveedor está incompleta');
     expect(text).not.toContain('{fields}');
     expect(text.length).toBeGreaterThan(L('invoiceInboxConfirmErrorVendorAddressIncompleteLinked').length);
+  });
+
+  it('the address-too-long refusal lists the offending fields as labels from {field, max} objects, never the internal names', () => {
+    renderRefusal({
+      refusalKey: 'invoiceInboxConfirmErrorVendorAddressTooLong',
+      fields: [{ field: 'address', max: 60 }, { field: 'buildingName', max: 35 }, { field: 'secretColumn', max: 1 }],
+    });
+    const text = tid('invoice-inbox-review-refusal').textContent;
+    expect(text).toContain('La dirección del proveedor tiene textos demasiado largos: Calle, Nombre del edificio.');
+    expect(text).not.toMatch(/secretColumn|\{fields\}|buildingName/);
+  });
+
+  it('the address-too-long refusal with no fields leaves a clean sentence (no placeholder left over)', () => {
+    renderRefusal({ refusalKey: 'invoiceInboxConfirmErrorVendorAddressTooLong' });
+    expect(tid('invoice-inbox-review-refusal').textContent).not.toContain('{fields}');
+    expect(tid('invoice-inbox-review-refusal')).toHaveTextContent('La dirección del proveedor tiene textos demasiado largos.');
   });
 
   it('dismisses', () => {

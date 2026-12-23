@@ -143,7 +143,7 @@ test('env config falls back to safe defaults', () => {
   assert.equal(historyConfigFromEnv({ AI_BFF_HISTORY_TTL_MS: '5000' }).ttlMs, 5000);
 });
 
-test('page-help never reads or writes the store, and chat traces the cache decision', () => {
+test('the store is never written without a key, and chat traces the cache decision', () => {
   const source = readFileSync(new URL('../src/server.js', import.meta.url), 'utf8');
   assert.match(source, /trace\('history'/);
   assert.match(source, /if \(!key\) return;/);

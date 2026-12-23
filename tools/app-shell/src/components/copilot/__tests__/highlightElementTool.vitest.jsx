@@ -60,7 +60,7 @@ const MENU_GROUPS = [
   { group: 'Sales', items: [{ name: 'sales-order', label: 'Order', favname: 'Sales Order' }] },
 ];
 
-/** The main conversation's useChat instance (the page-help one is second). */
+/** The conversation's useChat instance. */
 function mainChat() {
   return chatInstances[0];
 }
@@ -195,15 +195,5 @@ describe('highlight_element tool call', () => {
     expect(seen).toEqual({ click: 0, input: 0, change: 0, focus: 0 });
     expect(document.activeElement).toBe(other);
     expect(field.value).toBe('ACME');
-  });
-
-  it('works the same when the page-help conversation issues the call', async () => {
-    mount();
-    await chatInstances[1].options.onToolCall({
-      toolCall: { toolName: 'highlight_element', toolCallId: 'ph-1', input: { fieldKey: 'businessPartner' } },
-    });
-    expect(highlight).toHaveBeenCalledTimes(1);
-    expect(chatInstances[1].addToolOutput).toHaveBeenCalled();
-    expect(mainChat().addToolOutput).not.toHaveBeenCalled();
   });
 });

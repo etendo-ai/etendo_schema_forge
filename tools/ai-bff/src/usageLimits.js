@@ -21,7 +21,6 @@ const STANDARD_DEFAULTS = {
   tenantTokens: 15_000_000,
   maxPromptChars: 20_000,
   maxConversationChars: 300_000,
-  maxPageHelpChars: 80_000,
   maxToolCalls: 25,
 };
 
@@ -34,7 +33,6 @@ const TRIAL_DEFAULTS = {
   tenantTokens: 2_000_000,
   maxPromptChars: 8_000,
   maxConversationChars: 150_000,
-  maxPageHelpChars: 40_000,
   maxToolCalls: 15,
 };
 
@@ -48,7 +46,6 @@ const ENV_SUFFIX = {
   tenantTokens: 'MAX_TOKENS_TENANT',
   maxPromptChars: 'MAX_PROMPT_CHARS',
   maxConversationChars: 'MAX_CONVERSATION_CHARS',
-  maxPageHelpChars: 'MAX_PAGE_HELP_CHARS',
   maxToolCalls: 'MAX_TOOL_CALLS',
 };
 
@@ -71,7 +68,7 @@ export function limitsConfigFromEnv(env = process.env) {
 }
 
 function newEntry() {
-  return { inflight: 0, helpInflight: 0, requests: [], charges: [] };
+  return { inflight: 0, requests: [], charges: [] };
 }
 
 function secondsUntil(ms) {
@@ -93,7 +90,7 @@ export function createUsageLimiter({ config = limitsConfigFromEnv({}), now = Dat
     if (entries.size <= config.maxKeys) return;
     for (const [key, entry] of entries) {
       if (entries.size <= config.maxKeys) return;
-      if (entry.inflight === 0 && entry.helpInflight === 0) entries.delete(key);
+      if (entry.inflight === 0) entries.delete(key);
     }
   };
 
@@ -137,10 +134,10 @@ export function createUsageLimiter({ config = limitsConfigFromEnv({}), now = Dat
 
   return {
     /**
-     * @param {{accountKey: string, tenantKey: string, profile: 'trial'|'standard', mode?: 'chat'|'page-help'}} request
+     * @param {{accountKey: string, tenantKey: string, profile: 'trial'|'standard'}} request
      * @returns refusal `{ok:false,status,code,scope,retryAfterSec,headers}` or `{ok:true,headers,release}`
      */
-    admit({ accountKey, tenantKey, profile, mode = 'chat' }) {
+    admit({ accountKey, tenantKey, profile }) {
       const limits = limitsFor(profile);
       const t = now();
       const account = touch(`a:${accountKey}`);
@@ -148,15 +145,14 @@ export function createUsageLimiter({ config = limitsConfigFromEnv({}), now = Dat
       evict();
       prune(account, t);
       prune(tenant, t);
-      const help = mode === 'page-help';
-      // Page help has its own slot (1 per account) so it never makes the open chat answer 429.
-      const accountBusy = help ? account.helpInflight >= 1 : account.inflight >= limits.accountConcurrency;
-      const tenantBusy = !help && tenant.inflight >= limits.tenantConcurrency;
+      const accountBusy = account.inflight >= limits.accountConcurrency;
+      const tenantBusy = tenant.inflight >= limits.tenantConcurrency;
       const hit = scopeRefusal('account', account, limits, t, accountBusy) || scopeRefusal('tenant', tenant, limits, t, tenantBusy);
       if (hit) return refusal(hit.code, hit.retry, hit.scope, quotaHeaders(limits, account, t));
       account.requests.push(t);
       tenant.requests.push(t);
-      if (help) account.helpInflight += 1; else { account.inflight += 1; tenant.inflight += 1; }
+      account.inflight += 1;
+      tenant.inflight += 1;
       let released = false;
       return {
         ok: true,
@@ -164,11 +160,8 @@ export function createUsageLimiter({ config = limitsConfigFromEnv({}), now = Dat
         release() {
           if (released) return;
           released = true;
-          if (help) account.helpInflight = Math.max(0, account.helpInflight - 1);
-          else {
-            account.inflight = Math.max(0, account.inflight - 1);
-            tenant.inflight = Math.max(0, tenant.inflight - 1);
-          }
+          account.inflight = Math.max(0, account.inflight - 1);
+          tenant.inflight = Math.max(0, tenant.inflight - 1);
         },
       };
     },
@@ -191,7 +184,7 @@ function textOf(message) {
 }
 
 /** `null` when the conversation fits, else `{ code, message }`. Only text parts count; files and tool parts do not. */
-export function promptSizeViolation(messages, limits, mode = 'chat') {
+export function promptSizeViolation(messages, limits) {
   const list = Array.isArray(messages) ? messages : [];
   let total = 0;
   let last = 0;
@@ -200,8 +193,7 @@ export function promptSizeViolation(messages, limits, mode = 'chat') {
     total += size;
     if (message?.role === 'user') last = size;
   }
-  // Page help sends the screen's DOM as its text: it has its own, larger cap.
-  const tooLarge = mode === 'page-help' ? total > limits.maxPageHelpChars : last > limits.maxPromptChars || total > limits.maxConversationChars;
+  const tooLarge = last > limits.maxPromptChars || total > limits.maxConversationChars;
   if (tooLarge) {
     return { code: 'ai_prompt_too_large', message: 'The message is too long' };
   }
