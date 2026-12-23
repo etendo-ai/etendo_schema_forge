@@ -128,8 +128,8 @@ describe('agentChatApi', () => {
 
     it('POSTs a thumbs down with its trimmed comment and the given target', async () => {
       respond(200, { rating: 'down' });
-      await rateAgentMessage({ conversationId: 'C 1', messageId: 'm/1', rating: 'down', comment: '  wrong total  ', target: 'page-help' });
-      expect(lastCall().body).toEqual({ rating: 'down', comment: 'wrong total', target: 'page-help' });
+      await rateAgentMessage({ conversationId: 'C 1', messageId: 'm/1', rating: 'down', comment: '  wrong total  ', target: 'agent-chat' });
+      expect(lastCall().body).toEqual({ rating: 'down', comment: 'wrong total', target: 'agent-chat' });
     });
 
     it('accepts a comment of exactly the limit and rejects a longer one without calling the backend', async () => {

@@ -351,7 +351,7 @@ is no naming convention to keep in sync. Unset, empty, malformed, or non-boolean
 back to the declared defaults.
 
 ```bash
-VITE_FEATURE_FLAGS='{"page-help-suggestions":true}' make dev
+VITE_FEATURE_FLAGS='{"public-api-keys":true}' make dev
 ```
 
 **Backend:** a property per flag, resolved in priority order — JVM system property, then the
