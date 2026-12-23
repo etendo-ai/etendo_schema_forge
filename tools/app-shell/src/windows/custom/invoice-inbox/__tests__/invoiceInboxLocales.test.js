@@ -674,6 +674,9 @@ describe('ETP-6843 keys', () => {
     'invoiceInboxReviewVendorAddressCreateNote', 'invoiceInboxReviewViewerPdfError',
     'invoiceInboxSaveErrorVendorExists', 'invoiceInboxSaveErrorProductExists', 'invoiceInboxSaveErrorAddressNotEditable',
     'pdfViewerInvalidFile', 'pdfViewerPasswordProtected', 'pdfViewerMissingFile',
+    // CP-30b: an address text longer than its column (inline error, blocker banner, refusal, batch reason, backend text).
+    'invoiceInboxReviewAddressTooLong', 'invoiceInboxBlockerAddressTooLongTitle', 'invoiceInboxBlockerAddressTooLongBody',
+    'invoiceInboxConfirmErrorVendorAddressTooLong', 'invoiceInboxConfirmReasonVendorAddressTooLong', 'invoiceInboxAddressTooLongDetail',
   ];
   const PATH_KEYS = ['invoiceInboxConfirmErrorExchangeRate', 'invoiceInboxBlockerExchangeRateBody', 'invoiceInboxReviewCurrencyNoRateError'];
   const TAX_KEYS = [
@@ -702,6 +705,18 @@ describe('ETP-6843 keys', () => {
       for (const key of PATH_KEYS) assert.ok(placeholders(json.genericLabels[key]).includes('path'), `${locale}.${key} has no {path}`);
       for (const key of ['invoiceInboxBlockerExchangeRateStillMissing', 'invoiceInboxBlockerRecheck', 'invoiceInboxBlockerVendorAddressNoDocumentBody']) {
         assert.ok(!placeholders(json.genericLabels[key]).includes('path'), `${locale}.${key} must not have {path}`);
+      }
+    }
+  });
+
+  it('the address-too-long texts keep their own placeholders in every locale', () => {
+    for (const [locale, json] of Object.entries(locales)) {
+      const g = json.genericLabels;
+      assert.deepEqual(placeholders(g.invoiceInboxReviewAddressTooLong), ['length', 'max'], locale);
+      assert.deepEqual(placeholders(g.invoiceInboxConfirmErrorVendorAddressTooLong), ['fields'], locale);
+      assert.deepEqual(placeholders(g.invoiceInboxAddressTooLongDetail), ['fields'], locale);
+      for (const key of ['invoiceInboxBlockerAddressTooLongTitle', 'invoiceInboxBlockerAddressTooLongBody', 'invoiceInboxConfirmReasonVendorAddressTooLong']) {
+        assert.deepEqual(placeholders(g[key]), [], `${locale}.${key}`);
       }
     }
   });

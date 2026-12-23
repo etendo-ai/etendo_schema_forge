@@ -869,6 +869,10 @@ The printed order uses the organization's saved design (variant, color, font, te
 
 `lines.agentPrompt`: a single line of a booked order cannot be cancelled; reactivate and edit while there are no linked documents, otherwise the order can be neither reactivated nor closed (CL is refused with 400, ETP-6108) and any correction goes through the linked documents (shipments or invoices). Feedback M-123.
 
+## Line price rule for agents — ETP-6743
+
+`lines.unitPrice`, `lines.listPrice` and `lines.discount` carry an `agentPrompt`: a `unitPrice` sent alone over MCP (`etendo_create`, `etendo_update`) is the form's Precio, so `listPrice` takes the sent value and the discount is applied on top (`unitPrice 100, discount 10` stores list 100, net 90). The prompt also says how to get an exact net price (`unitPrice` with `discount 0`, `listPrice` + `discount`, or `listPrice` + `unitPrice` without `discount`). Any `discount` (0 included) sent with both prices, or in an update that changes the product, can be stored as sent and contradict the prices, so the prompt says not to send it. On a create, a price of 0 counts as no price and the tariff applies, so a free line takes `discount 100`. It also warns not to send back the current `unitPrice` of a discounted line on an update, because the discount would be applied again. The rule itself is `McpLinePriceInjector.applyAgentPrice` / `applyAgentPriceOnUpdate` (ETP-5852) and `OrderLineDiscountSupport` in com.etendoerp.go; no UI change. Same text on `sales-quotation`.
+
 ## Agent prompt on the business partner — ETP-5852
 
 `businessPartner.agentPrompt`: names can repeat; agents tell partners apart by reading `searchKey` and `taxID` from `contacts/businessPartner` with an `id in [...]` filter. Feedback M-191.

@@ -1,6 +1,6 @@
 // @covers tools/app-shell/src/pages/MyCompaniesPage.jsx
 
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
@@ -17,6 +17,11 @@ const fetchMyInvitationsMock = vi.fn();
 const createPortalSessionMock = vi.fn();
 const getSubscriptionMock = vi.fn();
 const toastErrorMock = vi.fn();
+const toastSuccessMock = vi.fn();
+const answerInvitationMock = vi.fn();
+const renameCompanyMock = vi.fn();
+const leaveCompanyMock = vi.fn();
+const logoutMock = vi.fn();
 const trackViewedMock = vi.fn();
 const trackEnterClickedMock = vi.fn();
 const trackEnterFailedMock = vi.fn();
@@ -35,7 +40,19 @@ vi.mock('@/i18n', () => ({
   useLocaleSwitch: () => ({ locale: 'es_ES' }),
 }));
 
+// ETP-6733 — the in-app actions ship behind `company-actions`; on unless a test turns it off.
+const flagState = vi.hoisted(() => ({ companyActions: true }));
+vi.mock('@/lib/flags', () => ({
+  COMPANY_ACTIONS: 'company-actions',
+  useFeatureFlag: (key) => (key === 'company-actions' ? flagState.companyActions : false),
+}));
+
+vi.mock('@/auth/useLogout.js', () => ({
+  useLogout: () => logoutMock,
+}));
+
 vi.mock('@/hooks/useEnvironmentSwitch.js', () => ({
+  ENVIRONMENT_LIST_REFRESH_EVENT: 'etendo:refresh-environments',
   useEnvironmentSwitch: (...args) => {
     environmentSwitch.args = args;
     return {
@@ -47,9 +64,14 @@ vi.mock('@/hooks/useEnvironmentSwitch.js', () => ({
   },
 }));
 
-vi.mock('@/lib/myCompanies/api.js', () => ({
+// The real error vocabulary is kept: the page picks its toast by `INVITATION_ANSWER_ERRORS`.
+vi.mock('@/lib/myCompanies/api.js', async (importOriginal) => ({
+  ...(await importOriginal()),
   fetchCompanyEnvironments: (...args) => fetchCompanyEnvironmentsMock(...args),
   fetchMyInvitations: (...args) => fetchMyInvitationsMock(...args),
+  answerInvitation: (...args) => answerInvitationMock(...args),
+  renameCompany: (...args) => renameCompanyMock(...args),
+  leaveCompany: (...args) => leaveCompanyMock(...args),
 }));
 
 const trackSubscriptionOpenedMock = vi.fn();
@@ -73,7 +95,10 @@ vi.mock('@/lib/upgrade/api.js', async (importOriginal) => ({
 }));
 
 vi.mock('sonner', () => ({
-  toast: { error: (...args) => toastErrorMock(...args) },
+  toast: {
+    error: (...args) => toastErrorMock(...args),
+    success: (...args) => toastSuccessMock(...args),
+  },
 }));
 
 // Render dropdown content unconditionally so the row actions can be asserted without driving
@@ -125,6 +150,7 @@ const INVITED = {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  flagState.companyActions = true;
   environmentSwitch = {};
   searchParams = new URLSearchParams();
   fetchCompanyEnvironmentsMock.mockResolvedValue([OWNED_PRODUCTIVE, OWNED_DEMO, INVITED]);
@@ -474,8 +500,102 @@ describe('MyCompaniesPage', () => {
     expect(notice).toHaveTextContent('myCompaniesInvitationTitle');
     expect(notice).toHaveTextContent('Ferreteria Sol');
     expect(notice).toHaveTextContent('Marta Sol');
-    expect(notice).toHaveTextContent('myCompaniesInvitationHint');
+    expect(screen.getByTestId('my-companies-invitation-accept-i-1')).toBeEnabled();
+    expect(screen.getByTestId('my-companies-invitation-decline-i-1')).toBeEnabled();
     expect(screen.queryByTestId('my-companies-invited')).not.toBeInTheDocument();
+  });
+
+  // ETP-6733 — answering a pending invitation without the email link.
+  describe('answering a pending invitation', () => {
+    const PENDING = {
+      id: 'i-1',
+      clientId: 'inv-2',
+      clientName: 'Ferreteria Sol',
+      status: 'SENT',
+      invitedAt: '2026-10-11T10:00:00Z',
+      inviterName: 'Marta Sol',
+    };
+    const ACCEPTED_ROW = { ...INVITED, clientId: 'inv-2', clientName: 'Ferreteria Sol' };
+
+    beforeEach(() => {
+      fetchCompanyEnvironmentsMock.mockResolvedValue([OWNED_PRODUCTIVE, ACCEPTED_ROW]);
+      fetchMyInvitationsMock.mockResolvedValue([PENDING]);
+    });
+
+    it('accepts in place and moves the company to the invited section', async () => {
+      answerInvitationMock.mockResolvedValue({ status: 'success', clientName: 'Ferreteria Sol' });
+      fetchMyInvitationsMock.mockResolvedValueOnce([PENDING])
+        .mockResolvedValue([{ ...PENDING, status: 'ACCEPTED' }]);
+      render(<MyCompaniesPage />);
+
+      await userEvent.click(await screen.findByTestId('my-companies-invitation-accept-i-1'));
+
+      expect(answerInvitationMock).toHaveBeenCalledWith(expect.any(String), 'i-1', 'accept');
+      expect(await screen.findByTestId('my-companies-invited')).toBeInTheDocument();
+      expect(screen.queryByTestId('my-companies-invitation-i-1')).not.toBeInTheDocument();
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        'myCompaniesInvitationAccepted {"company":"Ferreteria Sol"}');
+      // A silent refresh: the page never fell back to its loading state.
+      expect(screen.queryByTestId('my-companies-loading')).not.toBeInTheDocument();
+    });
+
+    it('declines only after confirming, then drops the notice', async () => {
+      answerInvitationMock.mockResolvedValue({ status: 'success', clientName: 'Ferreteria Sol' });
+      fetchCompanyEnvironmentsMock.mockResolvedValue([OWNED_PRODUCTIVE]);
+      fetchMyInvitationsMock.mockResolvedValueOnce([PENDING])
+        .mockResolvedValue([{ ...PENDING, status: 'DECLINED' }]);
+      render(<MyCompaniesPage />);
+
+      await userEvent.click(await screen.findByTestId('my-companies-invitation-decline-i-1'));
+      expect(answerInvitationMock).not.toHaveBeenCalled();
+      expect(await screen.findByText(/myCompaniesInvitationDeclineTitle/)).toBeInTheDocument();
+
+      await userEvent.click(screen.getByRole('button', { name: 'myCompaniesInvitationDecline' }));
+
+      expect(answerInvitationMock).toHaveBeenCalledWith(expect.any(String), 'i-1', 'decline');
+      await waitFor(() => expect(screen.queryByTestId('my-companies-invitation-i-1'))
+        .not.toBeInTheDocument());
+      expect(toastSuccessMock).toHaveBeenCalledWith(
+        'myCompaniesInvitationDeclined {"company":"Ferreteria Sol"}');
+      await waitFor(() => expect(screen.queryByText(/myCompaniesInvitationDeclineTitle/))
+        .not.toBeInTheDocument());
+    });
+
+    it('says the invitation is gone when it closed meanwhile, and refreshes', async () => {
+      answerInvitationMock.mockRejectedValue(Object.assign(new Error('closed'), {
+        status: 400, code: 'INVITATION_CLOSED',
+      }));
+      render(<MyCompaniesPage />);
+
+      await userEvent.click(await screen.findByTestId('my-companies-invitation-accept-i-1'));
+
+      await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith(
+        'myCompaniesInvitationClosed {"company":"Ferreteria Sol"}'));
+      await waitFor(() => expect(fetchMyInvitationsMock).toHaveBeenCalledTimes(2));
+    });
+
+    it('falls back to a generic message for any other failure', async () => {
+      answerInvitationMock.mockRejectedValue(Object.assign(new Error('boom'), { status: 500 }));
+      render(<MyCompaniesPage />);
+
+      await userEvent.click(await screen.findByTestId('my-companies-invitation-accept-i-1'));
+
+      await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith(
+        'myCompaniesInvitationAnswerError {"company":"Ferreteria Sol"}'));
+    });
+
+    it('disables every answer while one is in flight', async () => {
+      let settle;
+      answerInvitationMock.mockReturnValue(new Promise((resolve) => { settle = resolve; }));
+      render(<MyCompaniesPage />);
+
+      await userEvent.click(await screen.findByTestId('my-companies-invitation-accept-i-1'));
+
+      expect(screen.getByTestId('my-companies-invitation-accept-i-1')).toBeDisabled();
+      expect(screen.getByTestId('my-companies-invitation-decline-i-1')).toBeDisabled();
+      settle({ status: 'success' });
+      await waitFor(() => expect(fetchMyInvitationsMock).toHaveBeenCalledTimes(2));
+    });
   });
 
   it('still lists the companies when the invitations cannot be read', async () => {
@@ -512,8 +632,155 @@ describe('MyCompaniesPage', () => {
     expect(navigateMock).toHaveBeenCalledWith('/upgrade');
   });
 
+  describe('renaming an owned company', () => {
+    it('offers rename on every owned row, demo included, and manage only where something was paid',
+      async () => {
+        render(<MyCompaniesPage />);
+        await screen.findByTestId('my-companies-owned');
+
+        expect(screen.getByTestId('my-companies-rename-own-1')).toBeInTheDocument();
+        expect(screen.getByTestId('my-companies-rename-own-2')).toBeInTheDocument();
+        expect(screen.getByTestId('my-companies-manage-own-1')).toBeInTheDocument();
+        expect(screen.queryByTestId('my-companies-manage-own-2')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('my-companies-rename-inv-1')).not.toBeInTheDocument();
+      });
+
+    it('opens on the current name and saves the trimmed new one', async () => {
+      renameCompanyMock.mockResolvedValue({ status: 'success', clientId: 'own-2', clientName: 'Retail Sur' });
+      const refreshed = vi.fn();
+      globalThis.addEventListener('etendo:refresh-environments', refreshed);
+      render(<MyCompaniesPage />);
+
+      await userEvent.click(await screen.findByTestId('my-companies-rename-own-2'));
+      const input = screen.getByTestId('my-companies-rename-input');
+      expect(input).toHaveValue('GOClient Retail');
+      expect(input).toHaveAttribute('maxLength', '60');
+      await userEvent.clear(input);
+      await userEvent.type(input, '  Retail Sur  {Enter}');
+
+      await waitFor(() => expect(renameCompanyMock)
+        .toHaveBeenCalledWith(expect.any(String), 'own-2', 'Retail Sur'));
+      expect(toastSuccessMock).toHaveBeenCalledWith('myCompaniesRenamed {"company":"Retail Sur"}');
+      await waitFor(() => expect(screen.queryByTestId('my-companies-rename-input')).not.toBeInTheDocument());
+      // The side-menu switcher re-reads the list, so the new name shows there without a reload.
+      expect(refreshed).toHaveBeenCalled();
+      globalThis.removeEventListener('etendo:refresh-environments', refreshed);
+    });
+
+    it('cannot save an empty or unchanged name', async () => {
+      render(<MyCompaniesPage />);
+      await userEvent.click(await screen.findByTestId('my-companies-rename-own-1'));
+      const input = screen.getByTestId('my-companies-rename-input');
+
+      await userEvent.type(input, '{Enter}');
+      await userEvent.clear(input);
+      await userEvent.type(input, '   {Enter}');
+
+      expect(renameCompanyMock).not.toHaveBeenCalled();
+    });
+
+    it('keeps the dialog open with a clear message when the name is taken', async () => {
+      renameCompanyMock.mockRejectedValue(Object.assign(new Error('taken'),
+        { status: 409, code: 'CLIENT_NAME_IN_USE' }));
+      render(<MyCompaniesPage />);
+
+      await userEvent.click(await screen.findByTestId('my-companies-rename-own-1'));
+      const input = screen.getByTestId('my-companies-rename-input');
+      await userEvent.clear(input);
+      await userEvent.type(input, 'Taken{Enter}');
+
+      await waitFor(() => expect(toastErrorMock).toHaveBeenCalledWith('myCompaniesRenameNameInUse'));
+      expect(screen.getByTestId('my-companies-rename-input')).toHaveValue('Taken');
+    });
+  });
+
+  describe('leaving an invited company', () => {
+    it('offers leave only on invited rows', async () => {
+      render(<MyCompaniesPage />);
+      await screen.findByTestId('my-companies-invited');
+
+      expect(screen.getByTestId('my-companies-leave-inv-1')).toBeInTheDocument();
+      expect(screen.queryByTestId('my-companies-leave-own-1')).not.toBeInTheDocument();
+    });
+
+    it('leaves after confirming and drops the row, staying signed in', async () => {
+      leaveCompanyMock.mockResolvedValue({ status: 'success', clientId: 'inv-1' });
+      fetchCompanyEnvironmentsMock.mockResolvedValueOnce([OWNED_PRODUCTIVE, OWNED_DEMO, INVITED])
+        .mockResolvedValue([OWNED_PRODUCTIVE, OWNED_DEMO]);
+      render(<MyCompaniesPage />);
+
+      await userEvent.click(await screen.findByTestId('my-companies-leave-inv-1'));
+      expect(leaveCompanyMock).not.toHaveBeenCalled();
+      expect(screen.getByText('myCompaniesLeaveDescription')).toBeInTheDocument();
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'myCompaniesLeave' }));
+
+      await waitFor(() => expect(leaveCompanyMock).toHaveBeenCalledWith(expect.any(String), 'inv-1'));
+      expect(toastSuccessMock).toHaveBeenCalledWith('myCompaniesLeft {"company":"Distribuciones Norte"}');
+      await waitFor(() => expect(screen.queryByTestId('my-companies-invited-inv-1')).not.toBeInTheDocument());
+      expect(logoutMock).not.toHaveBeenCalled();
+    });
+
+    it('signs out after leaving the company the session is in', async () => {
+      environmentSwitch.overrides = { currentClientId: 'inv-1' };
+      leaveCompanyMock.mockResolvedValue({ status: 'success', clientId: 'inv-1' });
+      render(<MyCompaniesPage />);
+
+      await userEvent.click(await screen.findByTestId('my-companies-leave-inv-1'));
+      expect(screen.getByText('myCompaniesLeaveDescriptionCurrent')).toBeInTheDocument();
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'myCompaniesLeave' }));
+
+      await waitFor(() => expect(logoutMock).toHaveBeenCalledTimes(1));
+    });
+
+    it('explains a refusal without leaving', async () => {
+      leaveCompanyMock.mockRejectedValue(Object.assign(new Error('owner'),
+        { status: 403, code: 'OWNER_CANNOT_LEAVE' }));
+      render(<MyCompaniesPage />);
+
+      await userEvent.click(await screen.findByTestId('my-companies-leave-inv-1'));
+      await userEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'myCompaniesLeave' }));
+
+      await waitFor(() => expect(toastErrorMock)
+        .toHaveBeenCalledWith('myCompaniesLeaveNotAllowed {"company":"Distribuciones Norte"}'));
+      expect(logoutMock).not.toHaveBeenCalled();
+      expect(screen.getByTestId('my-companies-invited-inv-1')).toBeInTheDocument();
+    });
+  });
+
   // The identity translator above cannot see a missing entry: useUI() would echo the raw key to
   // the user. The per-row refusal is new copy, so its key is pinned in every shipped dictionary.
+  // ETP-6733 — with `company-actions` off the page is what it was before: the invitation points at
+  // its email, and the row menu only exists to manage a paid subscription.
+  describe('with the company-actions flag off', () => {
+    beforeEach(() => {
+      flagState.companyActions = false;
+    });
+
+    it('points a pending invitation at its email, with no answer buttons', async () => {
+      fetchMyInvitationsMock.mockResolvedValue([{
+        id: 'i-1', clientId: 'inv-2', clientName: 'Ferreteria Sol', status: 'SENT',
+      }]);
+      render(<MyCompaniesPage />);
+
+      const notice = await screen.findByTestId('my-companies-invitation-i-1');
+      expect(notice).toHaveTextContent('myCompaniesInvitationHint');
+      expect(screen.queryByTestId('my-companies-invitation-accept-i-1')).not.toBeInTheDocument();
+      expect(screen.queryByTestId('my-companies-invitation-decline-i-1')).not.toBeInTheDocument();
+    });
+
+    it('offers neither rename nor leave, and keeps the menu only where a subscription is managed',
+      async () => {
+        render(<MyCompaniesPage />);
+        await screen.findByTestId('my-companies-invited');
+
+        expect(screen.queryByTestId('my-companies-rename-own-1')).not.toBeInTheDocument();
+        expect(screen.getByTestId('my-companies-manage-own-1')).toBeInTheDocument();
+        expect(screen.queryByTestId('my-companies-actions-own-2')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('my-companies-invited-actions-inv-1')).not.toBeInTheDocument();
+        expect(screen.queryByTestId('my-companies-leave-inv-1')).not.toBeInTheDocument();
+      });
+  });
+
   describe('copy in every shipped locale', () => {
     it.each([
       ['en_US', enUS],
@@ -533,6 +800,39 @@ describe('MyCompaniesPage', () => {
         'myCompaniesPlanPricePerYear']) {
         expect(dict.genericLabels?.[key]).toContain('{plan}');
         expect(dict.genericLabels?.[key]).toContain('{price}');
+      }
+    });
+
+    it.each([
+      ['en_US', enUS],
+      ['es_ES', esES],
+      ['es_AR', esAR],
+    ])('%s defines the invitation answer copy', (_name, dict) => {
+      for (const key of ['myCompaniesInvitationAccept', 'myCompaniesInvitationDecline',
+        'myCompaniesInvitationDeclineDescription', 'myCompaniesInvitationClosed',
+        'myCompaniesInvitationAlreadyAccepted', 'myCompaniesInvitationAnswerError']) {
+        expect(dict.genericLabels?.[key]?.trim()).toBeTruthy();
+      }
+      for (const key of ['myCompaniesInvitationAccepted', 'myCompaniesInvitationDeclined',
+        'myCompaniesInvitationDeclineTitle']) {
+        expect(dict.genericLabels?.[key]).toContain('{company}');
+      }
+    });
+
+    it.each([
+      ['en_US', enUS],
+      ['es_ES', esES],
+      ['es_AR', esAR],
+    ])('%s defines the rename and leave copy', (_name, dict) => {
+      for (const key of ['myCompaniesRename', 'myCompaniesRenameTitle', 'myCompaniesRenameLabel',
+        'myCompaniesRenameConfirm', 'myCompaniesRenameNameInUse', 'myCompaniesRenameInvalid',
+        'myCompaniesRenameError', 'myCompaniesLeave', 'myCompaniesLeaveDescription',
+        'myCompaniesLeaveDescriptionCurrent']) {
+        expect(dict.genericLabels?.[key]?.trim()).toBeTruthy();
+      }
+      for (const key of ['myCompaniesRenameDescription', 'myCompaniesRenamed', 'myCompaniesLeaveTitle',
+        'myCompaniesLeft', 'myCompaniesLeaveNotAllowed', 'myCompaniesLeaveError']) {
+        expect(dict.genericLabels?.[key]).toContain('{company}');
       }
     });
 

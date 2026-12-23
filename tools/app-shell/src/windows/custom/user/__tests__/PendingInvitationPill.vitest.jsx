@@ -54,10 +54,18 @@ describe('PendingInvitationPill', () => {
     expect(pill).toHaveAttribute('data-status', 'ACCEPTED');
   });
 
-  it('renders nothing (null) for terminal status REVOKED', () => {
-    const { container } = render(<PendingInvitationPill status="REVOKED" />);
-    expect(screen.queryByTestId('document-status-pill')).not.toBeInTheDocument();
-    expect(container).toBeEmptyDOMElement();
+  // ETP-6733 — the admin can revoke an unanswered invitation, so REVOKED is shown now.
+  it('renders a neutral pill with the revoked label for REVOKED', () => {
+    render(<PendingInvitationPill status="REVOKED" />);
+    const pill = screen.getByTestId('document-status-pill');
+    expect(pill).toHaveTextContent('invitationRevokedBadge');
+    expect(pill).toHaveAttribute('data-tone', 'neutral');
+    expect(pill).toHaveAttribute('data-status', 'REVOKED');
+  });
+
+  it('renders the short revoked label for REVOKED when compact', () => {
+    render(<PendingInvitationPill status="REVOKED" compact />);
+    expect(screen.getByTestId('document-status-pill')).toHaveTextContent('invitationRevokedGridBadge');
   });
 
   it('renders nothing for a null status', () => {
@@ -98,6 +106,32 @@ describe('PendingInvitationPill — compact (grid) wording (ETP-4999)', () => {
     expect(pill).toHaveTextContent('invitationDeliveryFailedGridBadge');
     expect(pill).toHaveAttribute('data-tone', 'destructive');
     expect(pill).toHaveAttribute('data-status', 'DELIVERY_FAILED');
+  });
+
+  it('renders a neutral pill with the declined label for DECLINED (ETP-6733)', () => {
+    render(<PendingInvitationPill status="DECLINED" />);
+    const pill = screen.getByTestId('document-status-pill');
+    expect(pill).toHaveTextContent('invitationDeclinedBadge');
+    expect(pill).toHaveAttribute('data-tone', 'neutral');
+    expect(pill).toHaveAttribute('data-status', 'DECLINED');
+  });
+
+  it('renders the short declined label for DECLINED when compact', () => {
+    render(<PendingInvitationPill status="DECLINED" compact />);
+    expect(screen.getByTestId('document-status-pill')).toHaveTextContent('invitationDeclinedGridBadge');
+  });
+
+  it('renders a neutral pill with the left label for LEFT (ETP-6733)', () => {
+    render(<PendingInvitationPill status="LEFT" />);
+    const pill = screen.getByTestId('document-status-pill');
+    expect(pill).toHaveTextContent('invitationLeftBadge');
+    expect(pill).toHaveAttribute('data-tone', 'neutral');
+    expect(pill).toHaveAttribute('data-status', 'LEFT');
+  });
+
+  it('renders the short left label for LEFT when compact', () => {
+    render(<PendingInvitationPill status="LEFT" compact />);
+    expect(screen.getByTestId('document-status-pill')).toHaveTextContent('invitationLeftGridBadge');
   });
 
   it('renders the short expired label for EXPIRED when compact', () => {
