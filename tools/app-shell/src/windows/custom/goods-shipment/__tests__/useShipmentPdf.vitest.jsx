@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/goods-shipment/useShipmentPdf.js
 // Mocks must come before imports (Vitest hoisting)
 
 vi.mock('@/i18n', () => ({
@@ -24,9 +25,15 @@ vi.mock('../../shared/pdfUtils.js', async (importOriginal) => {
     fetchLocationAddress: (...args) => mockFetchLocationAddress(...args),
     fetchImageDataUrl: (...args) => mockFetchImageDataUrl(...args),
     buildLocationAddressLines: (...args) => mockBuildLocationAddressLines(...args),
-    renderPdf: (...args) => mockRenderPdf(...args),
   };
 });
+
+vi.mock('@etendo-ai/app-shell-core/auth/api', () => ({
+  apiFetch: async (url, opts) => {
+    const pdf = await mockRenderPdf(url, JSON.parse(opts.body));
+    return { ok: true, headers: new Headers({ 'Content-Type': 'application/pdf' }), blob: async () => pdf };
+  },
+}));
 
 import { renderHook, waitFor } from '@testing-library/react';
 import { useShipmentPdf, getShipmentPdfLabels } from '../useShipmentPdf.js';

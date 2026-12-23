@@ -4,8 +4,9 @@
 // labels must be HTML-encoded there. Before the fix they were interpolated raw.
 import { render, waitFor } from '@testing-library/react';
 
+const identity = vi.hoisted(() => (key) => key);
 vi.mock('@/i18n', () => ({
-  useUI: vi.fn(() => (key) => key),
+  useUI: vi.fn(() => identity),
   useLabel: () => (key) => key,
   useMenuLabel: () => (key) => key,
   useLocale: () => ({}),
@@ -32,7 +33,7 @@ describe('ReportDrawer fallback preview output encoding', () => {
   beforeEach(() => {
     delete window.__xss;
     mockFetch.mockImplementation((url) => {
-      if (url.includes('/jsreport/api/ping')) return Promise.resolve({ ok: false });
+      if (url.includes('/api/reports/printables')) return Promise.resolve({ ok: false, status: 503 });
       return Promise.resolve({
         ok: true,
         json: () => Promise.resolve({ response: { data: [{ id: '1', name: IMG, note: `O'Brien ${SCRIPT}` }] } }),

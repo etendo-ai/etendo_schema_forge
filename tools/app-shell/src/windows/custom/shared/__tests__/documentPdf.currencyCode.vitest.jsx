@@ -1,20 +1,7 @@
-// ETP-5125 (CP-2) — the printable's header must state the DOCUMENT's currency.
-//
-// The value MUST come from the header each builder already fetches
-// (`currency$_identifier`), NEVER from the `currencyData` argument: that one is
-// `null` on the hook-free print path (`documentPdfRegistry.js` -> `commercial()`,
-// which passes `null` deliberately), so sourcing it there would make the printed
-// PDF disagree with the previewed and emailed one for the same record — breaking
-// the "one document, one design" criterion in docs/document-printables.md.
-//
-// Each case therefore passes a `currencyData` whose `orgCurrencyCode` differs
-// from the document's currency: a builder that read the wrong source would emit
-// the org code and fail.
-//
-// The four commercial documents are driven through their PUBLIC hooks so the
-// whole chain runs (build*Data -> renderDocumentPdf -> renderPdf), with only
-// `globalThis.fetch` intercepted.
-
+// @covers tools/app-shell/src/lib/printables.js
+// A hook requests only a record ID and an optional conversion display flag.
+// The JS reference builders mirror the trusted data provided by NEO. Use
+// them independently to check that the template retains the document currency.
 vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
 }));
@@ -22,10 +9,13 @@ vi.mock('@/i18n', () => ({
 import { renderHook, waitFor } from '@testing-library/react';
 import { useOrderPdf } from '../useOrderPdf.js';
 import { usePurchaseOrderPdf } from '../usePurchaseOrderPdf.js';
-import { useInvoicePdf } from '../useInvoicePdf.js';
-import { useQuotationPdf } from '../useQuotationPdf.js';
-import { resolveDocumentCurrencyCode } from '../documentPdf.js';
+import { useInvoicePdf, buildInvoiceData } from '../useInvoicePdf.js';
+import { useQuotationPdf, buildQuotationData } from '../useQuotationPdf.js';
+import { resolveDocumentCurrencyCode, buildOrderData } from '../documentPdf.js';
 import { installDocumentPdfFetchMock } from './testUtils/documentPdfNetworkMock.js';
+
+import { buildPrintable } from '../../../../../../../templates/reports/printables.js';
+import esES from '@/locales/es_ES.json';
 
 const TOKEN = 'tok';
 const DOC_CURRENCY = 'USD';
@@ -100,11 +90,11 @@ describe('resolveDocumentCurrencyCode (ETP-5125)', () => {
 });
 
 describe.each(DOCUMENTS)('$name printable — document currency (ETP-5125)', (doc) => {
-  let jsreportCalls;
+  let printableRequests;
   let originalFetch;
 
   beforeEach(() => {
-    jsreportCalls = [];
+    printableRequests = [];
     originalFetch = globalThis.fetch;
   });
 
@@ -118,22 +108,32 @@ describe.each(DOCUMENTS)('$name printable — document currency (ETP-5125)', (do
       linesPath: doc.linesPath,
       header,
       lines: doc.lines,
-      jsreportCalls,
+      printableRequests,
       session: { currencyCode: ORG_CURRENCY },
     });
-    return renderHook(() => doc.hook('rec-1', doc.apiBase));
+    return renderHook(() => doc.hook('REC1', doc.apiBase));
   }
 
   async function renderAndGetData(header) {
     const { result } = renderPdfFor(header);
-    // `loading` is also false before generation starts (the template config is read first), so
-    // wait for the jsreport call itself.
     await waitFor(() => {
-      expect(jsreportCalls).toHaveLength(1);
+      expect(printableRequests).toHaveLength(1);
       expect(result.current.loading).toBe(false);
     });
     expect(result.current.error).toBeNull();
-    return jsreportCalls[0].data;
+    const [request] = printableRequests;
+    expect(request).toEqual({
+      kind: 'document', format: 'pdf', spec: doc.name, recordIds: ['REC1'], locale: 'es_ES',
+      ...(doc.name !== 'sales-invoice' && { showExchangeRate: true }),
+    });
+    expect(globalThis.fetch.mock.calls.map(([url]) => url)).toEqual([
+      expect.stringContaining('/doctemplateconfig?'), '/api/reports/printables',
+    ]);
+    const params = ['REC1', '/sws/neo', TOKEN];
+    const data = doc.name === 'sales-invoice' ? await buildInvoiceData(...params)
+      : doc.name === 'sales-quotation' ? await buildQuotationData(...params, CURRENCY_DATA)
+        : await buildOrderData(doc.name, ...params, CURRENCY_DATA);
+    return buildPrintable(request, { documentData: [data] }).data;
   }
 
   it('sends the document currency to jsreport, not the org currency', async () => {
@@ -149,7 +149,6 @@ describe.each(DOCUMENTS)('$name printable — document currency (ETP-5125)', (do
 
   it('carries a "currency" label so the header row is translated', async () => {
     const data = await renderAndGetData({ ...doc.header, 'currency$_identifier': DOC_CURRENCY });
-    // The mocked ui() echoes the key, proving which locale key is consumed.
-    expect(data.labels.currency).toBe('invoicePdfCurrency');
+    expect(data.labels.currency).toBe(esES.genericLabels.invoicePdfCurrency);
   });
 });

@@ -21,13 +21,13 @@ vi.mock('@/lib/statusBadge.js', () => ({ statusLabel: (raw) => raw }));
 const config = vi.hoisted(() => ({ value: null, logo: 'data:image/png;base64,AAA=', calls: [], gate: null, logoFails: false }));
 vi.mock('@/windows/custom/shared/docTemplateConfig.js', () => ({
   loadDocTemplateConfig: async (...a) => { config.calls.push(a); if (config.gate) await config.gate; return config.value; },
-  loadCompanyLogo: async () => { if (config.logoFails) throw new Error('logo unreadable'); return config.logo; },
 }));
 
 const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
 import ReportDrawer from '../ReportDrawer.jsx';
+import { buildPrintable } from '../../../../../../templates/reports/printables.js';
 
 const PROPS = {
   open: true, onClose: vi.fn(), windowName: 'sales-order',
@@ -37,8 +37,12 @@ const PROPS = {
 };
 
 const reportCall = () => {
-  const call = mockFetch.mock.calls.find(([url]) => url === '/jsreport/api/report');
-  return call ? JSON.parse(call[1].body) : null;
+  const call = mockFetch.mock.calls.find(([url]) => url === '/api/reports/printables');
+  if (!call) return null;
+  const body = JSON.parse(call[1].body);
+  expect(body.template).toBeUndefined();
+  expect(body.settings?.logo).toBeUndefined();
+  return buildPrintable(body, { logo: config.logoFails ? null : config.logo });
 };
 
 describe('ReportDrawer — saved list design', () => {
@@ -48,8 +52,7 @@ describe('ReportDrawer — saved list design', () => {
     config.gate = null;
     config.logoFails = false;
     mockFetch.mockImplementation((url) => {
-      if (url.includes('/jsreport/api/ping')) return Promise.resolve({ ok: true });
-      if (url === '/jsreport/api/report') return Promise.resolve({ ok: true, text: async () => '<html></html>' });
+      if (url === '/api/reports/printables') return Promise.resolve({ ok: true, text: async () => '<html></html>' });
       return Promise.resolve({ ok: true, json: async () => ({ response: { data: [{ id: '1', documentNo: 'SO-1' }] } }) });
     });
   });

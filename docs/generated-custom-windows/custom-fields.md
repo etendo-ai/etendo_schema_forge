@@ -222,9 +222,9 @@ Each opted-in window's list can show its custom fields as columns:
 2. Tick *Nº de contrato* and save the view: the column stays for that user on that window, like any other column.
 3. Click its header to sort. Open *Filtros*: the custom fields are in the field list, with the operators of their
    type. A list field offers its options.
-4. Custom fields only combine with *Y*: while the conditions are joined with *O* the custom fields are not offered
-   (a hint says why), and *O* cannot be picked while a condition uses one. A saved filter that already comes in *O*
-   with a custom-field condition is still applied with *Y* for that condition, and a notice next to *Filtros* says so.
+4. Custom fields combine with *Y* and with *O* like any other field (ETP-6828): *Campo X contiene A* **O** *Estado es B*
+   lists the records that meet either one, and the filter can be saved as a preset and reapplied. A preset saved in
+   *O* before ETP-6828 applied its custom-field condition with *Y*; it is now a real *O* and may list more records.
 5. Deactivate the field here: its column and its filter disappear from the list. A saved view or preset that used it
    keeps working.
 
@@ -234,7 +234,7 @@ the columns). Exception: **Tesorería › Cuentas financieras** shows and sorts 
 filters, because that list filters with its own toolbar. With a custom-field filter active, the value dropdown of
 any other column offers only the values left in the filtered list (ETP-6832), and the list totals (footer and
 sidebar summary) cover only the filtered rows (ETP-6833). Full behaviour and the
-accepted gaps (print, global search): `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
+accepted gap (print): `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
 
 ---
 

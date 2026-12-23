@@ -24255,6 +24255,8 @@
     "fm.m390.incident.NAME_TRUNCATED": "{field} se recortará a {limit} caracteres en el fichero.",
     "fm.m390.incident.BOX98_WITH_96_97": "Si hay importe en la casilla [96] o [97], la casilla [98] debe quedar vacía.",
     "fm.m390.incident.NO_BOX": "Un importe de {parameter} no tiene casilla en el Modelo 390; se incluye solo en los totales.",
+    "fm.m390.incident.NO_BOX.with_rate": "El tipo {rate} % de {parameter} no tiene casilla en el Modelo 390. No se puede generar el fichero hasta que se revisen las facturas que usan ese impuesto.",
+    "fm.m390.incident.NO_BOX.with_taxes": "El tipo {rate} % de {parameter} no tiene casilla en el Modelo 390. No se puede generar el fichero hasta que se revisen las facturas que usan: {taxes}.",
     "fm.m390.flag.monthly_return": "Inscrito en el registro de devolución mensual",
     "fm.m390.flag.concurso": "Declarado en concurso de acreedores en el ejercicio",
     "fm.m390.flag.concurso_last_period": "Declarado en concurso de acreedores en el último periodo",
@@ -24287,7 +24289,9 @@
     "fm.m390.search.not_found": "No se encontró la casilla",
     "fm.m390.index": "Bloques del Modelo 390",
     "fm.m390.warning.unsupported_rate": "El impuesto {parameter} usa un tipo ({rate} %) no admitido por el Modelo 390.",
-    "fm.m390.warning.no_box": "El tipo {rate} % de {parameter} no tiene casilla en el Modelo 390; se incluye solo en los totales.",
+    "fm.m390.warning.no_box": "Un importe de {parameter} no tiene casilla en el Modelo 390; se incluye solo en los totales.",
+    "fm.m390.warning.no_box.with_rate": "El tipo {rate} % de {parameter} no tiene casilla en el Modelo 390. No se puede generar el fichero hasta que se revisen las facturas que usan ese impuesto.",
+    "fm.m390.warning.no_box.with_taxes": "El tipo {rate} % de {parameter} no tiene casilla en el Modelo 390. No se puede generar el fichero hasta que se revisen las facturas que usan: {taxes}.",
     "fm.m390.pager.prev": "Anterior",
     "fm.m390.pager.next": "Siguiente",
     "fm.m390.col.amount": "Importe",
@@ -28358,8 +28362,7 @@
     "customFieldsOptionDuplicate": "Otra opción de este campo ya usa ese valor. Cambia la etiqueta y vuelve a intentarlo.",
     "customFields": "Campos personalizados",
     "customFieldsTabSaved": "Campos personalizados guardados",
-    "customFieldsTabLockedHint": "Este registro ya no admite cambios en sus campos personalizados.",
-    "customFieldsFilterAlwaysAnd": "Las condiciones de campos personalizados siempre se combinan con Y"
+    "customFieldsTabLockedHint": "Este registro ya no admite cambios en sus campos personalizados."
   },
   "menus": {
     "Public API Keys": {

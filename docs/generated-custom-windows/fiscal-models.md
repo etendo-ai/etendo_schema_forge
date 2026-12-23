@@ -3812,7 +3812,13 @@ The page has no in-page kebab. The old `MoreOptionsMenu349` (VIES + "Vista previ
 
 ### PDF preview and file generation
 
-- `use349Pdf` hook renders a Modelo 349 draft PDF via Handlebars + `renderPdf`. Declarant NIF and org name are read from `_precomputed.orgNif` / `_precomputed.orgName`. The object URL is revoked on unmount to avoid memory leaks.
+- **Modelo 349 draft PDF (ETP-6775).** The page no longer offers a PDF preview action.
+  The `use349Pdf` hook can still request a draft through the
+  [authenticated report API](../document-printables.md#authenticated-report-api-etp-6775).
+  It sends the year, period, contact, phone and edited operator rows as `model-349`.
+  NEO supplies the declarant's NIF and organization name. The server counts the rows and
+  totals their taxable bases. A PDF draft leaves the declaration unsubmitted.
+  Use **Generar fichero 349** to create the filing.
 - File generation (`generate349File`) prompts for the input fields the classic "Parámetros de entrada del generador de declaraciones" popup (`OBTL_TaxReportLauncher`) exposes for Modelo 349, via `FileGenModal`, before calling `POST /fiscal349/generate`. All fields are sent in the POST body (`application/x-www-form-urlencoded`), never as query params, to avoid PII in server access logs. Field order in the modal — and each field's `OBTL_Tax_Report_Parameter.sequenceNumber` in classic — is:
 
   | Order | Param | Classic label | Type | Client behavior when blank |
@@ -4160,6 +4166,8 @@ registry entry and shared surfaces, header, cards and tabs, the boxes, the invoi
 tab, the preload from the 303s with the cuadre, file generation validated by the AEAT, the
 presentation (telematic filing, manual registration, substitute) and the incidents.
 Documented in its own guide: [fiscal-models-390.md](fiscal-models-390.md).
+An amount at a tax rate without a box in the 390 (`NO_BOX`) blocks the file, and the banner and the
+incident say so (ETP-6933): see "Backend warnings" in that guide.
 
 ## List page toolbar (`FmListPage`)
 

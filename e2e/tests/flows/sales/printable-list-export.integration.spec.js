@@ -2,7 +2,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync } from 'node:fs';
 import { navigateTo } from '../../helpers/auth.js';
-import { loginAndAssertJsreport, PDF_MAGIC } from '../../helpers/printable-helpers.js';
+import { loginForPrintables, waitForPrintablePdf, PDF_MAGIC } from '../../helpers/printable-helpers.js';
 
 /**
  * List export ("Imprimir" in the list toolbar) — every window that offers it.
@@ -12,9 +12,8 @@ import { loginAndAssertJsreport, PDF_MAGIC } from '../../helpers/printable-helpe
  * the two are wired in different components and fail independently:
  *
  *   - list toolbar "Imprimir" → ReportDrawer  → exports the GRID (preview/PDF/
- *     Excel/CSV). Template, helpers and rows are all sent inline to jsreport, so
- *     it needs no `print-*` artifact and no per-window registration. That is why
- *     it works on windows that have no document printable at all.
+ *     Excel/CSV). The report service validates the window and grid values,
+ *     then selects its own template and helpers.
  *   - detail printer icon → DocumentPrintDrawer → the DOCUMENT, which does need
  *     a documentPdfRegistry entry.
  *
@@ -53,7 +52,7 @@ test.describe('List export — every window with a list print button (integratio
 
   for (const windowSlug of WINDOWS) {
     test(`list export renders a real PDF — ${windowSlug}`, async ({ page }) => {
-      await loginAndAssertJsreport(page);
+      await loginForPrintables(page);
 
       await test.step(`Open ${windowSlug} and its report drawer`, async () => {
         await navigateTo(page, windowSlug);
@@ -90,12 +89,12 @@ test.describe('List export — every window with a list print button (integratio
       await test.step(`Export ${recordCount} records to PDF`, async () => {
         await expect(
           pdfBtn,
-          `${windowSlug}: PDF export should be enabled with ${recordCount} records `
-          + `(it is disabled when jsreport is unreachable)`,
+          `${windowSlug}: PDF export should be enabled with ${recordCount} records`,
         ).toBeEnabled({ timeout: 30_000 });
 
         const [download] = await Promise.all([
           page.waitForEvent('download', { timeout: 90_000 }),
+          waitForPrintablePdf(page, 'listing'),
           pdfBtn.click(),
         ]);
 

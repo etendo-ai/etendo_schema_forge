@@ -1,40 +1,16 @@
 import { useUI } from '@/i18n';
+import { requestDocumentPdf } from '@/lib/printables.js';
 import {
-  COMMON_HANDLEBARS_HELPERS, COMMON_PDF_CSS,
-  MOVEMENT_TEMPLATE_OPEN, MOVEMENT_TEMPLATE_HEADER, MOVEMENT_TEMPLATE_PARTIES,
-  MOVEMENT_TEMPLATE_SIGNATURE, MOVEMENT_TEMPLATE_NOTES, MOVEMENT_TEMPLATE_FOOTER,
-  fetchJson, fetchAll, fetchOptionalJson, fetchLocationAddress, fetchImageDataUrl,
-  buildLocationAddressLines, renderPdf, renderHtml, usePdfGenerator,
+  fetchJson,
+  fetchAll,
+  fetchOptionalJson,
+  fetchLocationAddress,
+  fetchImageDataUrl,
+  buildLocationAddressLines,
+  usePdfGenerator,
 } from '../shared/pdfUtils.js';
-import { SHIPMENT_TEMPLATE_BODY, SHIPMENT_PDF_LABEL_KEYS, resolveLabelKeys } from '../shared/printableSources.js';
+import { SHIPMENT_PDF_LABEL_KEYS, resolveLabelKeys } from '../shared/printableSources.js';
 
-// ---------------------------------------------------------------------------
-// Handlebars helpers — fmt formats as 0–3 decimal places (quantities, no prices)
-// ---------------------------------------------------------------------------
-const HELPERS = `
-function fmt(v) {
-  if (v == null || v === '') return '0';
-  var n = Number(v);
-  if (isNaN(n)) return String(v);
-  return new Intl.NumberFormat('es', { minimumFractionDigits: 0, maximumFractionDigits: 3 }).format(n);
-}
-` + COMMON_HANDLEBARS_HELPERS;
-
-
-// ---------------------------------------------------------------------------
-// Template
-// ---------------------------------------------------------------------------
-const TEMPLATE = MOVEMENT_TEMPLATE_OPEN
-+ MOVEMENT_TEMPLATE_HEADER
-+ MOVEMENT_TEMPLATE_PARTIES
-+ SHIPMENT_TEMPLATE_BODY
-+ MOVEMENT_TEMPLATE_SIGNATURE
-+ MOVEMENT_TEMPLATE_NOTES
-+ MOVEMENT_TEMPLATE_FOOTER;
-
-// ---------------------------------------------------------------------------
-// Build shipment data for the template
-// ---------------------------------------------------------------------------
 export async function buildShipmentData(shipmentId, base, token) {
   const [header, linesRaw, session] = await Promise.all([
     fetchJson(`${base}/goods-shipment/goodsShipment/${shipmentId}`, token),
@@ -98,12 +74,8 @@ export async function buildShipmentData(shipmentId, base, token) {
  */
 export function useShipmentPdf(shipmentId, apiBaseUrl, token, cacheConfig = null) {
   const ui = useUI();
-  return usePdfGenerator(shipmentId, apiBaseUrl, token, (id, base, tok) => {
-    const labels = getShipmentPdfLabels(ui);
-    return buildShipmentData(id, base, tok).then((data) =>
-      renderPdf(TEMPLATE, COMMON_PDF_CSS, HELPERS, { ...data, labels }),
-    );
-  }, cacheConfig);
+  return usePdfGenerator(shipmentId, apiBaseUrl, token, (id, _base, tok) =>
+    requestDocumentPdf('goods-shipment', [id], { token: tok, translate: ui }), cacheConfig);
 }
 
 export function getShipmentPdfLabels(ui) {
@@ -112,17 +84,7 @@ export function getShipmentPdfLabels(ui) {
   return resolveLabelKeys(ui, SHIPMENT_PDF_LABEL_KEYS);
 }
 
-// ETP-4702 — kept for GoodsShipmentMoreMenu.jsx's "Download PDF" kebab-menu item,
-// which generates the PDF on demand instead of via the useShipmentPdf hook above.
-export async function generateShipmentPdf(shipmentId, apiBaseUrl, token, labels) {
-  const base = apiBaseUrl.replace(/\/[^/]+$/, '');
-  const data = await buildShipmentData(shipmentId, base, token);
-  return renderPdf(TEMPLATE, COMMON_PDF_CSS, HELPERS, { ...data, labels });
-}
-
-/** HTML twin of generateShipmentPdf, for the list view's multi-document print. */
-export async function generateShipmentHtml(recordId, apiBaseUrl, token, labels) {
-  const base = apiBaseUrl.replace(/\/[^/]+$/, '');
-  const data = await buildShipmentData(recordId, base, token);
-  return renderHtml(TEMPLATE, COMMON_PDF_CSS, HELPERS, { ...data, labels });
+/** A hook-free download uses the same server-side printable as the preview. */
+export function generateShipmentPdf(recordId, _apiBaseUrl, token) {
+  return requestDocumentPdf('goods-shipment', [recordId], { token });
 }

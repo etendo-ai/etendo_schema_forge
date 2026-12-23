@@ -4,8 +4,9 @@ name: MCP KR2.1 comparison
 #
 # Both targets (config.ci.toml) are prepared once by hand and snapshotted, then reused between runs,
 # so the comparison runs with --accept-reused (a `clean` target counts as official; `dirty` and
-# `unverified` do not). Their OAuth tokens and snapshots live in the MCP_KPIS_STATE secret
-# (mcp-tests/scripts/ci-state.sh) and are written back after every run (a refresh may rotate a token).
+# `unverified` do not). Their state lives outside the code, so renewing it needs no PR
+# (mcp-tests/scripts/ci-state.sh): each target's OAuth token in its own MCP_KPIS_AUTH_<TARGET> secret,
+# written back when a refresh rotates it, and each snapshot in the `mcp-kpis-snapshots` release.
 #
 # Holded is measured again only when its MCP changed: every run reads Holded's live tools/list (no
 # LLM) and compares its digest with the cached reference's (`runner.reference check`). A tool added,
@@ -15,7 +16,7 @@ name: MCP KR2.1 comparison
 # not evaluable, and listed in the summary.
 #
 # The summary is published as an artifact and etendo-kpis is notified; its own workflow loads the
-# run into data/manual/agentic.json and opens a PR. Nothing here writes a KPI.
+# run into data/manual/agentic.json and commits it to main. Nothing here writes a KPI.
 #
 # ETP-6861: a run may stop halfway (the model's provider rejects the model, or a target's MCP keeps
 # rejecting a refreshed token). What it measured is still sent — the KR applies it as a patch — but
@@ -24,8 +25,11 @@ name: MCP KR2.1 comparison
 #
 # Secrets:
 #   ETENDO_PROXY_API_KEY        LLM gateway key (config.ci.toml api_key_env)
-#   MCP_KPIS_STATE              base64 tar.gz of .auth/ + .seeds/ for ci-prod and holded
-#   MCP_KPIS_STATE_WRITE_TOKEN  token allowed to write this repo's Actions secrets (rewrites the state)
+#   MCP_KPIS_AUTH_CI_PROD       .auth/ci-prod.json (scripts/ci-state.sh push-login ci-prod)
+#   MCP_KPIS_AUTH_HOLDED        .auth/holded.json  (scripts/ci-state.sh push-login holded)
+#   MCP_KPIS_STATE_WRITE_TOKEN  token allowed to write this repo's Actions secrets (rotated logins)
+#   MCP_KPIS_STATE              legacy tarball of logins + snapshots: its snapshots move to the release
+#                               on the first run and the secret is deleted
 #   ETENDO_KPIS_DISPATCH_TOKEN  token allowed to send repository_dispatch to etendo-ai/etendo-kpis
 
 on:
@@ -54,7 +58,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: write # the holded-reference release asset
+  contents: write # the holded-reference and mcp-kpis-snapshots release assets
   issues: write # the failure alert below
 
 jobs:
@@ -76,10 +80,25 @@ jobs:
           python-version: '3.12'
       - run: uv sync --frozen
 
+      - name: Move the legacy snapshots to the release
+        # Once: the snapshots used to live only in the unreadable MCP_KPIS_STATE tarball.
+        env:
+          GH_TOKEN: ${{ github.token }}
+          WRITE_TOKEN: ${{ secrets.MCP_KPIS_STATE_WRITE_TOKEN }}
+          MCP_KPIS_STATE: ${{ secrets.MCP_KPIS_STATE }}
+        run: |
+          [ -n "$MCP_KPIS_STATE" ] || exit 0
+          if ! gh release view mcp-kpis-snapshots --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            scripts/ci-state.sh migrate-legacy
+          fi
+          GH_TOKEN=$WRITE_TOKEN gh secret delete MCP_KPIS_STATE --repo "$GITHUB_REPOSITORY"
+
       - name: Restore CI state
         env:
-          MCP_KPIS_STATE: ${{ secrets.MCP_KPIS_STATE }}
-        run: printf '%s' "$MCP_KPIS_STATE" | scripts/ci-state.sh unpack
+          GH_TOKEN: ${{ github.token }}
+          MCP_KPIS_AUTH_CI_PROD: ${{ secrets.MCP_KPIS_AUTH_CI_PROD }}
+          MCP_KPIS_AUTH_HOLDED: ${{ secrets.MCP_KPIS_AUTH_HOLDED }}
+        run: scripts/ci-state.sh restore
 
       - name: Decide whether to measure Holded
         id: holded
@@ -157,12 +176,13 @@ jobs:
           gh release upload holded-reference "$RUNNER_TEMP/holded-reference.tar.gz" --clobber --repo "$GITHUB_REPOSITORY"
           gh release edit holded-reference --repo "$GITHUB_REPOSITORY" --notes "Holded measured in $COMPARE_ID."
 
-      - name: Write back CI state
-        # Always: a refreshed token must survive a failed comparison too.
+      - name: Write back rotated logins
+        # Always: a refreshed token must survive a failed comparison too. Only a login the run rotated is
+        # written, so one renewed by hand meanwhile is overwritten only if the run also refreshed it.
         if: always()
         env:
           GH_TOKEN: ${{ secrets.MCP_KPIS_STATE_WRITE_TOKEN }}
-        run: scripts/ci-state.sh pack | gh secret set MCP_KPIS_STATE --repo "$GITHUB_REPOSITORY"
+        run: scripts/ci-state.sh save-logins
 
       - uses: actions/upload-artifact@v4
         if: steps.compare.outputs.compare_id
@@ -201,15 +221,15 @@ jobs:
           run_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           tail_log=$(tail -40 "$RUNNER_TEMP/compare.log" 2>/dev/null || echo "(the comparison did not start)")
           if grep -qiE 'harnessError: auth|oauth|401|refresh' "$RUNNER_TEMP/compare.log" 2>/dev/null; then
-            cause="Looks like **authentication**: a refresh token was refused. Renew it on your machine, from \`schema_forge\`:"
+            cause="Looks like **authentication**: a refresh token was refused. Log in again on your machine, from \`schema_forge\`, to the target the log names (holded or ci-prod), and store it; the next run uses it. No PR, no workflow:"
           else
-            cause="Not an obvious auth failure (dirty/unverified target, LLM gateway, or a refused preflight): read the log. If it is auth after all, renew it on your machine, from \`schema_forge\`:"
+            cause="Not an obvious auth failure (dirty/unverified target, LLM gateway, or a refused preflight): read the log. If it is auth after all, log in again on your machine, from \`schema_forge\`, to the target the log names:"
           fi
-          body=$(printf '%s\n\n%s\n\n```bash\n%s\n%s\ncd mcp-tests && scripts/ci-state.sh pack | gh secret set MCP_KPIS_STATE --repo %s\n```\n\nRun: %s\n\n<details><summary>Last lines</summary>\n\n```\n%s\n```\n</details>\n' \
+          body=$(printf '%s\n\n%s\n\n```bash\n%s\n%s\n```\n\nRun: %s\n\n<details><summary>Last lines</summary>\n\n```\n%s\n```\n</details>\n' \
             "The weekly KR2.1 comparison failed; the KPI was not updated." "$cause" \
-            "make mcp-login TARGET=ci-prod MCP_CONFIG=config.ci.toml   # if ci-prod failed" \
-            "make mcp-login TARGET=holded  MCP_CONFIG=config.ci.toml   # if holded failed (Operator role)" \
-            "$GITHUB_REPOSITORY" "$run_url" "$tail_log")
+            "make mcp-login TARGET=holded MCP_CONFIG=config.ci.toml   # Holded: Operator role" \
+            "cd mcp-tests && scripts/ci-state.sh push-login holded" \
+            "$run_url" "$tail_log")
           gh label create mcp-kpis-ci --repo "$GITHUB_REPOSITORY" --color B60205 \
             --description "Weekly MCP KR2.1 comparison failures" 2>/dev/null || true
           open=$(gh issue list --repo "$GITHUB_REPOSITORY" --label mcp-kpis-ci --state open --json number --jq '.[0].number')

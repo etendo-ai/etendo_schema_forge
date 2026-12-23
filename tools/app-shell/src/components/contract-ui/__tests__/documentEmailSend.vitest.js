@@ -167,6 +167,17 @@ describe('documentEmailSend', () => {
     );
   });
 
+  it('never sends a different file when a supplied preview has no attachment table', async () => {
+    await expect(sendDocumentEmail({
+      apiBaseUrl: '/sws/neo/unregistered',
+      documentId: 'one',
+      windowName: 'unregistered',
+      documentNo: 'NO-1',
+      pdfBlob: new Blob(['%PDF'], { type: 'application/pdf' }),
+    })).rejects.toThrow('Preview attachment unavailable');
+    expect(global.fetch).not.toHaveBeenCalled();
+  });
+
   it('stops the send when preview cache persistence fails', async () => {
     global.fetch.mockResolvedValueOnce({ ok: false, status: 500 });
 
