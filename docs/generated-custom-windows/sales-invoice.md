@@ -3278,3 +3278,5 @@ A receipt of a sales invoice that carries a remittance method («Remesa de cobro
 ## List export of the custom cells — ETP-6745
 
 The list print/export writes what each cell shows. The hand-drawn columns of `InvoiceHeaderTable` (document type, due date, SII / TBAI / Verifactu status, pending payment, delivery) declare `exportText(row)` for it; a new custom column must do the same. See `docs/ui-customization.md`, "Cell text in the export".
+
+In Excel and CSV the pending-payment column is a number (`exportValue`) when the pill is a figure alone: pending, partially paid and partially remitted (the part still free to collect), and the transfer error / in progress states, which the list draws as a zero amount. Where the pill says words it is written as those words: paid, draft (dash), credit applied, remitted. Credit available also stays text (words plus amount): a bare positive figure in this column would read, and add up, as money still to collect. Preview and PDF show the pill's text in every case.

@@ -46,6 +46,14 @@ function paymentCellText(row, { ui, t }) {
   return amount();
 }
 
+// The pill's figure for the export's data files. Null where the pill says words, alone or with the amount:
+// a bare credit balance would read, and add up, as money still to collect.
+const WORDED_PAYMENT_KINDS = new Set(['draft', 'credit-applied', 'credit-available', 'remitted', 'paid']);
+function paymentCellAmount(row) {
+  const badge = resolveInvoicePaymentBadge(row);
+  return WORDED_PAYMENT_KINDS.has(badge.kind) ? null : badge.amount;
+}
+
 const FILTERS = ['documentNo', 'invoiceDate', 'businessPartner'];
 
 // ETP-4833: shared base style for every inline-flex badge/button rendered by
@@ -275,6 +283,7 @@ export default function InvoiceHeaderTable(props) {
         // renders empty (ETP-4681).
         filterMode: 'numeric',
         exportText: (row) => paymentCellText(row, { ui, t }),
+        exportValue: paymentCellAmount,
         // `custom` has no width entry in linesColumnWidth.js, so it falls back
         // to the generic 120px basis — 24px of cell padding leaves only 96px
         // for the button, and the "pending" badge (dot + amount) alone already

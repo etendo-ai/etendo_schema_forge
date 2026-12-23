@@ -746,4 +746,37 @@ describe('ReportDrawer — cells read as the grid shows them (ETP-6745)', () => 
     const { cells } = await renderedBy(false);
     expect(cells().map(c => c.textContent)).toEqual(SHOWN.flat());
   });
+
+  it('writes a cell with its own words as a number in data files only when the column gives one', async () => {
+    const pill = {
+      exportText: (row) => (row.total == null ? 'Paid' : `${row.total} EUR`),
+      exportValue: (row) => row.total,
+    };
+    const money = [
+      { key: 'pill', type: 'custom', render: () => null, ...pill },
+      { key: 'total', type: 'amount', ...pill },
+      { key: 'words', type: 'amount', exportText: (row) => `about ${row.total ?? 'nothing'}` },
+    ];
+    const values = [{ id: '1', total: -106 }, { id: '2', total: 0 }, { id: '3', total: null }];
+    let payload;
+    mockFetch.mockImplementation((url, options) => {
+      if (url.includes('/jsreport/api/ping')) return Promise.resolve({ ok: true });
+      if (url.includes('/jsreport/api/report')) {
+        payload = JSON.parse(options.body);
+        return Promise.resolve({ ok: true, text: () => Promise.resolve('<html></html>') });
+      }
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: values } }) });
+    });
+    render(<ReportDrawer {...BASE_PROPS} columns={money} />);
+    await waitFor(() => expect(payload).toBeDefined());
+
+    const words = ['about -106', 'about 0', 'about nothing'];
+    expect(tableText(compile(payload, payload.template.content)))
+      .toEqual(['-106 EUR', '0 EUR', 'Paid'].map((t, i) => [t, t, words[i]]));
+    const xlsx = compile(payload, payload.template.content, { isXlsx: true });
+    expect(tableText(xlsx)).toEqual([['-106', '-106', words[0]], ['0', '0', words[1]], ['Paid', 'Paid', words[2]]]);
+    expect(xlsx.match(/data-cell-type="number"/g)).toHaveLength(4);
+    expect(compile(payload, CSV_TEMPLATE).split('\n').slice(1, 4))
+      .toEqual([`-106,00;-106,00;${words[0]}`, `0,00;0,00;${words[1]}`, `Paid;Paid;${words[2]}`]);
+  });
 });

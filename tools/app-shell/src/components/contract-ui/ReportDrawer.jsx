@@ -109,7 +109,11 @@ const LISTING_TEMPLATE = `<!DOCTYPE html>
     <tbody>
       {{#each rows}}<tr>
         {{#each ../columns}}
-          {{#ifCond this.type '===' 'boolean'}}
+          {{#if (lookup ../this.__own this.key)}}{{#if @root.meta.isXlsx}}{{#if (lookup ../this.__num this.key) includeZero=true}}
+            <td class="cell-amount" data-cell-type="{{numCellType (lookup ../this.__num this.key)}}" data-cell-format-str="#,##0.00">{{round2 (lookup ../this.__num this.key)}}</td>{{else}}
+            <td>{{lookup ../this this.key}}</td>{{/if}}{{else}}
+            <td{{#ifCond this.type '===' 'amount'}} class="cell-amount"{{/ifCond}}>{{lookup ../this this.key}}</td>{{/if}}
+          {{else}}{{#ifCond this.type '===' 'boolean'}}
             <td class="cell-boolean">{{#ifCond (lookup ../this this.key) '===' @root.meta.yesLabel}}<span class="yes">{{lookup ../this this.key}}</span>{{else}}<span class="no">{{lookup ../this this.key}}</span>{{/ifCond}}</td>
           {{else}}{{#ifCond this.type '===' 'amount'}}{{#if @root.meta.isXlsx}}
             <td class="cell-amount" data-cell-type="{{numCellType (lookup ../this this.key)}}" data-cell-format-str="#,##0.00">{{round2 (lookup ../this this.key)}}</td>{{else}}
@@ -118,7 +122,7 @@ const LISTING_TEMPLATE = `<!DOCTYPE html>
             <td>{{#if (lookup ../this.__text this.key)}}{{lookup ../this.__text this.key}}{{else}}{{formatDate (lookup ../this this.key)}}{{/if}}</td>
           {{else}}
             <td{{#if @root.meta.isXlsx}}{{#if (lookup @root.meta.numericTypes this.type)}} data-cell-type="{{numCellType (lookup ../this this.key)}}"{{/if}}{{/if}}>{{lookup ../this this.key}}</td>
-          {{/ifCond}}{{/ifCond}}{{/ifCond}}
+          {{/ifCond}}{{/ifCond}}{{/ifCond}}{{/if}}
         {{/each}}
       </tr>{{/each}}
     </tbody>
@@ -145,8 +149,9 @@ const LISTING_TEMPLATE = `<!DOCTYPE html>
 // ETP-6719: starts with the UTF-8 BOM (Excel reads accents), separates with {{csvSep}} and writes an amount column
 // through csvNum (fixed2 x), any other numeric column through csvNum unrounded: ';' and ',' decimal for a Spanish
 // `meta.locale`, ',' and '.' otherwise.
+// ETP-6745: a column with its own words (`exportText`) writes them, or its `exportValue` as an amount.
 export const CSV_TEMPLATE = `\uFEFF{{#each columns}}{{{csvField this.label}}}{{#unless @last}}{{csvSep}}{{/unless}}{{/each}}
-{{#each rows}}{{#each ../columns}}{{#ifCond this.type '===' 'amount'}}{{{csvNum (fixed2 (lookup ../this this.key))}}}{{else}}{{#if (lookup @root.meta.numericTypes this.type)}}{{{csvNum (lookup ../this this.key)}}}{{else}}{{{csvField (lookup ../this this.key)}}}{{/if}}{{/ifCond}}{{#unless @last}}{{csvSep}}{{/unless}}{{/each}}
+{{#each rows}}{{#each ../columns}}{{#if (lookup ../this.__own this.key)}}{{#if (lookup ../this.__num this.key) includeZero=true}}{{{csvNum (fixed2 (lookup ../this.__num this.key))}}}{{else}}{{{csvField (lookup ../this this.key)}}}{{/if}}{{else}}{{#ifCond this.type '===' 'amount'}}{{{csvNum (fixed2 (lookup ../this this.key))}}}{{else}}{{#if (lookup @root.meta.numericTypes this.type)}}{{{csvNum (lookup ../this this.key)}}}{{else}}{{{csvField (lookup ../this this.key)}}}{{/if}}{{/ifCond}}{{/if}}{{#unless @last}}{{csvSep}}{{/unless}}{{/each}}
 {{/each}}`;
 
 // ---------------------------------------------------------------------------
@@ -215,14 +220,20 @@ const KEEPS_VALUE = { amount: true, ...NUMERIC_COLUMN_TYPES };
 
 // ETP-6745: every cell is the text the grid column shows (`gridCellText`). `__text` overrides the template's own
 // formatting of amounts and dates, which the `rows` of other callers (the design preview) still go through.
+// A column declaring `exportText` is marked in `__own`, and `__num` holds the number its `exportValue` gives for
+// data files; where it gives none the cell is words everywhere.
 function resolveRows(rawRows, columns, ctx) {
   return rawRows.map(row => {
-    const resolved = { __text: {} };
+    const resolved = { __text: {}, __own: {}, __num: {} };
     for (const col of columns) {
       const text = gridCellText(row, col, ctx);
       const value = !col.exportText && KEEPS_VALUE[col.type];
       resolved[col.key] = value ? row[col.key] ?? '' : text;
       if (col.type === 'amount' || col.type === 'date') resolved.__text[col.key] = text;
+      if (!col.exportText) continue;
+      resolved.__own[col.key] = true;
+      const number = col.exportValue?.(row);
+      if (Number.isFinite(number)) resolved.__num[col.key] = number;
     }
     return resolved;
   });

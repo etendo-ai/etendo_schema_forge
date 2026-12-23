@@ -183,3 +183,21 @@ describe('InvoiceHeaderTable — exported text matches the cell', () => {
     expect(squash(container.textContent)).toBe(squash(expected));
   });
 });
+
+// ETP-6745: the list export writes the pending-payment figure as a number only where the pill is that figure alone.
+describe('InvoiceHeaderTable — pending payment in the list export', () => {
+  const invoice = { documentStatus: 'CO', grandTotalAmount: 106, outstandingAmount: 106 };
+
+  it.each([
+    ['pending', {}, 106],
+    ['partially paid', { outstandingAmount: 40 }, 40],
+    ['paid', { outstandingAmount: 0 }, null],
+    ['draft', { documentStatus: 'DR' }, null],
+    ['credit available', { grandTotalAmount: -106, outstandingAmount: -106 }, null],
+    ['credit applied', { grandTotalAmount: -106, outstandingAmount: 0 }, null],
+  ])('gives the number of a %s invoice', (_label, changes, number) => {
+    render(<InvoiceHeaderTable apiBaseUrl="/api" />);
+    const column = capturedColumns.find((c) => c.key === 'outstandingAmount');
+    expect(column.exportValue({ ...invoice, ...changes })).toBe(number);
+  });
+});
