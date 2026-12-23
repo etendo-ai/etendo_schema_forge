@@ -8,9 +8,9 @@ import {
 } from '../../helpers/purchase-helpers.js';
 import { ensureStockOnHand, DEFAULT_WAREHOUSE_NAME } from '../../helpers/inventory-helpers.js';
 import { ensureProductSetup, PRODUCT_FIXTURE_ALPHA } from '../../helpers/product-helpers.js';
-import { selectCustomerWithAddress } from '../../helpers/sales-helpers.js';
+import { ensureCustomerSetup, selectCustomerWithAddress } from '../../helpers/sales-helpers.js';
 import {
-  loginAndAssertJsreport, waitUntilCompleted, downloadAndAssertPdf,
+  loginForPrintables, waitUntilCompleted, downloadAndAssertPdf,
 } from '../../helpers/printable-helpers.js';
 
 // Both of these used to be literals ('Queso Sardo' / 'Almacen GO') naming rows the
@@ -27,8 +27,8 @@ const WAREHOUSE = DEFAULT_WAREHOUSE_NAME;
  * Printable downloads — sales flow (integration, live backend).
  *
  * Walks a sales flow (order → shipment → invoice) and downloads the printable at
- * every stage, proving the whole chain end to end: app → vite `/jsreport` proxy
- * → jsreport → Chromium → PDF.
+ * every stage through the authenticated report service, tenant-scoped NEO data
+ * and the private PDF renderer.
  *
  * It deliberately covers BOTH document templates, not three variations of one:
  * the order and the invoice render the *commercial* template (prices, tax,
@@ -75,6 +75,12 @@ const WAREHOUSE = DEFAULT_WAREHOUSE_NAME;
  * @param {string} windowSlug e.g. "sales-order" or "sales-quotation"
  */
 async function createDraftWithLine(page, windowSlug) {
+  // Onboarding leaves contacts empty. Both print flows need a customer
+  // with an address before the document form loads its selector.
+  await test.step('Ensure a customer with an address', async () => {
+    await ensureCustomerSetup(page);
+  });
+
   await test.step(`Fill a new ${windowSlug} header with a customer`, async () => {
     await navigateTo(page, windowSlug);
     const newButton = page.getByTestId('action-new');
@@ -116,7 +122,7 @@ test.describe('Printable downloads — sales flow (integration)', () => {
   test.describe.configure({ timeout: 300_000 });
 
   test('every confirmed stage of the sales flow downloads a real PDF', async ({ page }) => {
-    await loginAndAssertJsreport(page);
+    await loginForPrintables(page);
     // The dataset seeds no products at all since ETP-5079, so the drawer would be
     // empty. Provision the fixture before anything tries to pick a line.
     await ensureProductSetup(page, PRODUCT_FIXTURE_ALPHA);
@@ -359,7 +365,7 @@ test.describe('Printable downloads — sales flow (integration)', () => {
   });
 
   test('a quotation under evaluation downloads a real PDF', async ({ page }) => {
-    await loginAndAssertJsreport(page);
+    await loginForPrintables(page);
     await ensureProductSetup(page, PRODUCT_FIXTURE_ALPHA);
     await createDraftWithLine(page, 'sales-quotation');
 

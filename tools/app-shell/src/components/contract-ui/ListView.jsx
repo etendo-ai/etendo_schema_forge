@@ -1198,6 +1198,11 @@ export function ListView({
   const tMenu = useMenuLabel();
   const t = useLabel(labelOverrides);
   const ui = useUI();
+  // ReportDrawer reloads records when its columns change. Do not repeat a
+  // render on unrelated list state changes while the drawer is open.
+  const printColumns = useMemo(() => tableColumns
+    .filter(col => !col.customFieldId)
+    .map(col => ({ ...col, label: t(col.column) ?? col.label ?? col.key })), [tableColumns, t]);
   // Label of the "New" button (also its tooltip when the label is truncated on a phone).
   const newButtonLabel = newLabel ?? tMenu(entityLabel, { field: 'newLabel' }) ?? ui('newRecord');
   const gridHeaderFont = listHeaderFont();
@@ -1218,10 +1223,6 @@ export function ListView({
         : columnMinWidthPx({ ...column, headerMinWidthPx }),
     };
   }), [tableColumns, locale, t, gridHeaderFont]);
-  // Memoised: ReportDrawer refetches every page when the identity of its `columns` changes.
-  const printColumns = useMemo(() => tableColumns
-    .filter(col => !col.customFieldId)
-    .map(col => ({ ...col, label: t(col.column) ?? col.label ?? col.key })), [tableColumns, t]);
   const gridView = useGridView({
     spec: windowName,
     entity,

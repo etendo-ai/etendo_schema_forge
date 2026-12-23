@@ -45,7 +45,9 @@ const REPORT_ID = 'tax-report';
 
 function loadMiddleware() {
   let handler;
-  reportApiPlugin().configureServer({ middlewares: { use: (fn) => { handler = fn; } } });
+  reportApiPlugin({
+    jsreportUrl: 'http://jsreport:5488', jsreportUsername: 'service', jsreportPassword: 'fixture',
+  }).configureServer({ middlewares: { use: (fn) => { handler = fn; } } });
   return handler;
 }
 
@@ -162,7 +164,7 @@ describe('report-api meta.isInteractive (ETP-5013)', () => {
         if (String(url).includes('/sws/go/session')) return sessionResponse();
         if (String(url).includes('/api/report')) {
           capturedBody = JSON.parse(init.body);
-          return { ok: true, status: 200, headers: { get: () => 'application/pdf' }, arrayBuffer: async () => new ArrayBuffer(0), text: async () => '' };
+          return { ok: true, status: 200, headers: { get: () => 'application/pdf' }, arrayBuffer: async () => Buffer.from('%PDF-fixture'), text: async () => '' };
         }
         return originalFetchFn ? originalFetchFn(url, init) : { ok: true, status: 200, json: async () => ({ response: { data: [], meta: {} } }) };
       };
@@ -184,7 +186,7 @@ describe('report-api meta.isInteractive (ETP-5013)', () => {
         if (String(url).includes('/sws/go/session')) return sessionResponse();
         if (String(url).includes('/api/report')) {
           capturedBody = JSON.parse(init.body);
-          return { ok: true, status: 200, headers: { get: () => 'application/vnd.ms-excel' }, arrayBuffer: async () => new ArrayBuffer(0), text: async () => '' };
+          return { ok: true, status: 200, headers: { get: () => 'application/vnd.ms-excel' }, arrayBuffer: async () => Buffer.from('PK\x03\x04fixture'), text: async () => '' };
         }
         return { ok: true, status: 200, json: async () => ({ response: { data: [], meta: {} } }) };
       };

@@ -60,6 +60,28 @@ if [ "$SUITE" != "mocked" ] && [ -n "${E2E_USER:-}" ] && [ -z "${E2E_PASSWORD:-}
   exit 1
 fi
 
+# Use the same published pin as Vite unless the developer explicitly opts
+# into the sibling checkout. Fail before starting servers or changing ports.
+REQUIRE_PRINTABLES=0
+if [[ "$SUITE" != "mocked" && ( -z "$FILES" || "$FILES" == *printable* ) ]]; then
+  REQUIRE_PRINTABLES=1
+  if ! (cd "$REPO_DIR" && node --input-type=module <<'NODE'
+import { loadReportCli } from './tools/app-shell/vite-plugins/report-cli.js';
+const required = ['jsreport-client', 'report-documents', 'report-printables', 'printable-request'];
+try {
+  await Promise.all(required.map(loadReportCli));
+} catch (err) {
+  console.error(`Cannot load the secure report service: ${err.message.split('\n')[0]}`);
+  process.exitCode = 1;
+}
+NODE
+  ); then
+    echo "Install the published CLI pin with secure report support before running integration tests." >&2
+    echo "For local development only, set LOCAL_CORE=1 with a matching ../schema_forge_core checkout or SCHEMA_FORGE_CORE path." >&2
+    exit 1
+  fi
+fi
+
 PREVIEW_PID=""
 JSREPORT_STARTED_BY_US=0
 cleanup() {
@@ -83,31 +105,40 @@ cleanup() {
 }
 trap cleanup EXIT
 
-# jsreport renders every document printable (invoice, order, shipment…). The app
-# reaches it through vite's `/jsreport` proxy, whose target is a fixed
-# http://localhost:5488 in BOTH the dev and the preview block of vite.config.js.
-# That fixed address is exactly what lets local and CI share this code path with
-# no env var and no per-environment branch: locally the compose container
-# publishes 5488 on the host, and in CI the Jenkins agent runs jsreport as a
-# sidecar in the same pod (containers in a pod share a network namespace).
-#
-# Ownership follows the same contract as the preview server above (and
-# playwright.config.js's `reuseExistingServer`): reuse whatever already listens,
-# only tear down what we started.
-JSREPORT_URL="http://127.0.0.1:5488"
-
+# Only the trusted Vite server uses this private loopback service. Generate
+# short-lived credentials for a local run unless the caller provided a pair.
 jsreport_up() {
-  curl -sf -o /dev/null --max-time 2 "$JSREPORT_URL/api/ping" 2>/dev/null
+  node --input-type=module <<'NODE'
+const { JSREPORT_URL, JSREPORT_USERNAME, JSREPORT_PASSWORD } = process.env;
+// /api/ping is public. Verify both sides of the authentication boundary
+// with a fixed, inert response on the local-only renderer.
+const url = JSREPORT_URL + '/api/report';
+const body = JSON.stringify({ template: { engine: 'none', recipe: 'html', content: 'ready' } });
+const check = (headers = {}) => fetch(url, {
+  method: 'POST', body, headers: { 'Content-Type': 'application/json', ...headers },
+  signal: AbortSignal.timeout(5000), redirect: 'manual',
+});
+try {
+  const anonymous = await check();
+  if (anonymous.status !== 401) process.exit(2);
+  const token = Buffer.from(JSREPORT_USERNAME + ':' + JSREPORT_PASSWORD).toString('base64');
+  const res = await check({ Authorization: 'Basic ' + token });
+  process.exit(res.ok && (await res.text()).trim() === 'ready' ? 0 : 2);
+} catch {
+  process.exit(1);
+}
+NODE
 }
 
-# Best-effort provisioning ONLY. This function never aborts the run: deciding
-# that a missing jsreport is fatal belongs to the specs that actually need it,
-# which assert the service and FAIL — they must never skip, or an absent
-# dependency would read as a pass and hide exactly what the spec exists to catch.
+# Renderer setup is mandatory for the printable specs. Targeted unrelated
+# tests can still run without a Docker daemon.
 ensure_jsreport() {
   if jsreport_up; then
-    echo "==> jsreport already listening on ${JSREPORT_URL} — reusing it (left running)"
+    echo "==> Reusing the authenticated local renderer (left running)"
     return 0
+  elif [ "$?" = "2" ]; then
+    echo "Local rendering must reject anonymous requests and accept JSREPORT_USERNAME and JSREPORT_PASSWORD." >&2
+    return 1
   fi
 
   if ! command -v docker >/dev/null 2>&1; then
@@ -147,7 +178,7 @@ ensure_jsreport() {
     fi
     sleep 1
   done
-  echo "⚠️  jsreport started but never answered /api/ping. Last 20 lines of $JSREPORT_LOG:" >&2
+  echo "⚠️  jsreport started but failed the authenticated render check. Last 20 lines of $JSREPORT_LOG:" >&2
   tail -n 20 "$JSREPORT_LOG" >&2
   return 1
 }
@@ -190,6 +221,27 @@ if ! ( cd "$APP_SHELL_DIR" && env ${BUILD_ENV[@]+"${BUILD_ENV[@]}"} npm run buil
   echo "❌ Build failed. Last 40 lines of $BUILD_LOG:" >&2
   tail -n 40 "$BUILD_LOG" >&2
   exit 1
+fi
+
+# Set server-only configuration before Vite loads the preview plugin.
+if [ "$SUITE" != "mocked" ]; then
+  export JSREPORT_PORT="${JSREPORT_PORT:-5488}"
+  if ! [[ "$JSREPORT_PORT" =~ ^[1-9][0-9]{0,4}$ ]] || (( JSREPORT_PORT > 65535 )); then
+    echo "JSREPORT_PORT must be a number between 1 and 65535." >&2
+    exit 1
+  fi
+  export JSREPORT_URL="${JSREPORT_URL:-http://127.0.0.1:$JSREPORT_PORT}"
+  case "$JSREPORT_URL" in
+    "http://127.0.0.1:$JSREPORT_PORT"|"http://localhost:$JSREPORT_PORT") ;;
+    *) echo "Integration tests require a loopback JSREPORT_URL on JSREPORT_PORT." >&2; exit 1 ;;
+  esac
+  if [ -z "${JSREPORT_PASSWORD:-}" ] && [ -z "${JSREPORT_USERNAME:-}" ]; then
+    export JSREPORT_USERNAME=etendo-e2e
+    JSREPORT_PASSWORD="$(openssl rand -hex 32)"
+    export JSREPORT_PASSWORD
+  fi
+  : "${JSREPORT_USERNAME:?Set JSREPORT_USERNAME}" "${JSREPORT_PASSWORD:?Set JSREPORT_PASSWORD}"
+  if ! ensure_jsreport && [ "$REQUIRE_PRINTABLES" = 1 ]; then exit 1; fi
 fi
 
 echo "==> Starting preview server on :${E2E_PORT} (log: tmp/e2e-preview.log)..."
@@ -249,10 +301,6 @@ if [ "$SUITE" != "mocked" ]; then
     echo "   Bring up Tomcat + PostgreSQL (set E2E_BACKEND_URL if your context path differs), then retry." >&2
     exit 1
   fi
-
-  # Printable specs live in the integration suite (mocked specs intercept the
-  # route and need no real service). Non-fatal on purpose — see ensure_jsreport.
-  ensure_jsreport || true
 
   integration_workers="${E2E_WORKERS:-1}"
   integration_note=""

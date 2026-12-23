@@ -109,7 +109,7 @@ Copy-link visibility (ETP-4721): in the grid selection bar, `Copy link` appears 
 - There is no dedicated `return-to-vendor-shipment` browser test in current evidence, though `e2e/tests/flows/posting-badge-status.mocked.spec.js` (ETP-4707) covers the shared posting-badge/status-pill pattern this window uses via its sibling `return-material-receipt`, not via a spec that opens this window's own route. Shared route loading and generic entity data behavior are documented in `docs/generated-custom-windows/app-shell-functional-flows.md`.
 - The generated `ReturnShipmentPage.jsx` includes `AttachmentsTab` in its `customTabs` prop, wired to the `M_InOut` AD table.
 - **ETP-3995 — Related Documents tab i18n**: The generated page file now uses `labelKey: 'relatedDocuments'` in the `customTabs` prop instead of a hardcoded `label: 'Related Documents'` string, so the tab title renders via the active UI language (e.g. "Documentos relacionados" in Spanish) regardless of the browser locale.
-- **ETP-4728 — "Imprimir" button (`print-return-to-vendor-shipment`)**: `DocumentPrintDrawer.jsx` derives the reportId as `print-{windowName}` (`print-return-to-vendor-shipment`), but the matching artifact directory did not exist, so `POST /api/reports/print-return-to-vendor-shipment/render` 404'd on `report-contract.json` and the print action failed with a 500. Added `artifacts/print-return-to-vendor-shipment/{report-contract.json,template.hbs,helpers.js,mock-data.json}`, adapted from `print-goods-shipment` (same `M_InOut`/`M_InOutLine` header+lines shape, no pricing) with the info-grid label changed from "Customer" to "Vendor" to match this window's business partner role. `category: "purchases"` (matching `print-purchase-order`). Validated with the local dev server against a real `M_InOut` record — HTML render returns 200 with header (doc type, document number, vendor, movement date, status) and lines correctly populated.
+- **ETP-4728 — "Imprimir" button (`print-return-to-vendor-shipment`)**: `DocumentPrintDrawer.jsx` then derived the reportId as `print-{windowName}` (`print-return-to-vendor-shipment`), but the matching artifact directory did not exist, so `POST /api/reports/print-return-to-vendor-shipment/render` 404'd on `report-contract.json` and the print action failed with a 500. Added `artifacts/print-return-to-vendor-shipment/{report-contract.json,template.hbs,helpers.js,mock-data.json}`, adapted from `print-goods-shipment` (same `M_InOut`/`M_InOutLine` header+lines shape, no pricing) with the info-grid label changed from "Customer" to "Vendor" to match this window's business partner role. `category: "purchases"` (matching `print-purchase-order`). Validated with the local dev server against a real `M_InOut` record — HTML render returns 200 with header (doc type, document number, vendor, movement date, status) and lines correctly populated.
 - **ETP-4721 — Copy link**: `tools/app-shell/src/hooks/useCopyLinkAction.js` implements `useCopyLinkAction` (grid selection-bar copy) and `useCopyRecordLinkAction` (detail-topbar copy); `tools/app-shell/src/components/contract-ui/CopyLinkButton.jsx` and `CopyRecordLinkButton.jsx` render the tooltip-wrapped buttons for each context. `tools/app-shell/src/windows/custom/return-to-vendor-shipment/index.jsx` wires the grid action into `bulkActions` and passes `hideLink` to `<ListView>`. **Since ETP-5260**, the detail-topbar button no longer lives in `ConfirmWithCreditButton.jsx` (`topbarRight`) — it moved to `ReturnToVendorShipmentSecondaryActions.jsx` (`topbarSecondary`), left of Save/Confirm; `ConfirmWithCreditButtonBase` stays in `topbarRight`, unaffected.
 - **ETP-4717 — Send-email action removed (superseding ETP-4718's wiring), then RE-ADDED by ETP-5124:** `artifacts/return-to-vendor-shipment/decisions.json` had set `window.sendDocument: { enabled: false }` again, and the generated `ReturnToVendorShipmentPage.jsx` passed `sendDocument={{"enabled":false}}` (instead of the bare, auto-enabled `sendDocument` ETP-4718 left behind) to both the `ListView` and `DetailView` usages. `windows/custom/return-to-vendor-shipment/index.jsx` no longer passed an `emailAction` prop to `ReturnWindowShell.jsx` (nor the `useReturnToVendorPdf`/`useMenuLabel`/`tMenu` wiring that only existed to build it). `ReturnToVendorShipmentPreview.jsx` no longer computed `isSendable` or passed `onEmail` to `buildReturnPreviewContent.jsx`. Root cause: the frontend's `${windowName}-send` contract-name convention (`return-to-vendor-shipment-send`) never matched the backend's registered `ReturnToVendorSendEmailContract.NAME` (`return-to-vendor-send`) — ETP-4718's claim that the contract "already existed" was unverified. QA (Emilio Polliotti) asked for removal, not a name fix; the backend contract itself was untouched by that PR. See the ETP-4717 bullet in Gap assessment for full detail, and the `"Enviar" (Send) wired end-to-end` section below for the ETP-5124 fix that superseded all of this.
 - **ETP-4707**: `artifacts/return-to-vendor-shipment/decisions.json` sets `entities.header.fields.posted` to `readOnly`/`badge: true` with `badgeLabels`/`badgeVariants`, adds `window.menuActions` (`post`) and `window.statusPills` (posted/not-posted), and excludes the raw `etblkpBulkposting` process via `window.processOverrides`. The generated `ReturnToVendorShipmentPage.jsx` shows an empty `processes` array (no more raw "Bulk Posting" button), a `post` entry rendered from `menuActions`, and `extraBadges` includes the `posted` status pill. New/updated field-level (`badge`/`badgeLabels`/`badgeVariants`) and window-level (`statusPills`) reference documentation lives in `docs/decisions-reference.md`.
@@ -135,6 +135,16 @@ its own inline `PrintButton`, gated by `status !== 'DR'`. A separate, unrelated 
 `ConfirmWithCreditButtonBase.jsx` outright: printing for every window is now served exclusively
 by the generic `DetailView.jsx` icon. That left the generic icon with no gate at all on this
 window until the `hidePrintWhen` entry above was added.
+
+## Vendor return PDF — ETP-6775
+
+`ReturnToVendorShipmentPreview.jsx` passes the shipment's last update time and cache settings
+to `useReturnToVendorPdf`. Reopening a non-draft return with a current main `M_InOut` PDF
+reuses that file. For drafts, or if the attachment is missing or stale, the hook calls the
+[authenticated report API](../document-printables.md#authenticated-report-api-etp-6775)
+with the shipment ID and `return-to-vendor-shipment` spec. The standalone
+`generateReturnToVendorPdf` helper uses the same vendor return template.
+After changing a return, check that the preview and download show the updated quantities.
 
 ## "Enviar" (Send) wired end-to-end, including email history — ETP-5124
 
@@ -169,13 +179,10 @@ That gap is now closed:
    documentType: tMenu('Return to Vendor Shipment'), visibleWhen: "@documentStatus@='CO'" }}` to
    `ReturnWindowShell` — the same shape it had transiently under ETP-4718, this time backed by a
    working contract.
-4. **Preview wiring:** `ReturnToVendorShipmentPreview.jsx` again computes
-   `isSendable = shipment.documentStatus === 'CO'` and passes
-   `onEmail: isSendable ? sendModal.openEmailModal : undefined` into `buildReturnPreviewContent`,
-   and now also passes `pdfBlobLoading={pdfLoading}` on `ReceiptSendModal` (the same
-   loading-spinner fix `return-material-receipt` picked up under this same ticket — without it
-   the send modal's PDF preview skips its loading spinner and shows an unpaginated raw-HTML
-   fallback whenever opened before jsreport finishes rendering).
+4. **Preview wiring.** `ReturnToVendorShipmentPreview.jsx` offers Send for completed vendor
+   returns when the user has write access. `ReceiptSendModal` receives the preview's PDF URL
+   and loading state. It waits for the current return's PDF and keeps Send disabled if
+   rendering fails.
 
 **Email history (ETP-5069) added to this window's preview**, matching Sales Invoice/Order/Quotation,
 Goods Shipment and Return Material Receipt: `ReturnDocStatsPanel.jsx` (shared with

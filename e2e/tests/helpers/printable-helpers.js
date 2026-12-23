@@ -4,22 +4,7 @@ import { resolve } from 'node:path';
 import { login } from './auth.js';
 import { waitForDetailReady } from './purchase-helpers.js';
 
-/**
- * Shared helpers for the printable-download specs (sales and purchase flows).
- *
- * A document printable is produced by the app itself and rendered by jsreport:
- * the browser POSTs template + helpers + data inline to `/jsreport/api/report`,
- * so jsreport needs no database and no mounted templates. Only the seven windows
- * in `documentPdfRegistry.js` take that path; every other window's print button
- * resolves to a `print-<window>` artifact served by report-server instead — a
- * different service, and one that is NOT reachable under `vite preview`.
- */
-
-// Reached through vite's `/jsreport` proxy rather than :5488 directly, so the
-// checks below also prove the proxy hop the browser actually uses — not just
-// that some service happens to be listening on the host.
-export const JSREPORT_PING = '/jsreport/api/ping';
-
+// Fresh documents and grid exports must render through the authenticated app API.
 export const PDF_MAGIC = '%PDF-';
 
 export function loadOnboardingCredentials() {
@@ -30,17 +15,7 @@ export function loadOnboardingCredentials() {
   }
 }
 
-/**
- * Log in and assert jsreport is reachable.
- *
- * The precondition is an ASSERTION, never a skip: an absent service that skips
- * reads as a pass, which is exactly the failure these specs exist to catch.
- * `scripts/run-e2e-full.sh` provisions jsreport best-effort; this is what makes
- * its absence loud.
- *
- * @param {import('@playwright/test').Page} page
- */
-export async function loginAndAssertJsreport(page) {
+export async function loginForPrintables(page) {
   const creds = loadOnboardingCredentials();
 
   await test.step('Login', async () => {
@@ -49,16 +24,25 @@ export async function loginAndAssertJsreport(page) {
       password: creds?.password || process.env.E2E_PASSWORD,
     });
   });
+}
 
-  await test.step('jsreport must be reachable (asserted, never skipped)', async () => {
-    const ping = await page.request.get(JSREPORT_PING);
-    expect(
-      ping.ok(),
-      `jsreport must answer ${JSREPORT_PING} (got HTTP ${ping.status()}). It renders every `
-      + `printable, so without it this spec proves nothing. Locally: `
-      + `make report-build && make report-serve-detach. In CI it is the pod's jsreport sidecar.`,
-    ).toBeTruthy();
-  });
+/** Fail on missing report infrastructure, browser template submission or a missing CSRF proof. */
+export async function waitForPrintablePdf(page, kind) {
+  const response = await page.waitForResponse((res) => {
+    const request = res.request();
+    if (new URL(res.url()).pathname !== '/api/reports/printables' || request.method() !== 'POST') return false;
+    const body = request.postDataJSON();
+    return body.kind === kind && body.format === 'pdf';
+  }, { timeout: 60_000 });
+  expect(response.status(), `Authenticated ${kind} rendering failed`).toBe(200);
+  expect(response.headers()['content-type']).toMatch(/^application\/pdf\b/);
+  const request = response.request();
+  expect(Boolean(await request.headerValue('x-go-csrf')), 'Missing report CSRF proof').toBe(true);
+  const allowed = kind === 'document'
+    ? ['kind', 'format', 'spec', 'recordIds', 'settings', 'locale', 'showExchangeRate']
+    : ['kind', 'format', 'spec', 'columns', 'rows', 'meta', 'settings', 'locale'];
+  const keys = Object.keys(request.postDataJSON());
+  expect(keys.filter(key => !allowed.includes(key))).toEqual([]);
 }
 
 /**
@@ -95,10 +79,12 @@ export async function waitUntilCompleted(page, label) {
  * @returns {Promise<number>} size of the downloaded PDF in bytes
  */
 export async function downloadAndAssertPdf(page, label) {
-  await page.getByRole('button', { name: /^(imprimir|print)$/i }).click();
+  await Promise.all([
+    waitForPrintablePdf(page, 'document'),
+    page.getByRole('button', { name: /^(imprimir|print)$/i }).click(),
+  ]);
 
-  // Opening the drawer is what triggers the jsreport render; Download then
-  // saves the blob that render produced.
+  // Opening the drawer renders the document. Download saves the returned blob.
   const downloadBtn = page.getByRole('button', { name: /^(descargar|download)$/i });
   await expect(downloadBtn, `${label}: print drawer should expose a Download button`)
     .toBeVisible({ timeout: 30_000 });

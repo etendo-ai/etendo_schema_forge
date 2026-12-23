@@ -8,11 +8,8 @@
  * @covers tools/app-shell/src/windows/custom/return-to-vendor-shipment/useReturnToVendorPdf.js
  * @covers tools/app-shell/src/windows/custom/return-material-receipt/useReturnReceiptPdf.js
  *
- * The published printable manifest (what the backend fetches to render a completed
- * document server-side) must be exactly what the browser sends to jsreport. These tests
- * capture the browser's real jsreport call and compare the manifest against it, so a
- * template, CSS, helper, chrome or label change that reaches one and not the other fails
- * here instead of producing two different PDFs for one record.
+ * Java consumes the published manifest. The report service reads the same
+ * layout, CSS, helpers and labels, independent of browser-supplied definitions.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
@@ -20,7 +17,9 @@ const { apiFetchMock } = vi.hoisted(() => ({ apiFetchMock: vi.fn() }));
 
 vi.mock('@etendo-ai/app-shell-core/auth/api', () => ({ apiFetch: apiFetchMock }));
 
-import { renderDocumentPdf, buildOrderData } from '../documentPdf.js';
+import { buildOrderData } from '../documentPdf.js';
+import { buildPrintable } from '../../../../../../../templates/reports/printables.js';
+import enUS from '@/locales/en_US.json';
 import {
   buildInvoiceData, buildInvoicePdfLabels, selectInvoiceFiscalQr, INVOICE_PDF_HEADER_EXTRA_PROPERTIES,
 } from '../useInvoicePdf.js';
@@ -60,12 +59,9 @@ function fillHelpers(manifest, { thousandsSeparator, decimalSeparator, rateDecim
     .split(p.rateDecimals).join(String(rateDecimals));
 }
 
-/** What the browser POSTs to /jsreport/api/report for one rendered document. */
-async function captureBrowserPayload(data) {
-  apiFetchMock.mockResolvedValueOnce({ ok: true, blob: () => Promise.resolve(new Blob(['%PDF'])) });
-  await renderDocumentPdf(data);
-  const [, init] = apiFetchMock.mock.calls.at(-1);
-  return JSON.parse(init.body);
+function captureServerPayload(data) {
+  return buildPrintable({ kind: 'document', spec: 'sales-invoice', format: 'pdf', locale: 'es_ES' },
+    { documentData: [data] });
 }
 
 const LABEL_BUILDERS = {
@@ -75,11 +71,11 @@ const LABEL_BUILDERS = {
   'sales-quotation': buildQuotationPdfLabels,
 };
 
-describe('published printable manifest = what the browser sends to jsreport', () => {
+describe('published printable manifest = the report service renderer payload', () => {
   beforeEach(() => apiFetchMock.mockReset());
 
-  it('carries the browser template, css and chrome options byte for byte', async () => {
-    const sent = await captureBrowserPayload({ rateDecimals: 2 });
+  it('carries the server template, css and chrome options byte for byte', async () => {
+    const sent = captureServerPayload({ rateDecimals: 2 });
     const manifest = buildPrintableManifest('sales-invoice', DICTIONARIES);
 
     expect(manifest.template.content).toBe(sent.template.content);
@@ -92,10 +88,10 @@ describe('published printable manifest = what the browser sends to jsreport', ()
   it.each([
     [2, { thousandsSeparator: '.', decimalSeparator: ',' }],
     [6, { thousandsSeparator: '.', decimalSeparator: ',' }],
-  ])('reproduces the browser helpers once its placeholders are filled (rateDecimals=%s)', async (rateDecimals, seps) => {
-    // The browser bakes the instance separators (defaults until /currency-format loads)
+  ])('reproduces the server helpers once its placeholders are filled (rateDecimals=%s)', async (rateDecimals, seps) => {
+    // The report service bakes the instance separators (defaults until /currency-format loads)
     // and the exchange-rate precision into the string; the manifest leaves them as tokens.
-    const sent = await captureBrowserPayload({ rateDecimals });
+    const sent = captureServerPayload({ rateDecimals });
     const manifest = buildPrintableManifest('sales-invoice', DICTIONARIES);
 
     expect(fillHelpers(manifest, { ...seps, rateDecimals })).toBe(sent.template.helpers);
@@ -211,6 +207,25 @@ describe('buildInvoiceData — the shared parity fixture of the server-side port
       etgoTotalDiscount: null, totalDiscountPct: null, totalDiscountAmt: null,
       hasAnyDiscount: true, hasTotalDiscount: false, verifactuQrDataUrl: null,
       ticketbaiQrDataUrl: null, ticketbaiId: null,
+    });
+  });
+
+  // The browser now submits IDs only. Keep the former preview assertions at
+  // the data boundary, mirrored by PrintableDataTest and used by the template.
+  it.each([5, 0])('maps a %i%% line and header discount to the invoice totals', async (discount) => {
+    const net = 500 * (1 - discount / 100);
+    const line = { invoicedQuantity: 5, listPrice: 100, unitPrice: net / 5, etgoDiscount: discount, lineNetAmount: net };
+    const header = { ...HEADER, etgoTotalDiscount: discount, summedLineAmount: net, grandTotalAmount: net };
+    apiFetchMock.mockImplementation(async (url) => {
+      const data = String(url).includes('/header/') ? [header] : String(url).includes('/lines') ? [line] : SESSION;
+      return { ok: true, json: async () => ({ response: { data } }) };
+    });
+    const data = await buildInvoiceData('INV1', '/sws/neo', 'tok');
+    expect(data.lines[0].discount).toBe(discount || null);
+    expect(data).toMatchObject({
+      grossSubtotal: discount ? 500 : null,
+      hasAnyDiscount: Boolean(discount), hasTotalDiscount: Boolean(discount),
+      totalDiscountPct: discount || null, totalDiscountAmt: discount ? -23.75 : null,
     });
   });
 
@@ -348,12 +363,10 @@ describe('buildOrderData / buildQuotationData — the shared parity fixtures of 
 });
 
 /**
- * The movement family (ETP-6013): each hook composes its template from the shared fragments and
- * its own body, and the manifest composes it with movementTemplate(); this proves both give the
- * browser's exact jsreport call. The data fixtures are mirrored by PrintableDataTest's
+ * The movement family uses the same server template on both render paths. The data fixtures are mirrored by PrintableDataTest's
  * movement tests (the Java MovementPrintableData ports).
  */
-describe('movement printables — manifest = the browser call, and the shared data fixtures', () => {
+describe('movement printables — manifest matches the private renderer, and the shared data fixtures', () => {
   const HEADER = {
     documentNo: 'MV-1', movementDate: '2026-10-30', 'businessPartner$_identifier': 'ACME Corp',
     'warehouse$_identifier': 'Main WH', description: 'Fragile', 'partnerAddress$_identifier': 'Elm St 2',
@@ -375,22 +388,17 @@ describe('movement printables — manifest = the browser call, and the shared da
     ['goods-shipment', generateShipmentPdf, getShipmentPdfLabels],
     ['return-to-vendor-shipment', generateReturnToVendorPdf, getReturnToVendorPdfLabels],
     ['return-material-receipt', generateReturnReceiptPdf, getReturnReceiptPdfLabels],
-  ])('%s: the manifest carries the browser template, css, helpers, chrome and labels', async (document, generate, labelsOf) => {
-    serveFixture(HEADER, LINES, {});
-    const calls = [];
-    const original = apiFetchMock.getMockImplementation();
-    apiFetchMock.mockImplementation((url, init) => {
-      if (String(url).includes('/jsreport/api/report')) {
-        calls.push(JSON.parse(init.body));
-        return Promise.resolve({ ok: true, blob: () => Promise.resolve(new Blob(['%PDF'])) });
-      }
-      return original(url, init);
-    });
-
+  ])('%s: the manifest carries the server template, css, helpers, chrome and labels', async (document, generate, labelsOf) => {
+    apiFetchMock.mockResolvedValueOnce(new Response('%PDF', { headers: { 'Content-Type': 'application/pdf' } }));
     await generate('MV1', '/sws/neo/' + document, 'tok', labelsOf(ui));
-
-    const sent = calls.at(-1);
-    const manifest = buildPrintableManifest(document, { en_US: { genericLabels: {} } });
+    const [path, init] = apiFetchMock.mock.calls.at(-1);
+    expect(path).toBe('/api/reports/printables');
+    const request = JSON.parse(init.body);
+    expect(request).toEqual({
+      kind: 'document', format: 'pdf', locale: expect.any(String), spec: document, recordIds: ['MV1'],
+    });
+    const sent = buildPrintable({ ...request, locale: 'en_US' }, { documentData: [HEADER] });
+    const manifest = buildPrintableManifest(document, { en_US: enUS });
     expect(manifest.family).toBe('movement');
     expect(manifest.template.content).toBe(sent.template.content);
     expect(manifest.template.chrome).toEqual(sent.template.chrome);

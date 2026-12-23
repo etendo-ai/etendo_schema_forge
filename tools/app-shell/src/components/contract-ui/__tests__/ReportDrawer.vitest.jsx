@@ -1,5 +1,5 @@
 // @covers tools/app-shell/src/components/contract-ui/ReportDrawer.jsx
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 // Mock i18n hooks. useUI is wrapped in vi.fn() (rather than a bare arrow
@@ -7,8 +7,9 @@ import userEvent from '@testing-library/user-event';
 // a Spanish translator via mockImplementation() and prove the labels reach
 // the jsreport payload — every other describe keeps the default English
 // pass-through (key => key) untouched.
+const identity = vi.hoisted(() => (key) => key);
 vi.mock('@/i18n', () => ({
-  useUI: vi.fn(() => (key) => key),
+  useUI: vi.fn(() => identity),
   useLabel: () => (key) => key,
   useMenuLabel: () => (key) => key,
   useLocale: () => ({}),
@@ -38,7 +39,9 @@ const mockFetch = vi.fn();
 global.fetch = mockFetch;
 
 import { useUI } from '@/i18n';
-import ReportDrawer, { renderViaJsreport, CSV_TEMPLATE } from '../ReportDrawer.jsx';
+import ReportDrawer from '../ReportDrawer.jsx';
+import { buildPrintable } from '../../../../../../templates/reports/printables.js';
+import { buildListingHelpers } from '../../../../../../templates/reports/listingTemplate.js';
 import Handlebars from 'handlebars';
 
 const BASE_PROPS = {
@@ -63,7 +66,7 @@ describe('ReportDrawer', () => {
     vi.clearAllMocks();
     // Default: jsreport not available, API returns empty data
     mockFetch.mockImplementation((url) => {
-      if (url.includes('/jsreport/api/ping')) {
+      if (url.includes('/api/reports/printables')) {
         return Promise.resolve({ ok: false });
       }
       // Data fetch
@@ -85,6 +88,16 @@ describe('ReportDrawer', () => {
       <ReportDrawer {...BASE_PROPS} open={false} />
     );
     expect(container.innerHTML).toBe('');
+  });
+
+  it('sends one column per key and only the displayed row values', async () => {
+    const columns = [...BASE_PROPS.columns, { key: 'grandTotal', label: 'Repeated' }];
+    render(<ReportDrawer {...BASE_PROPS} columns={columns} />);
+    const preview = () => mockFetch.mock.calls.find(([path]) => path === '/api/reports/printables');
+    await waitFor(() => expect(preview()).toBeDefined());
+    const payload = JSON.parse(preview()[1].body);
+    expect(payload.columns).toEqual(BASE_PROPS.columns);
+    expect(payload.rows).toEqual([{ documentNo: 'SO-001', grandTotal: '100,00' }]);
   });
 
   it('renders the report title when open', async () => {
@@ -127,7 +140,7 @@ describe('ReportDrawer', () => {
   it('shows jsreport unavailable banner when jsreport is down', async () => {
     render(<ReportDrawer {...BASE_PROPS} />);
     await waitFor(() => {
-      expect(screen.getByText('jsreportNotAvailableBanner')).toBeInTheDocument();
+      expect(screen.getByText('reportServiceUnavailable')).toBeInTheDocument();
     });
   });
 
@@ -160,28 +173,21 @@ describe('ReportDrawer', () => {
 });
 
 describe('ReportDrawer — ETP-5300 preview re-render regression', () => {
-  // This describe manages its own fetch mock per-test (mockFetchWithJsreport),
+  // This describe manages its own fetch mock per-test (mockReportService),
   // so calls must not accumulate across tests — the top-level describe's
   // beforeEach does not apply here (sibling describe block).
   beforeEach(() => {
     vi.clearAllMocks();
   });
 
-  // Distinct fetch mock from the top-level describe's beforeEach: jsreport must
-  // be reachable (ping ok) AND the render POST ('/jsreport/api/report') must be
-  // separately mocked so it doesn't fall through to the generic "data fetch"
-  // branch, which returns .json() but not .text()/.blob().
-  function mockFetchWithJsreport({ jsreportOk = true } = {}) {
-    mockFetch.mockImplementation((url) => {
-      if (typeof url === 'string' && url.includes('/jsreport/api/ping')) {
-        return Promise.resolve({ ok: jsreportOk });
-      }
-      if (typeof url === 'string' && url.includes('/jsreport/api/report')) {
-        return Promise.resolve({
-          ok: true,
-          text: () => Promise.resolve('<html><body>report</body></html>'),
-          blob: () => Promise.resolve(new Blob(['<html></html>'])),
-        });
+  function mockReportService({ serviceOk = true } = {}) {
+    mockFetch.mockImplementation((url, options) => {
+      if (url === '/api/reports/printables') {
+        if (!serviceOk) return Promise.resolve({ ok: false, status: 503 });
+        if (JSON.parse(options.body).format === 'pdf') {
+          return Promise.resolve(new Response('%PDF', { headers: { 'Content-Type': 'application/pdf' } }));
+        }
+        return Promise.resolve(new Response('<html><body>report</body></html>'));
       }
       // Entity data fetch (fetchAllRecords via apiFetch)
       return Promise.resolve({
@@ -195,18 +201,16 @@ describe('ReportDrawer — ETP-5300 preview re-render regression', () => {
 
   // Number of render/export calls sent to jsreport so far. We assert on this
   // observable side effect rather than iframe DOM content — jsdom's
-  // iframe.onload / contentDocument.write behavior is unreliable in tests (see
-  // ReportDrawer.jsx's iframeShowingBlobRef comment for why the real browser
-  // needs that branch at all).
+  // iframe.onload / contentDocument.write behavior is unreliable in tests.
   function renderCallCount() {
     return mockFetch.mock.calls.filter(
-      ([url]) => typeof url === 'string' && url.includes('/jsreport/api/report')
+      ([url]) => typeof url === 'string' && url.includes('/api/reports/printables')
     ).length;
   }
 
   it('re-clicking the preview button re-renders the report on every click', async () => {
     const user = userEvent.setup();
-    mockFetchWithJsreport();
+    mockReportService();
 
     render(<ReportDrawer {...BASE_PROPS} />);
 
@@ -232,7 +236,7 @@ describe('ReportDrawer — ETP-5300 preview re-render regression', () => {
 
   it('clicking preview when it is already the active format still triggers a re-render', async () => {
     const user = userEvent.setup();
-    mockFetchWithJsreport();
+    mockReportService();
 
     render(<ReportDrawer {...BASE_PROPS} />);
     await waitFor(() => expect(renderCallCount()).toBeGreaterThanOrEqual(1));
@@ -247,9 +251,9 @@ describe('ReportDrawer — ETP-5300 preview re-render regression', () => {
     await waitFor(() => expect(renderCallCount()).toBeGreaterThan(before));
   });
 
-  it('PDF then preview still redisplays the report (iframeShowingBlobRef branch)', async () => {
+  it('PDF then preview still redisplays the report', async () => {
     const user = userEvent.setup();
-    mockFetchWithJsreport();
+    mockReportService();
     URL.createObjectURL = vi.fn(() => 'blob:generated');
     URL.revokeObjectURL = vi.fn();
 
@@ -269,9 +273,50 @@ describe('ReportDrawer — ETP-5300 preview re-render regression', () => {
     await waitFor(() => expect(renderCallCount()).toBeGreaterThan(beforePreview));
   });
 
+  it('does not attach a late listing export to a reopened drawer', async () => {
+    const user = userEvent.setup();
+    mockReportService();
+    URL.createObjectURL = vi.fn(() => 'blob:stale');
+    const { rerender } = render(<ReportDrawer {...BASE_PROPS} />);
+    await waitFor(() => expect(screen.getByText('pdf')).toBeEnabled());
+    let complete;
+    mockFetch.mockImplementationOnce(() => new Promise(resolve => { complete = resolve; }));
+    await user.click(screen.getByText('pdf'));
+    rerender(<ReportDrawer {...BASE_PROPS} open={false} />);
+    rerender(<ReportDrawer {...BASE_PROPS} />);
+    await waitFor(() => expect(screen.getByText('pdf')).toBeEnabled());
+    await act(async () => complete(new Response('%PDF', { headers: { 'Content-Type': 'application/pdf' } })));
+    expect(URL.createObjectURL).not.toHaveBeenCalled();
+  });
+
+  it('releases the PDF when replaced, when switching to HTML and when closed', async () => {
+    const user = userEvent.setup();
+    mockReportService();
+    let index = 0;
+    URL.createObjectURL = vi.fn(() => 'blob:listing-' + ++index);
+    URL.revokeObjectURL = vi.fn();
+    const { rerender } = render(<ReportDrawer {...BASE_PROPS} />);
+    const showPdf = async () => {
+      const pdf = screen.getByText('pdf');
+      await waitFor(() => expect(pdf).toBeEnabled());
+      await user.click(pdf);
+      await waitFor(() => expect(pdf).toBeEnabled());
+    };
+    await showPdf();
+    expect(URL.revokeObjectURL).not.toHaveBeenCalled();
+    await showPdf();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:listing-1');
+    await user.click(screen.getByText('preview'));
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:listing-2');
+    await showPdf();
+    rerender(<ReportDrawer {...BASE_PROPS} open={false} />);
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:listing-3');
+    expect(URL.revokeObjectURL).toHaveBeenCalledTimes(3);
+  });
+
   it('reopening the drawer after switching format resets activeFormat back to preview', async () => {
     const user = userEvent.setup();
-    mockFetchWithJsreport();
+    mockReportService();
 
     const { rerender } = render(<ReportDrawer {...BASE_PROPS} />);
     await waitFor(() => expect(renderCallCount()).toBeGreaterThanOrEqual(1));
@@ -299,13 +344,13 @@ describe('ReportDrawer — ETP-5300 preview re-render regression', () => {
     expect(pdfButtonAfterReopen.className).not.toMatch(/bg-primary/);
   });
 
-  it('clicking preview does not call jsreport when jsreport is unavailable (local HTML fallback)', async () => {
+  it('the offline preview keeps export disabled and retries the authenticated endpoint', async () => {
     const user = userEvent.setup();
-    mockFetchWithJsreport({ jsreportOk: false });
+    mockReportService({ serviceOk: false });
 
     render(<ReportDrawer {...BASE_PROPS} />);
     await waitFor(() => {
-      expect(screen.getByText('jsreportNotAvailableBanner')).toBeInTheDocument();
+      expect(screen.getByText('reportServiceUnavailable')).toBeInTheDocument();
     });
 
     const previewButton = screen.getByText('preview');
@@ -313,30 +358,15 @@ describe('ReportDrawer — ETP-5300 preview re-render regression', () => {
 
     await user.click(previewButton);
 
-    expect(renderCallCount()).toBe(0);
+    expect(renderCallCount()).toBeGreaterThanOrEqual(2);
+    expect(screen.getByRole('button', { name: 'pdf' })).toBeDisabled();
   });
 });
 
 describe('ReportDrawer — embedded jsreport HELPERS_CODE formatCurrency', () => {
-  // HELPERS_CODE is a self-contained Handlebars-helpers string sent directly to
-  // jsreport (same cross-process constraint as templates/reports/helpers — see
-  // buildJsreportHelpersString()'s doc comment). It used to hand-roll its own
-  // en-US formatCurrency; it now builds from the SAME centralized function
-  // every Category D report and document PDF uses — no more per-file copy to
-  // drift out of sync. Source-text assertion (not exported for direct import),
-  // matching this repo's convention for such cases.
-  it('builds helpers from the canonical buildJsreportHelpersString() — no hand-rolled formatCurrency duplicate', async () => {
-    const { readFileSync } = await import('node:fs');
-    const { join, dirname } = await import('node:path');
-    const { fileURLToPath } = await import('node:url');
-    const __dirname = dirname(fileURLToPath(import.meta.url));
-    const src = readFileSync(join(__dirname, '..', 'ReportDrawer.jsx'), 'utf8');
-    expect(src).toMatch(/import\s*\{\s*buildJsreportHelpersString\s*\}\s*from\s*['"][^'"]*report-html-helpers\.js['"]/);
-    expect(src).toMatch(/import\s*\{\s*getCurrencyFormatConfig\s*\}\s*from\s*['"][^'"]*currencyFormatConfig\.js['"]/);
-    expect(src).toMatch(/function buildHelpersCode\(\)\s*\{/);
-    expect(src).toMatch(/buildJsreportHelpersString\(undefined,\s*undefined,\s*getCurrencyFormatConfig\(\)\)/);
-    expect(src).toMatch(/helpers:\s*buildHelpersCode\(\)/);
-    expect(src).not.toMatch(/function formatCurrency\(/);
+  it('uses the canonical helper builder only on the server', async () => {
+    const { buildJsreportHelpersString } = await import('../../../../../../templates/reports/helpers/report-html-helpers.js');
+    expect(buildListingHelpers()).toContain(buildJsreportHelpersString());
   });
 
   it('the resulting HELPERS_CODE actually groups thousands correctly (real function, not a stub)', async () => {
@@ -367,7 +397,7 @@ describe('ReportDrawer — ETP-5300 translated report labels (Lea QA follow-up)'
   // literals in the jsreport payload/template regardless of the app locale.
   // The fix threads `reportLabels` (sourced from `ui()`) into the payload's
   // `data.meta` — asserted here directly on the JSON body sent to
-  // `/jsreport/api/report`, since that is what the server-side Handlebars
+  // `/api/reports/printables`, since that is what the server-side Handlebars
   // template actually reads (the template itself is not executed in jsdom).
   const ES_LABELS = {
     records: 'registros',
@@ -386,10 +416,7 @@ describe('ReportDrawer — ETP-5300 translated report labels (Lea QA follow-up)'
     // contract (see reportLabels' useMemo comment in ReportDrawer.jsx).
     useUI.mockImplementation(() => esUi);
     mockFetch.mockImplementation((url) => {
-      if (typeof url === 'string' && url.includes('/jsreport/api/ping')) {
-        return Promise.resolve({ ok: true });
-      }
-      if (typeof url === 'string' && url.includes('/jsreport/api/report')) {
+      if (typeof url === 'string' && url.includes('/api/reports/printables')) {
         return Promise.resolve({
           ok: true,
           text: () => Promise.resolve('<html><body>report</body></html>'),
@@ -409,12 +436,12 @@ describe('ReportDrawer — ETP-5300 translated report labels (Lea QA follow-up)'
   // affected by this describe's override (clearAllMocks() clears call
   // history but not a previously-set mockImplementation).
   afterEach(() => {
-    useUI.mockImplementation(() => (key) => key);
+    useUI.mockImplementation(() => identity);
   });
 
   function lastReportPayload() {
     const call = mockFetch.mock.calls
-      .filter(([url]) => typeof url === 'string' && url.includes('/jsreport/api/report'))
+      .filter(([url]) => typeof url === 'string' && url.includes('/api/reports/printables'))
       .pop();
     if (!call) return null;
     const [, options] = call;
@@ -426,8 +453,14 @@ describe('ReportDrawer — ETP-5300 translated report labels (Lea QA follow-up)'
 
     await waitFor(() => expect(lastReportPayload()).not.toBeNull());
 
-    const meta = lastReportPayload().data.meta;
-    expect(meta.generatedByLabel).toBe('Generado por Etendo Go');
+    const request = lastReportPayload();
+    expect(request).toEqual({
+      kind: 'listing', format: 'html', spec: 'sales-order', locale: 'es_ES',
+      meta: { title: BASE_PROPS.title, filters: [] },
+      columns: BASE_PROPS.columns, rows: [{ documentNo: 'SO-001', grandTotal: '100,00' }],
+    });
+    const meta = buildPrintable(request).data.meta;
+    expect(meta.generatedByLabel).toBe('Generado por Etendo');
     expect(meta.recordsLabel).toBe('registros');
     expect(meta.totalLabel).toBe('Total');
     expect(meta.filtersLabel).toBe('Filtros');
@@ -441,13 +474,13 @@ describe('ReportDrawer — ETP-5300 translated report labels (Lea QA follow-up)'
 
     await waitFor(() => expect(lastReportPayload()).not.toBeNull());
 
-    expect(lastReportPayload().data.meta.title).toBe('Informe');
+    expect(lastReportPayload().meta.title).toBe('Informe');
   });
 });
 
 // ETP-6719 — the list export follows the UI locale: the payload says which, and the listing template writes
 // typed number cells in Excel and keeps formatCurrency in the PDF.
-describe('ReportDrawer — renderViaJsreport locale and typed Excel cells (ETP-6719)', () => {
+describe('Server-owned listing template — locale and typed Excel cells (ETP-6719)', () => {
   const COLUMNS = [
     { key: 'name', label: 'Name', type: 'string' },
     { key: 'total', label: 'Total', type: 'amount' },
@@ -455,11 +488,10 @@ describe('ReportDrawer — renderViaJsreport locale and typed Excel cells (ETP-6
   ];
   const ROWS = [{ name: 'A', total: -1234.5, qty: 3 }, { name: 'B', total: null, qty: 2.5 }];
 
-  async function render_(recipe) {
-    mockFetch.mockReset();
-    mockFetch.mockResolvedValue({ ok: true });
-    await renderViaJsreport(recipe, 'T', COLUMNS, ROWS, [], {});
-    return JSON.parse(mockFetch.mock.calls[0][1].body);
+  function render_(format, columns = COLUMNS, rows = ROWS) {
+    return buildPrintable({
+      kind: 'listing', format, spec: 'sales-order', locale: 'es_ES', meta: { title: 'T', filters: [] }, columns, rows,
+    });
   }
 
   /** Compiles the exact template + helpers string the payload carries, as jsreport would. */
@@ -472,45 +504,43 @@ describe('ReportDrawer — renderViaJsreport locale and typed Excel cells (ETP-6
   }
 
   it('puts the stored locale, the Excel flag and the numeric column types in meta', async () => {
-    const xlsx = (await render_('html-to-xlsx')).data.meta;
+    const xlsx = (render_('xlsx')).data.meta;
     expect(xlsx.locale).toBe('es_ES');
     expect(xlsx.isXlsx).toBe(true);
     expect(xlsx.numericTypes).toEqual({ number: true, price: true, quantity: true, decimal: true, integer: true });
-    const pdf = (await render_('chrome-pdf')).data.meta;
+    const pdf = (render_('pdf')).data.meta;
     expect(pdf.isXlsx).toBe(false);
-    const csv = (await render_('text')).data.meta;
+    const csv = (render_('csv')).data.meta;
     expect(csv.locale).toBe('es_ES');
   });
 
   it('Excel: amount cells are typed numbers with the #,##0.00 format, an empty amount is a string cell', async () => {
-    const html = compile(await render_('html-to-xlsx'));
+    const html = compile(render_('xlsx'));
     expect(html).toContain('<td class="cell-amount" data-cell-type="number" data-cell-format-str="#,##0.00">-1234.5</td>');
     expect(html).toMatch(/<td class="cell-amount" data-cell-type="string" data-cell-format-str="#,##0\.00"><\/td>/);
     expect(html).not.toContain('1.234,50');
   });
 
   it('Excel: a `number` column is a typed number cell too', async () => {
-    mockFetch.mockReset();
-    mockFetch.mockResolvedValue({ ok: true });
-    await renderViaJsreport('html-to-xlsx', 'T', [{ key: 'n', label: 'N', type: 'number' }], [{ n: -3.5 }], [], {});
-    expect(compile(JSON.parse(mockFetch.mock.calls[0][1].body))).toContain('<td data-cell-type="number">-3.5</td>');
+    const payload = render_('xlsx', [{ key: 'n', label: 'N', type: 'number' }], [{ n: -3.5 }]);
+    expect(compile(payload)).toContain('<td data-cell-type="number">-3.5</td>');
   });
 
   it('Excel: a quantity column is a typed number cell, a text column stays untyped', async () => {
-    const html = compile(await render_('html-to-xlsx'));
+    const html = compile(render_('xlsx'));
     expect(html).toContain('<td data-cell-type="number">3</td>');
     expect(html).toContain('<td data-cell-type="number">2.5</td>');
     expect(html).toContain('<td>A</td>');
   });
 
   it('PDF: the amount keeps going through formatCurrency, with no typed cell', async () => {
-    const html = compile(await render_('chrome-pdf'));
+    const html = compile(render_('pdf'));
     expect(html).toMatch(/<td class="cell-amount">[^<]*1[.,]234[.,]50[^<]*<\/td>/);
     expect(html).not.toContain('data-cell-type');
   });
 
   it('CSV: BOM first, ";" separator and "," decimal for es_ES, amounts at two decimals, negatives not neutralized', async () => {
-    const csv = compile(await render_('text'));
+    const csv = compile(render_('csv'));
     expect(csv.charCodeAt(0)).toBe(0xFEFF);
     expect(csv.slice(1).split('\n')).toEqual(['Name;Total;Qty', 'A;-1234,50;3', 'B;;2,5', '']);
   });
@@ -528,7 +558,7 @@ describe('ReportDrawer — data fetch sort term', () => {
 
   beforeEach(() => {
     vi.clearAllMocks();
-    mockFetch.mockImplementation((url) => Promise.resolve(url.includes('/jsreport/api/ping')
+    mockFetch.mockImplementation((url) => Promise.resolve(url.includes('/api/reports/printables')
       ? { ok: false }
       : { ok: true, json: () => Promise.resolve({ response: { data: [] } }) }));
   });
@@ -580,7 +610,7 @@ describe('ReportDrawer — data fetch sort term', () => {
   ])('sends the same _sortBy and filters on every page past the first batch of 200: %s', async (_name, lastStart, starts) => {
     const page = (n, from) => Array.from({ length: n }, (_, i) => ({ id: `r${from + i}`, documentNo: `D${from + i}` }));
     mockFetch.mockImplementation((url) => {
-      if (url.includes('/jsreport/api/ping')) return Promise.resolve({ ok: false });
+      if (url.includes('/api/reports/printables')) return Promise.resolve({ ok: false });
       const start = Number(new URL(url, 'http://x').searchParams.get('_startRow'));
       const rows = start < lastStart ? page(200, start) : page(7, start);
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: rows } }) });
@@ -627,8 +657,7 @@ describe('ReportDrawer — list filters drive the refetch', () => {
     vi.clearAllMocks();
     listResponses = [];
     mockFetch.mockImplementation((url) => {
-      if (url.includes('/jsreport/api/ping')) return Promise.resolve({ ok: true });
-      if (url.includes('/jsreport/api/report')) {
+      if (url === '/api/reports/printables') {
         return Promise.resolve({ ok: true, text: () => Promise.resolve('<html><body>rendered</body></html>') });
       }
       if (url.includes('_startRow=')) return Promise.resolve(listResponses.shift() ?? ok(['A', 'B']));
@@ -703,53 +732,87 @@ describe('ReportDrawer — cells read as the grid shows them (ETP-6745)', () => 
     ['postedStatusError', 'Subaccount', '—', '40%', '—', 'pill S'],
   ];
 
-  async function renderedBy(jsreportUp) {
-    let payload;
+  // Serves `records` as the list and keeps the body of every render request, by format.
+  function serve(records, { serviceUp = true } = {}) {
+    const sent = {};
     mockFetch.mockImplementation((url, options) => {
-      if (url.includes('/jsreport/api/ping')) return Promise.resolve({ ok: jsreportUp });
-      if (url.includes('/jsreport/api/report')) {
-        payload = JSON.parse(options.body);
-        return Promise.resolve({ ok: true, text: () => Promise.resolve('<html></html>') });
+      if (url === '/api/reports/printables') {
+        const request = JSON.parse(options.body);
+        sent[request.format] = request;
+        return Promise.resolve(serviceUp
+          ? { ok: true, text: () => Promise.resolve('<html></html>'), blob: () => Promise.resolve(new Blob(['x'])) }
+          : { ok: false, status: 503 });
       }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: rows } }) });
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: records } }) });
     });
-    render(<ReportDrawer {...BASE_PROPS} columns={columns} />);
-    const cells = () => [...(screen.getByTitle('Report Preview').contentDocument.querySelectorAll('tbody td'))];
-    await waitFor(() => (jsreportUp ? expect(payload).toBeDefined() : expect(cells()).toHaveLength(12)));
-    return { payload, cells };
+    return sent;
   }
 
-  function compile(payload, template, meta) {
+  // The request each format sends, as the drawer builds it.
+  async function requestsFor(records, shownColumns) {
+    const user = userEvent.setup();
+    URL.createObjectURL = vi.fn(() => 'blob:x');
+    URL.revokeObjectURL = vi.fn();
+    const sent = serve(records);
+    render(<ReportDrawer {...BASE_PROPS} columns={shownColumns} />);
+    await waitFor(() => expect(sent.html).toBeDefined());
+    for (const [format, label] of [['xlsx', 'excel'], ['csv', 'csv']]) {
+      await waitFor(() => expect(screen.getByText(label).closest('button')).toBeEnabled());
+      await user.click(screen.getByText(label));
+      await waitFor(() => expect(sent[format]).toBeDefined());
+    }
+    return sent;
+  }
+
+  // What the report server renders from a request: its own template over the request's data.
+  function serverRender(request) {
+    const { template, data } = buildPrintable(request);
+    const names = [...template.helpers.matchAll(/^function\s+(\w+)\s*\(/gm)].map((m) => m[1]);
+    const helpers = new Function(`${template.helpers}\nreturn { ${names.join(', ')} };`)();
     const hb = Handlebars.create();
-    const names = 'ifCond, csvField, csvNum, csvSep, fixed2, round2, numCellType, formatCurrency, formatDate';
-    // eslint-disable-next-line no-new-func
-    const helpers = new Function(`${payload.template.helpers}; return { ${names} };`)();
     Object.entries(helpers).forEach(([name, fn]) => hb.registerHelper(name, fn));
-    return hb.compile(template)({ ...payload.data, meta: { ...payload.data.meta, ...meta } });
+    return hb.compile(template.content)(data);
   }
 
   const tableText = (html) => [...new DOMParser().parseFromString(html, 'text/html').querySelectorAll('tbody tr')]
     .map(tr => [...tr.querySelectorAll('td')].map(td => td.textContent.trim()));
-
-  it('in the jsreport listing, with typed amounts in Excel and CSV', async () => {
-    const { payload } = await renderedBy(true);
-    expect(tableText(compile(payload, payload.template.content))).toEqual(SHOWN);
-    const xlsx = compile(payload, payload.template.content, { isXlsx: true });
-    expect(tableText(xlsx)[0][4]).toBe('1234.5');
-    expect(xlsx).toContain('data-cell-type="number"');
-    // The stored UI locale is es_ES here: ';' separator and ',' decimal (ETP-6719).
-    const csv = compile(payload, CSV_TEMPLATE).split('\n').slice(1, 3);
-    expect(csv).toEqual([`Not posted;Subaccount;${DATE};0%;1234,50;pill S`, 'postedStatusError;Subaccount;—;40%;;pill S']);
+  const csvLines = (request) => serverRender(request).split('\n').slice(1, -1);
+  const expectScalarCellsPerColumn = (request) => request.rows.forEach((row) => {
+    expect(Object.keys(row)).toEqual(request.columns.map(c => c.key));
+    Object.values(row).forEach(value => expect(['string', 'number']).toContain(typeof value));
   });
 
-  it('in the HTML fallback used without jsreport', async () => {
-    const { cells } = await renderedBy(false);
+  it('in the server listing, with typed amounts in Excel and CSV', async () => {
+    const sent = await requestsFor(rows, columns);
+    Object.values(sent).forEach(expectScalarCellsPerColumn);
+    expect(tableText(serverRender(sent.html))).toEqual(SHOWN);
+    const xlsx = serverRender(sent.xlsx);
+    expect(tableText(xlsx)[0][4]).toBe('1234.5');
+    expect(xlsx).toContain('data-cell-type="number"');
+    expect(csvLines(sent.csv))
+      .toEqual([`Not posted;Subaccount;${DATE};0%;1234,50;pill S`, 'postedStatusError;Subaccount;—;40%;;pill S']);
+  }, 20000);
+
+  it('never turns a resolved "no" into "yes" in the server template', async () => {
+    const sent = serve([{ id: '1', flag: false }, { id: '2', flag: 'Y' }]);
+    render(<ReportDrawer {...BASE_PROPS} columns={[{ key: 'flag', type: 'boolean' }]} />);
+    await waitFor(() => expect(sent.html).toBeDefined());
+    const html = serverRender(sent.html);
+    expect(tableText(html)).toEqual([['no'], ['yes']]);
+    expect(html).toContain('<span class="no">no</span>');
+  });
+
+  it('in the HTML fallback used without the report service', async () => {
+    serve(rows, { serviceUp: false });
+    render(<ReportDrawer {...BASE_PROPS} columns={columns} />);
+    const cells = () => [...(screen.getByTitle('Report Preview').contentDocument.querySelectorAll('tbody td'))];
+    await waitFor(() => expect(cells()).toHaveLength(12));
     expect(cells().map(c => c.textContent)).toEqual(SHOWN.flat());
   });
 
   it('writes a cell with its own words as a number in data files only when the column gives one', async () => {
     const pill = {
-      exportText: (row) => (row.total == null ? 'Paid' : `${row.total} EUR`),
+      exportText: (row) => (row.total == null ? '=Paid' : `${row.total} EUR`),
       exportValue: (row) => row.total,
     };
     const money = [
@@ -757,26 +820,15 @@ describe('ReportDrawer — cells read as the grid shows them (ETP-6745)', () => 
       { key: 'total', type: 'amount', ...pill },
       { key: 'words', type: 'amount', exportText: (row) => `about ${row.total ?? 'nothing'}` },
     ];
-    const values = [{ id: '1', total: -106 }, { id: '2', total: 0 }, { id: '3', total: null }];
-    let payload;
-    mockFetch.mockImplementation((url, options) => {
-      if (url.includes('/jsreport/api/ping')) return Promise.resolve({ ok: true });
-      if (url.includes('/jsreport/api/report')) {
-        payload = JSON.parse(options.body);
-        return Promise.resolve({ ok: true, text: () => Promise.resolve('<html></html>') });
-      }
-      return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: values } }) });
-    });
-    render(<ReportDrawer {...BASE_PROPS} columns={money} />);
-    await waitFor(() => expect(payload).toBeDefined());
+    const sent = await requestsFor([{ id: '1', total: -106 }, { id: '2', total: 0 }, { id: '3', total: null }], money);
 
     const words = ['about -106', 'about 0', 'about nothing'];
-    expect(tableText(compile(payload, payload.template.content)))
-      .toEqual(['-106 EUR', '0 EUR', 'Paid'].map((t, i) => [t, t, words[i]]));
-    const xlsx = compile(payload, payload.template.content, { isXlsx: true });
-    expect(tableText(xlsx)).toEqual([['-106', '-106', words[0]], ['0', '0', words[1]], ['Paid', 'Paid', words[2]]]);
+    expect(tableText(serverRender(sent.html)))
+      .toEqual(['-106 EUR', '0 EUR', '=Paid'].map((t, i) => [t, t, words[i]]));
+    const xlsx = serverRender(sent.xlsx);
+    expect(tableText(xlsx)).toEqual([['-106', '-106', words[0]], ['0', '0', words[1]], ['=Paid', '=Paid', words[2]]]);
     expect(xlsx.match(/data-cell-type="number"/g)).toHaveLength(4);
-    expect(compile(payload, CSV_TEMPLATE).split('\n').slice(1, 4))
-      .toEqual([`-106,00;-106,00;${words[0]}`, `0,00;0,00;${words[1]}`, `Paid;Paid;${words[2]}`]);
-  });
+    expect(csvLines(sent.csv))
+      .toEqual([`-106,00;-106,00;${words[0]}`, `0,00;0,00;${words[1]}`, `'=Paid;'=Paid;${words[2]}`]);
+  }, 20000);
 });
