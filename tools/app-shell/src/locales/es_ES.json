@@ -21488,7 +21488,7 @@
     "productMovementsAllWarehouses": "Todos los almacenes",
     "productMovementsWarehouse": "Almacén",
     "productMovementsQuantity": "Cantidad",
-    "productMovementsCost": "Costo de la transacción",
+    "productMovementsCost": "Coste de la transacción",
     "productMovementsStockAfter": "Stock resultante",
     "productMovementsStockAfterTotalHint": "Stock del producto en todos los almacenes",
     "productMovementsStockAfterWarehouseHint": "Stock del almacén seleccionado",
