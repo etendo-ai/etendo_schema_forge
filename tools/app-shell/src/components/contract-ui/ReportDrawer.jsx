@@ -20,6 +20,7 @@ import { loadCompanyLogo, loadDocTemplateConfig } from '@/windows/custom/shared/
 import { resolveListingCss } from '@/windows/custom/shared/printableStyle.js';
 import { NetworkError } from '@etendo-ai/app-shell-core/auth';
 import { resolveBackendSort } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
+import { ATTR_NON_FILTER_PARAMS } from '@/components/custom-fields/customFieldColumns.js';
 
 // ---------------------------------------------------------------------------
 // jsreport recipe ↔ format mapping
@@ -163,13 +164,22 @@ function printSortBy(sortColumn, sortDirection, columns) {
   return resolveBackendSort(columns?.find(col => col.key === sortColumn) ?? { key: sortColumn }, sortDirection);
 }
 
-async function fetchAllRecords(apiFetch, entity, sortBy) {
+// ETP-6745: the grid's own query (useEntity `buildListQuery`) minus what only shapes the list page, so the
+// print holds the records the list is filtered to. The sort is the print's own `_sortBy`.
+function printFilterQuery(buildListQuery) {
+  const query = new URLSearchParams(buildListQuery?.());
+  for (const key of ['_sortBy', ...ATTR_NON_FILTER_PARAMS]) query.delete(key);
+  return query.toString();
+}
+
+async function fetchAllRecords(apiFetch, entity, sortBy, filterQuery) {
   let allRows = [];
   let start = 0;
   let hasMore = true;
 
   while (hasMore) {
-    const path = `/${entity}?_sortBy=${sortBy}&_startRow=${start}&_endRow=${start + BATCH - 1}`;
+    const rowWindow = `_sortBy=${sortBy}&_startRow=${start}&_endRow=${start + BATCH - 1}`;
+    const path = `/${entity}?${[rowWindow, filterQuery].filter(Boolean).join('&')}`;
     // ETP-5424 — a report export: opts out of apiFetch's default timeout like every other
     // export, so a slow page on a loaded backend fails the report only on a real error.
     const res = await apiFetch(path, { timeout: 0 });
@@ -187,6 +197,19 @@ async function fetchAllRecords(apiFetch, entity, sortBy) {
 // ---------------------------------------------------------------------------
 // Resolve raw API data to display values
 // ---------------------------------------------------------------------------
+// Empties the preview frame. A PDF blob cannot be written over, so that one is navigated away instead.
+function blankReportFrame(iframe, showingBlob) {
+  if (!iframe) return;
+  if (showingBlob) {
+    iframe.src = 'about:blank';
+    return;
+  }
+  try {
+    iframe.contentDocument.open();
+    iframe.contentDocument.close();
+  } catch { /* cross-origin safety */ }
+}
+
 function resolveRows(rawRows, columns) {
   return rawRows.map(row => {
     const resolved = {};
@@ -285,7 +308,7 @@ export async function renderViaJsreport(recipe, title, columns, rows, filters, l
 export default function ReportDrawer({
   open, onClose, windowName, columns, title,
   apiBaseUrl, entity, token, sortColumn, sortDirection,
-  activeFilters, rows: providedRows,
+  activeFilters, rows: providedRows, buildListQuery,
 }) {
   const ui = useUI();
   // ETP-5300 (Lea's QA comment) — every label LISTING_TEMPLATE and the
@@ -320,6 +343,8 @@ export default function ReportDrawer({
   const [listingLogo, setListingLogo] = useState(null);
 
   const apiFetch = useApiFetch(apiBaseUrl);
+  // A string, so the fetch below re-runs only when the filters change.
+  const filterQuery = open ? printFilterQuery(buildListQuery) : '';
 
   // ETP-5988 — the organization's saved list design. Not behind the settings flag (it only hides the
   // page); nothing saved, or a failure, is null: printing a list never depends on this.
@@ -366,9 +391,15 @@ export default function ReportDrawer({
 
     let cancelled = false;
     setFetchingData(true);
+    // Rows of a previous query must never be shown or exported as the current one's, nor its rendering.
+    setReportRows(null);
+    blankReportFrame(iframeRef.current, iframeShowingBlobRef.current);
+    previewHtmlRef.current = '';
+    iframeShowingBlobRef.current = false;
+    setActiveFormat('preview');
     setError(null);
 
-    fetchAllRecords(apiFetch, entity, printSortBy(sortColumn, sortDirection, columns))
+    fetchAllRecords(apiFetch, entity, printSortBy(sortColumn, sortDirection, columns), filterQuery)
       .then(rows => {
         if (cancelled) return;
         const resolved = resolveRows(rows, columns || []);
@@ -382,7 +413,7 @@ export default function ReportDrawer({
       });
 
     return () => { cancelled = true; };
-  }, [open, apiBaseUrl, apiFetch, entity, token, sortColumn, sortDirection, columns, providedRows]);
+  }, [open, apiBaseUrl, apiFetch, entity, token, sortColumn, sortDirection, columns, providedRows, filterQuery]);
 
   // ETP-5300 (Lea's QA comment) — the drawer is never unmounted between opens
   // (ListView always renders it; only `shouldRender` toggles), so `activeFormat`
@@ -417,7 +448,10 @@ export default function ReportDrawer({
   useEffect(() => {
     if (!open || fetchingData || !reportRows || listingConfig === undefined || !iframeRef.current || activeFormat !== 'preview') return;
 
+    // A render still in flight when its rows are replaced must not reach the frame.
+    let stale = false;
     const writeToIframe = (html) => {
+      if (stale) return;
       previewHtmlRef.current = html;
       const iframe = iframeRef.current;
 
@@ -491,6 +525,7 @@ export default function ReportDrawer({
     };
 
     renderPreview();
+    return () => { stale = true; };
   }, [open, fetchingData, reportRows, activeFormat, jsreportAvailable, columns, title, activeFilters, previewNonce, ui, reportLabels, listingConfig, listingLogo]);
 
   const handlePrint = useCallback(() => {

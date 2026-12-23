@@ -574,22 +574,109 @@ describe('ReportDrawer — data fetch sort term', () => {
     expect(await sentSortBy({ sortColumn: 'col', sortDirection, columns: undefined })).toBe(expected);
   });
 
-  it('sends the same _sortBy on every page past the first batch of 200', async () => {
+  it.each([
+    ['a short third page ends the fetch', 400, ['0', '200', '400']],
+    ['endless full pages stop at the 10,000 row cap', Infinity, Array.from({ length: 50 }, (_, i) => String(i * 200))],
+  ])('sends the same _sortBy and filters on every page past the first batch of 200: %s', async (_name, lastStart, starts) => {
     const page = (n, from) => Array.from({ length: n }, (_, i) => ({ id: `r${from + i}`, documentNo: `D${from + i}` }));
     mockFetch.mockImplementation((url) => {
       if (url.includes('/jsreport/api/ping')) return Promise.resolve({ ok: false });
       const start = Number(new URL(url, 'http://x').searchParams.get('_startRow'));
-      const rows = start < 400 ? page(200, start) : page(7, start);
+      const rows = start < lastStart ? page(200, start) : page(7, start);
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: rows } }) });
     });
-    render(<ReportDrawer {...BASE_PROPS} sortColumn="documentNo" sortDirection="desc" />);
-    let pageUrls;
+    render(<ReportDrawer {...BASE_PROPS} sortColumn="documentNo" sortDirection="desc"
+      buildListQuery={() => new URLSearchParams('criteria=%5B1%5D')} />);
+    const total = lastStart === Infinity ? 10000 : 407;
+    await waitFor(() => expect(screen.getByText(`${total} records`)).toBeInTheDocument(), { timeout: 10000 });
+    const params = mockFetch.mock.calls.map(([u]) => u)
+      .filter(u => typeof u === 'string' && u.includes('_startRow='))
+      .map(u => new URL(u, 'http://x').searchParams);
+    expect(params.map(p => p.get('_startRow'))).toEqual(starts);
+    expect(params.map(p => p.get('_sortBy'))).toEqual(starts.map(() => 'documentNo desc'));
+    expect(params.map(p => p.get('criteria'))).toEqual(starts.map(() => '[1]'));
+  }, 20000);
+
+  it('sends the grid filters with its own _sortBy and drops the params that only shape the list page', async () => {
+    const gridQuery = 'criteria=%5B1%5D&active=true&_sortBy=other&attrGrid=true&attrSortDef=x&attrSortDir=asc';
+    render(<ReportDrawer {...BASE_PROPS} buildListQuery={() => new URLSearchParams(gridQuery)} />);
+    let url;
     await waitFor(() => {
-      pageUrls = mockFetch.mock.calls.map(([u]) => u).filter(u => typeof u === 'string' && u.includes('_startRow='));
-      expect(pageUrls).toHaveLength(3);
+      url = mockFetch.mock.calls.map(([u]) => u).find(u => typeof u === 'string' && u.includes('_startRow='));
+      expect(url).toBeDefined();
     });
-    const params = pageUrls.map(u => new URL(u, 'http://x').searchParams);
-    expect(params.map(p => p.get('_startRow'))).toEqual(['0', '200', '400']);
-    expect(params.map(p => p.get('_sortBy'))).toEqual(['documentNo desc', 'documentNo desc', 'documentNo desc']);
+    const params = new URL(url, 'http://x').searchParams;
+    expect([...params.keys()]).toEqual(['_sortBy', '_startRow', '_endRow', 'criteria', 'active']);
+    expect(params.get('criteria')).toBe('[1]');
+    expect(params.get('_sortBy')).toBe('creationDate desc');
+  });
+});
+
+describe('ReportDrawer — list filters drive the refetch', () => {
+  // Stable identities, as ListView's memoised columns are: only the filter query may change.
+  const PROPS = { ...BASE_PROPS, activeFilters: [] };
+  const query = (value) => () => new URLSearchParams({ criteria: value });
+  const ok = (ids) => ({ ok: true, json: () => Promise.resolve({ response: { data: ids.map(id => ({ id, documentNo: id })) } }) });
+  let listResponses;
+
+  const listUrls = () => mockFetch.mock.calls.map(([u]) => u)
+    .filter(u => typeof u === 'string' && u.includes('_startRow='));
+  const exportButtons = () => ['preview', 'pdf', 'excel', 'csv', 'print'].map(k => screen.getByText(k).closest('button'));
+
+  beforeEach(() => {
+    vi.clearAllMocks();
+    listResponses = [];
+    mockFetch.mockImplementation((url) => {
+      if (url.includes('/jsreport/api/ping')) return Promise.resolve({ ok: true });
+      if (url.includes('/jsreport/api/report')) {
+        return Promise.resolve({ ok: true, text: () => Promise.resolve('<html><body>rendered</body></html>') });
+      }
+      if (url.includes('_startRow=')) return Promise.resolve(listResponses.shift() ?? ok(['A', 'B']));
+      return Promise.resolve(ok([]));
+    });
+  });
+
+  it('refetches only when the query output changes, not when the builder is merely recreated', async () => {
+    const { rerender } = render(<ReportDrawer {...PROPS} buildListQuery={query('one')} />);
+    await waitFor(() => expect(screen.getByText('2 records')).toBeInTheDocument());
+
+    rerender(<ReportDrawer {...PROPS} buildListQuery={query('one')} />);
+    await waitFor(() => expect(screen.getByText('excel').closest('button')).not.toBeDisabled());
+    expect(listUrls()).toHaveLength(1);
+
+    listResponses.push(ok(['C']));
+    rerender(<ReportDrawer {...PROPS} buildListQuery={query('two')} />);
+    await waitFor(() => expect(screen.getByText('1 records')).toBeInTheDocument());
+    expect(listUrls().map(u => new URL(u, 'http://x').searchParams.get('criteria'))).toEqual(['one', 'two']);
+  });
+
+  it('drops the previous rows while refetching and keeps exports disabled when that refetch fails', async () => {
+    const frameText = () => screen.getByTitle('Report Preview').contentDocument.documentElement?.textContent ?? '';
+    const { rerender } = render(<ReportDrawer {...PROPS} buildListQuery={query('one')} />);
+    await waitFor(() => exportButtons().forEach(b => expect(b).not.toBeDisabled()));
+    await waitFor(() => expect(frameText()).toContain('rendered'));
+
+    let failRefetch;
+    listResponses.push(new Promise((_resolve, reject) => { failRefetch = reject; }));
+    rerender(<ReportDrawer {...PROPS} buildListQuery={query('two')} />);
+    await waitFor(() => expect(screen.getByText('loadingAllRecords')).toBeInTheDocument());
+    expect(screen.queryByText('2 records')).not.toBeInTheDocument();
+    exportButtons().forEach(b => expect(b).toBeDisabled());
+    expect(frameText()).not.toContain('rendered');
+
+    failRefetch(new Error('boom'));
+    await waitFor(() => expect(screen.queryByText('loadingAllRecords')).not.toBeInTheDocument());
+    expect(screen.queryByText('2 records')).not.toBeInTheDocument();
+    exportButtons().forEach(b => expect(b).toBeDisabled());
+  });
+
+  it('prints the provided rows without fetching, whatever the list query says', async () => {
+    const rows = [{ id: 'P1', documentNo: 'P1' }];
+    const { rerender } = render(<ReportDrawer {...PROPS} rows={rows} buildListQuery={query('one')} />);
+    await waitFor(() => expect(screen.getByText('1 records')).toBeInTheDocument());
+
+    rerender(<ReportDrawer {...PROPS} rows={rows} buildListQuery={query('two')} />);
+    expect(screen.getByText('1 records')).toBeInTheDocument();
+    expect(listUrls()).toEqual([]);
   });
 });

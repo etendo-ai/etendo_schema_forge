@@ -1222,6 +1222,10 @@ export function ListView({
         : columnMinWidthPx({ ...column, headerMinWidthPx }),
     };
   }), [tableColumns, locale, t, gridHeaderFont]);
+  // Memoised: ReportDrawer refetches every page when the identity of its `columns` changes.
+  const printColumns = useMemo(() => tableColumns
+    .filter(col => !col.customFieldId)
+    .map(col => ({ ...col, label: t(col.column) ?? col.label ?? col.key })), [tableColumns, t]);
   const gridView = useGridView({
     spec: windowName,
     entity,
@@ -1957,9 +1961,7 @@ export function ListView({
           open={showReport}
           onClose={() => setShowReport(false)}
           windowName={windowName}
-          columns={tableColumns
-            .filter(col => !col.customFieldId)
-            .map(col => ({ ...col, label: t(col.column) ?? col.label ?? col.key }))}
+          columns={printColumns}
           title={label}
           apiBaseUrl={apiBaseUrl}
           entity={entity}
@@ -1967,6 +1969,7 @@ export function ListView({
           // ETP-6591 — the print fetch sorts only through `_sortBy`, which cannot name a custom field.
           sortColumn={printableSort.sortColumn}
           sortDirection={printableSort.sortDirection}
+          buildListQuery={hook.buildListQuery}
           data-testid="ReportDrawer__620cbc" />
         {quickActionsEnabled && !rowQuickActions?.onDelete && defaultDeleteDialog}
         {bulkDeleteDialog}
