@@ -284,7 +284,8 @@ carries 0 for them.
   incident say so until the invoices using that tax are reviewed, naming the tax when `taxes` is
   present. Generar and the telematic filing then show the usual "resolve the incidents" toast,
   which names no tax: the banner and the Incidencias tab do. Without a rate the figure is only left
-  out of the boxes; the backend sends no rate for exercises before the 2014 design.
+  out of the boxes; the backend sends no rate for exercises before the 2014 design,
+  where a rate the classic report cannot place (such as 0 %) still fails the generation with a 500.
 - **"Ver facturas":** a calculated cell whose box is in the payload's `invoiceBoxes` (the boxes
   filled from invoices — never a derived total like [47]/[64]/[86]/[108]) carries a small receipt
   button that opens the Facturas tab filtered by that box. It overlays the right edge of the cell
