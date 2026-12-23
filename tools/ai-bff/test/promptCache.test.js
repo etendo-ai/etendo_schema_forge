@@ -47,7 +47,7 @@ test('the call options put the second breakpoint on the last message and keep th
 });
 
 test('buildSystemPromptParts: stable + dynamic is exactly buildSystemPrompt; the per-turn context is only in the dynamic part', () => {
-  const options = { mode: 'chat', unifiedSupport: true, nativeSupport: true, roadmapTool: true, codeSearch: true, locale: 'es_ES', appContext: { page: 'Facturas de venta' }, diagnostics: { roadmap: [], issues: [], knownErrors: [{ message: 'ERROR-XYZ-1' }] } };
+  const options = { unifiedSupport: true, nativeSupport: true, roadmapTool: true, codeSearch: true, locale: 'es_ES', appContext: { page: 'Facturas de venta' }, diagnostics: { roadmap: [], issues: [], knownErrors: [{ message: 'ERROR-XYZ-1' }] } };
   const { stable, dynamic } = buildSystemPromptParts(options);
   assert.equal(stable + dynamic, buildSystemPrompt(options));
   const other = buildSystemPromptParts({ ...options, appContext: { page: 'Pedidos' }, diagnostics: null });
@@ -55,8 +55,7 @@ test('buildSystemPromptParts: stable + dynamic is exactly buildSystemPrompt; the
   assert.notEqual(other.dynamic, dynamic);
   assert.ok(dynamic.length > 0);
   assert.ok(!stable.includes('ERROR-XYZ-1'));
-  for (const mode of ['page-help']) assert.equal(buildSystemPromptParts({ mode }).dynamic, '');
-  assert.equal(buildSystemPromptParts({ mode: 'chat' }).dynamic, '');
+  assert.equal(buildSystemPromptParts().dynamic, '');
 });
 
 test('cacheTokens: the SDK count of reads, the raw LiteLLM count of writes', () => {

@@ -2176,3 +2176,7 @@ with the account set and with the account already empty).
 ## Partner accepted on save (ETP-6510)
 
 The sales representative of a customer (`SalesRep_ID`) no longer has to be a customer. Before, NEO refused one that is not on save with 422 `REFERENCE_NOT_ALLOWED`. Rule: `com.etendoerp.go/docs/neo-headless.md`, "The window's direction and the partner role".
+
+## ETP-6787 — Platform users are not offered or listed
+
+The Contacts supervisor drop-down and the Contacts list no longer include the platform (client 0) users (`admin`, `System`, …) for a tenant session. Backend-only (`SupportUserSelectorPolicy`, `SupportUserExclusion` in `com.etendoerp.go`); a contact opened by id still resolves.
