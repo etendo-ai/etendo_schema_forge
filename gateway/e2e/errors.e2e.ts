@@ -75,7 +75,7 @@ describe('write validation', () => {
   it('400 for an invalid country code on an address', async () => {
     const contact = await createContact('country');
     const res = await api('POST', `contacts/${contact.id}/location-address`, {
-      body: resource('contacts-locationAddress', { address_line1: 'x', city_name: 'x', postal_code: '1', country: 'ZZ' }),
+      body: resource('contacts-location-address', { address_line1: 'x', city_name: 'x', postal_code: '1', country: 'ZZ' }),
     });
     expectErrorDocument(res, 400);
     const ok = await createAddress(contact.id); // the same contact accepts a valid code
@@ -107,7 +107,7 @@ describe('error language (Accept-Language)', () => {
       async () => {
         const call = (language: string) => api('POST', `contacts/${contact.id}/location-address`, {
           ...asLanguage(language),
-          body: resource('contacts-locationAddress', { address_line1: 'x', city_name: 'x', postal_code: '1', country: 'ZZ' }),
+          body: resource('contacts-location-address', { address_line1: 'x', city_name: 'x', postal_code: '1', country: 'ZZ' }),
         });
         return [await call('en-US'), await call('es-ES')];
       },
@@ -178,7 +178,7 @@ describe('write-protected key', { skip: READONLY_KEY ? false : 'PUBLIC_API_KEY_R
     const quote = await createQuotation(contactId, addressId, { description: 'initial' });
     quotation = mk('sales-quotation', 'sales-quotation', quote.id);
     const quoteLine = await createQuotationLine(quote.id, productRecord.id);
-    quotationLine = mk(`sales-quotation/${quote.id}/quotation-line`, 'sales-quotation-quotationLine', quoteLine.id);
+    quotationLine = mk(`sales-quotation/${quote.id}/quotation-line`, 'sales-quotation-quotation-line', quoteLine.id);
     const warehouseId = await firstWarehouseId('sales-order');
     const paymentMethodId = await firstPaymentMethodId('sales-order');
     const header = await createDraftOrder('sales-order', { contactId, addressId, warehouseId }, { payment_method: paymentMethodId });

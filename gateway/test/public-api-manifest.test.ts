@@ -102,15 +102,15 @@ test('publishes active on every resource, read-only except the curated product a
 });
 
 test('does not publish Contacts child tabs without explicit public API curation', () => {
-  assert.equal(manifest.entities['contacts-costSalaryCategory'], undefined);
-  assert.equal(manifest.entities['contacts-basicDiscount'], undefined);
+  assert.equal(manifest.entities['contacts-cost-salary-category'], undefined);
+  assert.equal(manifest.entities['contacts-basic-discount'], undefined);
 });
 
 test('publishes exactly the sixteen resources in the agreed V1 scope', () => {
   assert.deepEqual(Object.keys(manifest.entities).sort(), [
-    'contact-category', 'contacts', 'contacts-contact', 'contacts-locationAddress', 'conversion-rates',
+    'contact-category', 'contacts', 'contacts-contact', 'contacts-location-address', 'conversion-rates',
     'product', 'product-category', 'product-costing', 'purchase-order', 'purchase-order-lines',
-    'sales-order', 'sales-order-lines', 'sales-quotation', 'sales-quotation-quotationLine',
+    'sales-order', 'sales-order-lines', 'sales-quotation', 'sales-quotation-quotation-line',
     'tax', 'tax-category',
   ]);
   assert.deepEqual(manifest.entities['product-costing'].operations, ['GET', 'POST', 'PUT', 'DELETE', 'LIST', 'PATCH']);
@@ -118,7 +118,7 @@ test('publishes exactly the sixteen resources in the agreed V1 scope', () => {
     assert.equal(manifest.entities['product-costing'].fields[name]?.direction, 'out', `product-costing.${name} is read-only`);
   }
   assert.deepEqual(Object.keys(manifest.entities).filter((name) => name.startsWith('contacts-')).sort(),
-    ['contacts-contact', 'contacts-locationAddress']);
+    ['contacts-contact', 'contacts-location-address']);
 });
 
 test('publishes tax, tax category and conversion rates read-only, from windows outside the default categories', () => {
@@ -138,7 +138,7 @@ test('publishes tax, tax category and conversion rates read-only, from windows o
   for (const name of ['multiple_rate_by', 'divide_rate_by']) {
     assert.deepEqual(rates[name].dataType, { type: 'number', format: 'double' }, `NEO answers a Rate as a JSON number: ${name}`);
   }
-  for (const lines of ['sales-order-lines', 'purchase-order-lines', 'sales-quotation-quotationLine']) {
+  for (const lines of ['sales-order-lines', 'purchase-order-lines', 'sales-quotation-quotation-line']) {
     const tax = manifest.entities[lines].fields.tax;
     assert.deepEqual(tax.relationship, { resource: 'tax', cardinality: 'one', foreignKey: 'tax' }, `${lines}.tax`);
     assert.equal(tax.direction, 'inout', `${lines}.tax stays writable`);
