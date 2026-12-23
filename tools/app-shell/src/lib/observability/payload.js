@@ -182,7 +182,7 @@ const LIST_EVENT_PROPERTY_VALUES = new Map([
 export const ENUM_EVENT_PROPERTY_VALUES = new Map([
   ['tenant_type', TENANT_TYPE_VALUES],
   // ETP-6557: the copilot surface of a copilot event.
-  ['target', new Set(['agent-chat', 'page-help'])],
+  ['target', new Set(['agent-chat'])],
   // GT-69: a catalog plan's billing interval.
   ['billingInterval', new Set(['month', 'year'])],
 ]);

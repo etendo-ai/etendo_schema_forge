@@ -8,13 +8,8 @@ import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('@ai-sdk/react', async () => {
   const React = await import('react');
-  const idle = () => ({
-    messages: [], status: 'ready', error: undefined, sendMessage: vi.fn(), addToolOutput: vi.fn(),
-    stop: vi.fn(), setMessages: vi.fn(), clearError: vi.fn(), regenerate: vi.fn(),
-  });
   return {
-    useChat: (options) => {
-      if (options.id === 'etendo-go-page-help') return idle();
+    useChat: () => {
       const [messages, setMessages] = React.useState([]);
       const [status, setStatus] = React.useState('ready');
       globalThis.__chat = { setMessages, setStatus };
@@ -65,8 +60,8 @@ const text = (t) => ({ type: 'text', text: t });
 const user = (id, t) => ({ id, role: 'user', parts: [text(t)] });
 const assistant = (id, t) => ({ id, role: 'assistant', parts: [text(t)] });
 
-function setup(onOpenCopilot = vi.fn()) {
-  return renderHook(() => useAiCopilotChat({ onOpenCopilot, menuGroups: [] }));
+function setup() {
+  return renderHook(() => useAiCopilotChat({ onOpenCopilot: vi.fn(), menuGroups: [] }));
 }
 
 /** Script one turn: user message sent, assistant streamed, then the chat settles. */
@@ -230,15 +225,6 @@ describe('copilot_session_started', () => {
   it('an empty message starts nothing', async () => {
     const { result } = setup();
     await act(async () => { await result.current.actions.sendMessage('   '); });
-    expect(events('copilot_session_started')).toHaveLength(0);
-  });
-
-  it('opening from the page-help suggestion tells the panel it is page help', async () => {
-    const onOpenCopilot = vi.fn();
-    const { result } = setup(onOpenCopilot);
-    act(() => { result.current.actions.showPageHelp(); });
-    expect(onOpenCopilot).toHaveBeenCalledWith({ target: 'page-help' });
-    // No suggestion: nothing was sent, so no session started.
     expect(events('copilot_session_started')).toHaveLength(0);
   });
 });

@@ -1604,10 +1604,8 @@ Four backend cuts, in `com.etendoerp.go` (`docs/neo-headless.md` §4.3.7):
 - **`_skipRedundantCallouts: true`** on every import `/batch` request (same wrapper; OCR does not
   send it): within one batch, `SL_TaxCategory_Org` and `SL_Costing_Currency` are not re-run once
   they have been seen proposing only values the row already carries. Opt-in on purpose — a batch
-  without it runs every callout — and the backend kill switch `batch-callout-skip-disabled` turns
-  it off for every batch whatever the request asks (com.etendoerp.go `docs/neo-headless.md`
-  §4.3.7 says how to flip it). The generic import hook sends it, so it covers the two windows that
-  have an import today: product and contacts.
+  without it runs every callout. The generic import hook sends it, so it covers the two windows
+  that have an import today: product and contacts.
 - **Automatic, no client change:** spec/entity/default lookups are answered once per batch.
 
 ## Account selectors — ETP-5681
@@ -1889,3 +1887,7 @@ The product import now validates each text cell against the length the contract 
 ## Public API: `active` is writable — ETP-6823
 
 `entities.product.fields.active` carries `publicApi: { exposed: true, name: "active" }`, so the public API publishes `product.active` writable (`inout`), as the form lets a user deactivate a product (app and API parity, `docs/public-api.md` §2 and §4.10). The rule that refuses the deactivation lives in the database, so it applies to both channels: `M_PRODUCT_TRG` refuses deactivating a product with stock on hand or with ordered or reserved quantity. Through the public API that refusal answers `422 business_rule` with Etendo's message, and the product stays active.
+
+## ETP-6787 — Sales representative does not offer platform users
+
+The Sales representative drop-down no longer lists the platform (client 0) users (`admin`, `System`, …) for a tenant session. A product whose stored sales representative is a platform user keeps showing its label and saves unchanged; only picking such a user anew is refused. Backend-only change in `com.etendoerp.go`.

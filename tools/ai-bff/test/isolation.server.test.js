@@ -264,26 +264,6 @@ test('usage limits: a prompt over the size limit is refused with 413 before any 
   });
 });
 
-test('usage limits: page help has its own larger size cap (the screen DOM), not none', async () => {
-  await withWorld({ unified: false, native: false }, async ({ core, model }) => {
-    Object.assign(core.state, { trial: true, account: 'USERTRIAL3', tenant: 'CLIENTTRIAL3' });
-    const bff = createServer();
-    await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
-    try {
-      const dom = `Screen: ${'{"tag":"button"} '.repeat(2_000)}`; // ~34 KB, over the trial prompt limit
-      const answer = await postChat(bff.address().port, '__Host-go_session=trial-help', dom, SESSION, { mode: 'page-help' });
-      assert.equal(answer.status, 200);
-      const before = model.requests.length;
-      const big = await postChat(bff.address().port, '__Host-go_session=trial-help', `Summarise: ${'abc '.repeat(100_000)}`, SESSION, { mode: 'page-help' });
-      assert.equal(big.status, 413);
-      assert.equal(JSON.parse(big.body).code, 'ai_prompt_too_large');
-      assert.equal(model.requests.length, before, 'no model call for the oversized page-help text');
-    } finally {
-      bff.close();
-    }
-  });
-});
-
 test('usage limits: a body over the size cap gets 413 ai_request_too_large, not a cut connection', async () => {
   await withWorld({ unified: false, native: false }, async ({ core, model }) => {
     Object.assign(core.state, { trial: true, account: 'USERTRIAL4', tenant: 'CLIENTTRIAL4' });
