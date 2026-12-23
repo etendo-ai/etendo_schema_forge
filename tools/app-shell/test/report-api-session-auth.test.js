@@ -37,6 +37,9 @@ import { loadReportCli } from '../vite-plugins/report-cli.js';
 // ETP-6417: the groups render needs a core that carries `report-groups.js` (LOCAL_CORE=1 until it is published).
 const GROUPS_CORE_SKIP = typeof (await loadReportCli('report-groups').catch(() => ({}))).buildRenderGroupsTree !== 'function'
   && 'core without the groups tree (run with LOCAL_CORE=1)';
+// ETP-6942: the same for the groups format as the default of a grouped listing's render.
+const RENDER_DEFAULT_CORE_SKIP = typeof (await loadReportCli('report-query')).resolveRenderParams !== 'function'
+  && 'core without resolveRenderParams (run with LOCAL_CORE=1)';
 
 const PLUGIN_SRC = readFileSync(
   fileURLToPath(new URL('../vite-plugins/report-api.js', import.meta.url)),
@@ -689,11 +692,14 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
     });
 
     it('a NEO report that also declares SQL (ETP-6417) keeps the NEO path and runs no org check for the old viewer', async () => {
-      const res = await render('inventory-stock-report', { orgId: 'FOREIGN' });
+      const res = await render('inventory-stock-report', { orgId: 'FOREIGN', _viewer: 'classic' });
       assert.equal(res.statusCode, 200, String(res.body).slice(0, 300));
       assert.ok(poolQueries.every((q) => !q.includes('ad_isorgincluded')), poolQueries.join('\n'));
-      // A blank expandedNodeIds is what the old viewer sends for a parameter it has no value for: still NEO.
-      const blank = await render('inventory-stock-report', { orgId: 'FOREIGN', expandedNodeIds: '' });
+      const neoBody = JSON.parse(neoCall().init.body);
+      assert.equal(neoBody.orgId, 'FOREIGN');
+      if (!RENDER_DEFAULT_CORE_SKIP) assert.ok(!('_viewer' in neoBody), 'the NEO handler must not get the mark');
+      // A blank expandedNodeIds is what the old viewer sends for a parameter it has no value for: still NEO, because it names itself (ETP-6942).
+      const blank = await render('inventory-stock-report', { orgId: 'FOREIGN', expandedNodeIds: '', _viewer: 'classic' });
       assert.equal(blank.statusCode, 200, String(blank.body).slice(0, 300));
       assert.ok(poolQueries.every((q) => !q.includes('ad_isorgincluded')), poolQueries.join('\n'));
     });
@@ -707,6 +713,16 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       assert.ok(poolQueries.every((q) => q.includes('ad_isorgincluded')), 'report SQL ran after a denied check');
     });
 
+    it('a render of that report that names neither nodes nor viewer runs the org check too, and never calls NEO (ETP-6942)', { skip: RENDER_DEFAULT_CORE_SKIP }, async () => {
+      globalThis.fetch = originalFetch;
+      stubFetch({ roleOrgs: ['O1'] });
+      const res = await render('inventory-stock-report', { orgId: 'FOREIGN' });
+      assert.equal(res.statusCode, 403, String(res.body).slice(0, 300));
+      assert.equal(JSON.parse(res.body).code, 'ORG_ACCESS_DENIED');
+      assert.ok(poolQueries.length > 0 && poolQueries.every((q) => q.includes('ad_isorgincluded')), 'report SQL ran after a denied check');
+      assert.equal(neoCall(), undefined);
+    });
+
     it('runs no org check for a NEO report (nothing reads __ORGID__ there)', async () => {
       const res = await render(NEO_REPORT_ID, { orgId: 'FOREIGN' });
       assert.equal(res.statusCode, 200, String(res.body).slice(0, 300));
@@ -718,7 +734,7 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
   describe('report-api.js source — wiring', () => {
     it('resolves the /query route and the org check from the shared core modules (ETP-6080)', () => {
       // ETP-6417: isGroupsTreeRender / reportAccessId default off / to the requested id until the published core carries them.
-      assert.match(PLUGIN_SRC, /const \{ handleReportQuery, runReportSql(?:, isChartTreeRender = \(\) => false)?(?:, isGroupsTreeRender = \(\) => false)?(?:, reportAccessId = \(_dir, id\) => id)?(?:, invalidDateParam = \(\) => null)? \} = await loadReportCli\('report-query'\)/);
+      assert.match(PLUGIN_SRC, /const \{ handleReportQuery, runReportSql(?:, isChartTreeRender = \(\) => false)?(?:, isGroupsTreeRender = \(\) => false)?(?:, reportAccessId = \(_dir, id\) => id)?(?:, invalidDateParam = \(\) => null)?(?:, resolveRenderParams = \(_dir, _id, params\) => params)? \} = await loadReportCli\('report-query'\)/);
       assert.match(PLUGIN_SRC, /assertReportOrgAccess, assertReportAccess \} = await loadReportCli\('report-auth'\)/);
       const render = PLUGIN_SRC.indexOf("path.match(/^\\/api\\/reports\\/([\\w-]+)\\/render$/)");
       assert.ok(render > 0, 'render route not found');

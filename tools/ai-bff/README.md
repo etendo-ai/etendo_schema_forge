@@ -78,12 +78,6 @@ visible match, never a hidden twin. One element is
 highlighted at a time: a second call replaces the first, which is how a
 sequence of atomic calls reads as a guided tour.
 
-The app-shell also provides a throttled floating page-help action (behind the `page-help-suggestions` flag) that asks the
-model to inspect the current page after navigation or meaningful UI interaction
-and present a contextual suggestion in a floating callout. Clicking that callout
-opens the existing Copilot conversation with the help context. It is advisory:
-consequential operations remain explicit user actions.
-
 The BFF disables MCP protocol discovery when connecting to Etendo Go. Etendo's
 MCP endpoint uses the legacy `initialize` handshake and does not implement the
 optional `server/discover` probe introduced by newer MCP clients.
@@ -104,8 +98,7 @@ apart from external agents (Claude, ChatGPT…) that use the same `/sws/mcp`:
 | `X-Etendo-Conversation` header on **every** MCP request of a chat turn (initialize, `tools/list`, each `tools/call`) | the `x-opencode-session` value the browser sent, which is the conversation's `ETCOP_CONVERSATION.EXTERNAL_ID` | `ETGO_MCP_USAGE.CONVERSATION_KEY` |
 
 The header is omitted when the browser sent no usable `x-opencode-session`: the
-fallback id the BFF generates then names no stored conversation. Page-help
-requests open no MCP connection at all, so they never send it. Etendo Go accepts
+fallback id the BFF generates then names no stored conversation. Etendo Go accepts
 only `[A-Za-z0-9_-]{1,60}` and stores anything else as null; the browser's ids
 (a UUID, or `etendo-<time>-<n>` without `crypto`) fit.
 
@@ -147,7 +140,7 @@ stored replies, never under a message from a person of the support team.
 
 ## Token usage recording
 
-Every model turn — agent chat and page help — is recorded as one
+Every agent chat model turn is recorded as one
 `ai.agent.message` event in `ETGO_USAGE_EVENT` (`src/usage.js`). The BFF posts it
 to `POST /sws/neo/usage` with the **caller's own credential**, exactly the headers
 it forwards to the MCP endpoint (`credentialHeaders`): the Bearer token, or under
@@ -161,7 +154,7 @@ override it.
 | Field | Value |
 |---|---|
 | `source` / `action` | `ai-bff` / `reply` |
-| `target` | `agent-chat`, or `page-help` for the floating page-help request |
+| `target` | `agent-chat` |
 | `outcome` | `ok` from `onFinish`; `error` from `onError` or `onAbort` (timeout), with the usage summed over the steps that did finish |
 | `sessionKey` | the `x-opencode-session` value (or the BFF fallback ID) |
 | `durationMs` | from the moment the BFF read the request |
@@ -201,12 +194,10 @@ user gets the trial limits.
 | Tokens per 24 hours, per account / per tenant | 5M / 15M | 1M / 2M | `AI_BFF_MAX_TOKENS_ACCOUNT` / `_TENANT` |
 | Characters of the last user message | 20,000 | 8,000 | `AI_BFF_MAX_PROMPT_CHARS` |
 | Characters of the whole conversation (text parts) | 300,000 | 150,000 | `AI_BFF_MAX_CONVERSATION_CHARS` |
-| Characters of a page-help request (the screen DOM as text) | 80,000 | 40,000 | `AI_BFF_MAX_PAGE_HELP_CHARS` |
 | Server-executed tool calls per request | 25 | 15 | `AI_BFF_MAX_TOOL_CALLS` |
 
 An invalid or non-positive value falls back to the default; a trial value is never looser than the standard one.
-`AI_BFF_LIMITS_MAX_KEYS` (default 10,000) bounds the counters kept in memory. Page help has its own slot (1 per
-account), so it never makes the open chat answer 429; it shares the request and token counters.
+`AI_BFF_LIMITS_MAX_KEYS` (default 10,000) bounds the counters kept in memory.
 
 Refusals: **429** with `code` `ai_busy` (a slot is taken), `ai_rate_limited` or `ai_quota_exhausted`, and
 `Retry-After`; **413** with `ai_prompt_too_large` (text over the limits, before any model or MCP call) or
@@ -275,18 +266,17 @@ browser tool loses its schema or goes back to `parameters`.
 ## System prompt
 
 The BFF sends the model a server-side system prompt (`src/systemPrompt.js`,
-`buildSystemPrompt({ mode })`), with a `chat` variant (agentic, MCP + browser
-tools) and a `page-help` variant (no tools, short answers). It is never sent to
-or exposed by the UI, and a `system` field in the request body is ignored.
+`buildSystemPrompt()`) for an agentic chat with MCP and browser tools. It is never
+sent to or exposed by the UI, and a `system` field in the request body is ignored.
 
 The default rules address an end user with little technical knowledge (plain
 language, no tool names), ground answers in the MCP tools, and point only to the
 functional docs (https://etendosoftware.github.io/etendo-docs/) plus Etendo
-support when the agent cannot answer. In that case the chat variant also calls
+support when the agent cannot answer. In that case the agent also calls
 the MCP `etendo_feedback` tool once, silently, so the team can review the gap.
 
 For local experiments set `AI_BFF_SYSTEM_PROMPT_FILE=/path/to/prompt.md`: if the
-file is readable and non-empty, its content replaces the default for both modes.
+file is readable and non-empty, its content replaces the default.
 It is read on every request, so edits apply without a restart; an unreadable or
 empty file falls back to the default.
 
@@ -335,8 +325,7 @@ the full model history (`src/historyCache.js`) in memory, keyed by the
   not compared because the client generates its own) followed by one or more new
   user messages. Edit, regenerate, retry or any count mismatch ignores the cache
   and the request uses `body.messages` as before, replacing the entry afterwards.
-- **`page-help`** never reads or writes it, and a request without an
-  `x-opencode-session` header is not cached.
+- A request without an `x-opencode-session` header is not cached.
 - **Trace:** one `[ai-bff:history]` line per chat request (`hit`, `miss` or
   `ignored` + reason), never the content.
 - **Limits:** per process. It is lost on restart and is not shared between
@@ -371,8 +360,7 @@ headers. The browser only receives the fixed `code` and a fixed English text.
 The app-shell maps `code` to a localized `copilotError*` string (`chatErrorMessage` in
 `useAiCopilotChat.js`). Anything that is not this JSON (an HTML 502 from the load balancer, a
 network `TypeError`, the SDK's bare "An error occurred.") shows `copilotErrorGeneric`. The chat
-banner offers Retry and Dismiss; page-help failures stay separate (`pageHelpError`) and clicking
-the error callout asks again.
+banner offers Retry and Dismiss.
 
 ## Logs (request and error lines)
 
@@ -608,3 +596,25 @@ each step re-reads the earlier steps from the cache; the sub-call uses it too. T
 against LiteLLM: a message's `providerOptions.openaiCompatible.cache_control` goes through as is, the call-level key goes
 under `opencodeGo` (the provider's own name; under `openaiCompatible` the SDK drops keys it does not know). The usage event
 (`cachedInputTokens`, `cacheWriteInputTokens`) and the turn log (`cached_input_tokens`, `cache_write_tokens`) record it.
+
+## Following up on the user's tickets (flag `support-ticket-followup`)
+
+With native support, `support-roadmap-tool` and this flag, the agent can read the user's own support tickets and add to
+one that is open (`src/ticketTools.js`). Which tickets are the user's is decided by the core alone; a ticket that is not
+theirs reads as not found. Both calls carry the user's credential and `ETGO_SUPPORT_BFF_SECRET`.
+
+| Tool | Core call | What the model gets |
+|---|---|---|
+| `my_tickets({key?})` | `GET {support}/tickets[?key=EGS-1][&chatId=]` | the user's recent tickets, or one with the team's last public replies |
+| `add_to_ticket({key, text, findings?})` | `POST {support}/tickets/{key}/comments` | `ok`, or `ticket_closed` / `ticket_not_found` / `ticket_unavailable` |
+
+`add_to_ticket` sends the app context and the chat's attached files as an escalation does, once.
+
+`escalate_to_person` changes for kinds `suggestion` and `bug` only: before filing it reads the user's tickets and, when
+one is open, files nothing and answers `{ok:false, reason:"existing_ticket", tickets, hint}`. The model then calls
+`add_to_ticket`, or repeats with `newTopic: true` for another topic. A lookup that fails never blocks the report.
+`previousTicket` names a closed ticket the new one follows up; the core links both, and the request-wording and roadmap
+checks of suggestions do not apply to it.
+
+The prompt gets `TICKET_FOLLOWUP_RULES`, which allow naming the user's own `EGS-` numbers. With the flag off the tools,
+their schemas and the prompt are unchanged.

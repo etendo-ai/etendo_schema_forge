@@ -27,6 +27,28 @@ Every dynamic report renders in one layout, so a design change is made once. Thr
 
 `useReportQuery` waits 300 ms after the last change by default. `DynamicReportView`, `DynamicLedgerView` and `DynamicStockView` pass `debounceMs: 0`: their controls commit explicitly (pick, Enter, click), so the wait only delayed the answer. Keep the default in a view that sends typed text on every key. Quick clicks send one request each: the view aborts the older one and the report server cancels its SQL (`report-query.md` in `schema_forge_core`).
 
+### Answers kept while the report is open (ETP-6601)
+
+The six views pass `cache: true` to `useReportQuery`. Going back to filters already seen answers at once and sends no request.
+
+- **Lifetime.** The answers live in the hook, so they go when the report closes: never shared across reports, roles or companies. It keeps the last 10 answers and 40,000 rows in total (every top-level array counts); the least recently used leaves first.
+- **How old the data is.** `ReportFreshness` (`reportChrome.jsx`) shows "Data as of 10:42" next to the title, with a **Refresh** button. `refresh()` drops every kept answer and sends the current request again; in the account-tree view it also closes the open splits. A view that passes `cache` must render it.
+- **Not cached.** Failed answers, the drill panels, the account splits, the pickers and the exports: they always ask the server. An export can therefore include a posting made after the time on screen.
+- **Telemetry.** An answer from memory also moves `settled`, so `report_filter_applied` is sent with a duration near 0. Do not compare its median with data from before this change.
+
+**Filters applied in the browser.** The Journal and the General Ledger also pass `narrow` (`narrowReport.js`): a filter that only removes loaded lines is applied to a kept answer, with no request.
+
+| Filter | Journal | General Ledger |
+|---|---|---|
+| Document type, entry range | browser | (none) |
+| Account range, account list | browser | browser |
+| Contact, product, project, cost centre | server | server |
+| Period, organization, schema, closing entries | server | server |
+
+- It asks the server when no kept answer covers the new filter (the filter had another value, or something else changed too), above 20,000 loaded lines (`NARROW_MAX_ROWS`), when an account range meets a code that is not all digits (the database orders by locale, JavaScript by character), and when a Journal account range changes on an answer already cut by type.
+- The Journal's dimensions cannot be applied in the browser: its SQL adds lines up after filtering by them, so one loaded row can mix several contacts and the amounts would be wrong. The Ledger's opening rows carry no dimension ids.
+- `narrowReport.js` repeats the outer filters of the two contracts' SQL. Change both together: `narrowReport.vitest.js` fails when those clauses change.
+
 ## How a report joins the engine (ETP-6084)
 
 Two shapes exist. The period engine (P&L and, since ETP-6083, the balance sheet) reads a `report-periods` tree. A **chart-tree** report (Trial Balance) reads the chart of accounts directly; it declares:
@@ -269,7 +291,7 @@ The product picker always lists the **stockable products** (`product-stockable`,
 
 ### Exports
 
-`/render` takes the groups path when the view sends `expandedNodeIds` or `visibleNodeIds` (any other request, the classic viewer's included, keeps the NEO path). It reads the contract's SQL, so the export equals the screen, and uses its own template set (`template-groups.hbs`, `template-groups-excel.hbs`, `template-groups-csv.hbs`), not the report's NEO-row templates.
+`/render` takes the groups path for every request on a `tree: 'groups'` contract (ETP-6942), except the classic viewer's, which names itself with `_viewer: 'classic'` inside `params` (`markClassicViewer` in `dynamicReports.js`; only for a `tree: 'groups'` report, and core removes it before anything reads the params) and keeps the NEO path. A request with `expandedNodeIds` or `visibleNodeIds` prints those rows; one with neither prints the whole tree, and a missing required date is today (core `resolveRenderParams`, `docs/report-query.md` in `schema_forge_core`). It reads the contract's SQL, so the export equals the screen, and uses its own template set (`template-groups.hbs`, `template-groups-excel.hbs`, `template-groups-csv.hbs`), not the report's NEO-row templates.
 
 - **PDF** reads like the screen: filter grid, the **KPI strip** (three cards: stock value, products with stock, products without stock), the collapsed or expanded groups the user sees, the compared date in the header, cost column (headed "Coste", and with a comparison the cost at both dates), "nuevo" / arrows for the variations (no arrow at 0,0 %; a zero change is "—" in Var. % as in Var., in CSV / Excel an empty %), and the **valuation note** under the table.
 - **CSV and XLSX** are **flat, to be filtered and summed** (ETP-6417 CP-34), not a copy of the screen: one line per warehouse x product (`meta.groupsItems`, the answer's items in tree order), whatever the screen has open, with **no group rows, no Total row and no Profundidad / Tipo columns**. Columns: `Almacén` (`Categoría` when the first grouping level is the category, `meta.groupsGroupBy`), `Código`, `Producto`, then following `measure`: without a comparison `Cantidad, Unidad, Coste, Valor` (cost only for `both`); with one `Unidad, Cantidad (fecha), Cantidad (fecha comparada), Var. cantidad, Coste (fecha), Coste (fecha comparada), Valor (fecha), Valor (fecha comparada), Var. valor, Var. % valor`. Numbers are machine format (dot decimal in the file's own locale rule), no cell is a mixed-unit "—" (an item has one unit). `Var. % valor` is a plain number with **one decimal and no % sign** (`fixed1`, `5,1` in Spanish; `0,0` when nothing changed; empty when the compared value is 0). Every CSV text cell goes through `csvField` (CWE-1236); the two cost headers are static label text plus the date and need none. Excel only: the worksheet is named after the report and the header cells carry explicit widths; **autofilter and a frozen header row are not done** (html-to-xlsx has no such option wired in the render path: pending in core).

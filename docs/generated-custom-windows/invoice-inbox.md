@@ -35,16 +35,29 @@ Not in this story:
 ## Organization email (ETP-6522)
 
 The backend `invoice-inbox` flag controls both the window and its email settings API.
+The email card, the **Email history** menu entry and the direct route require Invoice Inbox
+window access, `invoiceInbox` and `isAdminOrClientAdmin`. Without permission the inbox skips
+the mail settings request. Revoking access removes the card and cancels any pending settings read.
+
 The **Receive invoices by email** card beside Upload places **Configure** and **Email history**
-to the right of the title. The actions wrap on narrow screens. When intake is enabled,
-the next line shows only the saved address and **Copy**. **Configure** shows the active
-organization's name and lets an administrator enable intake, edit the alias and manage allowed senders.
+to the right of the title. Both use the same background as **Refresh** at rest and on hover.
+The actions wrap on narrow screens. When intake is enabled, the next line shows only the saved
+address and **Copy**.
+
+**Copy** passes the exact saved address to `navigator.clipboard.writeText`. The card waits for
+the write to finish before showing a single dismissible Inbox toast. Success shows “Email address
+copied.” for 6 seconds. Failure shows “Could not copy the email address.” for 10 seconds.
+Each result replaces the previous copy toast and leaves the card free of status text about copying.
+Only the latest click can report a result. The card ignores a late response if the address changes
+or the card unmounts.
+
+**Configure** shows the active organization's name and lets an administrator enable intake,
+edit the alias and manage allowed senders.
 The server determines the organization for every read. Save includes its ID to reject stale edits after a session switch.
 The domain is fixed. Existing addresses remain in place until Save. Only organizations without an address get a prefilled alias. A saved rename retires the old address.
 Settings → Email History (`/invoice-mail-history`) opens a dedicated administrator page.
 The inbox card links to it. Both locations open the same configuration dialog.
-The menu and route require the Invoice Inbox window, the invoiceInbox capability
-and isAdminOrClientAdmin. The independent Settings page provides a refresh action and 50-row table pages. Each receipt lists sender, date, delivery state and attachment outcomes. The server
+The independent Settings page provides a refresh action and 50-row table pages. Each receipt lists sender, date, delivery state and attachment outcomes. The server
 checks organization access.
 
 The card prompts the administrator to contact support only when intake is enabled and the
@@ -601,7 +614,8 @@ does not stop a batch (per document) and, like `duplicate_invoice`, shows as a n
   different cause and gives "varios motivos, revisa los documentos con errores". Stopping refusals and
   network errors are unchanged.
   **Duration:** the confirm and discard result toasts last 6 s on success and 10 s on warning or error, and
-  carry a close button (`toastOptions` in `InvoiceInboxPage.jsx`). Also (ETP-6843) the toasts of files refused before sending and the
+  carry a close button (`toastOptions` in `invoiceInboxMessages.js`). The same options apply to
+  [email address copies](#organization-email-etp-6522), files refused before sending and the
   "close the panel to upload" notice. Other call sites keep the global default (about 4 s).
 - **Single, from the review panel** (header, ETP-6361: it moved from the footer to the right of the header, before the
   close X, next to "Marcar como revisada"): "Confirmar factura" is enabled on a PENDING_REVIEW or READY
@@ -941,12 +955,21 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
       `postalCode` in the detail (the postal code is never required, so the key `invoiceInboxReviewAddressPostalRequired` is not shown),
       `require: 'any'` and its tail "(al menos uno de: …)" (key `invoiceInboxConfirmFieldsAnyOf`). They are kept so a later backend
       shape needs no SPA release; do not rely on them in QA.
+    - Address texts too long (ETP-6843, QA CP-30b): an OCR-seeded value can exceed its column (street / first line 60, "Segunda línea" 60,
+      number 16, building name 35; the last two only with the structured flag; the inputs cap what is typed, so only a seeded value overflows).
+      `vendorAddressTooLongParts` (trimmed length) paints the field red with "Máximo 60 caracteres (68)" (`invoiceInboxReviewAddressTooLong`), and
+      `withLocalAddressBlocker` adds the local blocker code `addressTooLong` to `validation.missing` (same mechanism as `vendorAddress`: the counter,
+      the banner "Un texto de la dirección es demasiado largo" and `canConfirm` follow, so Confirm stays disabled until it is shortened). It applies to
+      a NEW vendor and to the draft address of a LINKED vendor that has none (`addressCreatable`). The server's own refusal `vendor_address_too_long`
+      (422, `error.fields` keys or `{field, max}` objects) is localized like `vendor_address_incomplete` (the refusal banner and the batch reason; "La dirección del proveedor tiene textos
+      demasiado largos: Calle, Número…"), and a raw "Field(s) exceed maximum length: …"
+      reason (`localizeBackendReason`, key `invoiceInboxAddressTooLongDetail`) is rewritten to that same text, never shown in English.
     - Blocker banner of the `vendorAddress` code: a NEW vendor shows "La dirección del proveedor nuevo está incompleta" /
       "Completa la dirección para poder crear la factura." (`invoiceInboxBlockerVendorAddressIncompleteTitle` / `…Body`); a LINKED vendor
       without address shows the form or the banners of "Vendor already in Etendo without a usable address" above (the original
       `invoiceInboxBlockerVendorAddressBody` "Completa la dirección del proveedor…" stays only for a vendor that is neither new nor linked).
     - "Clave NIF País Residencia" (ETP-6843, `InvoiceInboxReviewTaxIdKey.jsx`, `invoiceInboxTaxIdKey.js`): always shown for a NEW vendor (never for a
-      linked one), as a row right under the NIF/CIF | address row (`invoice-inbox-review-vendor-new-taxidkey`). An editable select over the AD list
+      linked one), as a row ABOVE the NIF/CIF | address row, in both the structured and the flat layout (the identification type is chosen before the number; QA UI-01; `invoice-inbox-review-vendor-new-taxidkey`). The linked vendor's address form (`LinkedVendorAddress`) has no such row. An editable select over the AD list
       `OBTIK_TaxIDKey`: 1 NIF, 2 NOI (IVA intracomunitario), 3 Pasaporte, 4 Documento oficial de identificación expedido por el país, 5 Certificado de
       residencia fiscal, 6 Otro documento probatorio, 7 No censado (locale keys `invoiceInboxReviewTaxIdKey1..7`, label `invoiceInboxReviewFieldTaxIdKey`).
       Prefilled from `vendor.extracted.taxIdKey` (`vendorView().taxIdKey`, "1" when the server sent none or an unknown code); a pick is autosaved as
@@ -994,7 +1017,9 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
       (a new `region` kind) over the same endpoint instead of extracting it. The country id comes from the country picker
       or, for a country known only by name (read from the document, or the default), from a one-off lookup of that name in the
       country selector (`useCountryByName` in `useCountryIdByName.js`, EXACT match only; never a prefix, so a printed "ES" is not
-      "Eslovaquia"; no match leaves the region disabled until the user picks a country). The selector answers `{id, label}` with the label
+      "Eslovaquia"; no match leaves the region disabled until the user picks a country). ETP-6843 (QA UK case): while the SERVER lists the country as missing
+      (`missingDetail.vendorAddress.fields` has `countryName`: the stored text, e.g. a printed `UK`, is not one it resolves) and the person has not
+      picked one, the editable field shows NOT chosen (placeholder, no tick, region disabled) instead of the name the browser reads in the text. The selector answers `{id, label}` with the label
       TRANSLATED to the session language and NO ISO code, so the printed country (an ISO code or a name in any language: "Spain", "Espana",
       "ES", "France") is resolved through its ISO code with the browser's `Intl.DisplayNames` over the languages en/es/fr/de/it/pt/ca/nl
       (`invoiceInboxCountry.js`, only officially assigned ISO 3166-1 codes, a name two countries share is dropped) and the selector is asked

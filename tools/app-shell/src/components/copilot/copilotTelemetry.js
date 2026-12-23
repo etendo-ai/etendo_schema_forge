@@ -12,15 +12,15 @@ export const COPILOT_EVENTS = Object.freeze({
   CORRECTION_NEEDED: OBSERVABILITY_EVENTS.COPILOT_CORRECTION_NEEDED,
 });
 
-/** The chat surface: the agent chat panel, or the floating page-help suggestion. */
-export const COPILOT_TARGETS = Object.freeze({ AGENT_CHAT: 'agent-chat', PAGE_HELP: 'page-help' });
+/** The chat surface: the agent chat panel. */
+export const COPILOT_TARGETS = Object.freeze({ AGENT_CHAT: 'agent-chat' });
 
 /**
  * Sends one copilot event. Only the surface and the conversation id travel, never message text.
  * Telemetry never breaks the chat: a failing provider is swallowed.
  *
  * @param {object} event — one of {@link COPILOT_EVENTS}
- * @param {{target: 'agent-chat'|'page-help', conversationId?: string}} properties
+ * @param {{target: 'agent-chat', conversationId?: string}} properties
  */
 export function trackCopilotEvent(event, { target, conversationId }) {
   try {

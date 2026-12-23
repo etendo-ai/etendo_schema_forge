@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useEnvironmentSwitch } from './useEnvironmentSwitch.js';
-import { isProductiveEnvironment } from '../lib/environmentPresentation.js';
+import { isProductiveTenant } from '../lib/environmentPresentation.js';
 
 /**
  * ETP-5190 — the plan of the environment the user is currently inside.
@@ -31,11 +31,11 @@ export function useTenantPlan() {
     const current = Array.isArray(environments)
       ? environments.find((env) => env?.clientId === currentClientId)
       : undefined;
-    // `isProductiveEnvironment` is the same predicate the switcher badge and the environment
-    // sort use, so "Productivo" in the company switcher and the checklist length can never
-    // disagree about what the plan is.
+    // `isProductiveTenant` is the predicate behind the switcher's badge label, so "Productivo"
+    // there and the checklist length can never disagree. The row's `plan` alone is not enough: it
+    // reads "free" for a productive created with an access pass (ETP-6878).
     if (!current) return { plan: null, loading: false };
-    return { plan: isProductiveEnvironment(current) ? 'productive' : 'free', loading: false };
+    return { plan: isProductiveTenant(current) ? 'productive' : 'free', loading: false };
   }, [environments, loading, currentClientId]);
 }
 

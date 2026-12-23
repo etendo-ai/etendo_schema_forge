@@ -388,6 +388,20 @@ describe('DynamicStockView', () => {
     }
   });
 
+  // ETP-6942: `_viewer: 'classic'` in the params would print the old layout instead of what the screen shows.
+  it('an export names the rows on screen and never the classic viewer', async () => {
+    globalThis.URL.createObjectURL = vi.fn(() => 'blob:x');
+    globalThis.URL.revokeObjectURL = vi.fn();
+    apiFetchMock.mockImplementation((url) => (url.endsWith('/render') ? Promise.resolve({ ok: true, status: 200, blob: () => Promise.resolve(new Blob(['x'])) }) : route(url)));
+    renderView();
+    await screen.findByTestId('DynamicStockTable');
+    fireEvent.click(screen.getByTestId('DynamicReportView__export-pdf'));
+    await waitFor(() => expect(globalThis.URL.createObjectURL).toHaveBeenCalled());
+    const body = bodyOf(apiFetchMock.mock.calls.find(([url]) => url.endsWith('/render')));
+    expect(body.params.visibleNodeIds).toBe('warehouse:W1,warehouse:W1|item:W1:P1');
+    expect(body.params).not.toHaveProperty('_viewer');
+  });
+
   it('on a phone the Concepto column scrolls with the table (sticky only from sm up) so the figures stay reachable', async () => {
     renderView();
     await screen.findByTestId('DynamicStockTable');
@@ -586,8 +600,10 @@ describe('DynamicStockView', () => {
     fireEvent.click(screen.getByTestId('DynamicReportPanel__M_Product_ID'));
     await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ M_Product_ID: 'W1' }));
     expect(JSON.parse(screen.getByTestId('DynamicReportPanel__M_Product_ID').dataset.items)).toHaveLength(1);
+    const sent = stockQueries().length;
     fireEvent.click(screen.getByTestId('DynamicReportView__chipRemove-M_Product_ID'));
-    await waitFor(() => expect(stockQueries().at(-1)).toMatchObject({ M_Product_ID: '' }));
+    await new Promise((r) => { setTimeout(r, 400); }); // past the debounce: a kept answer sends nothing
+    expect(stockQueries()).toHaveLength(sent); // back to the opening params: the kept answer
     expect(JSON.parse(screen.getByTestId('DynamicReportPanel__M_Product_ID').dataset.items)).toBeNull();
   });
 
@@ -1024,9 +1040,9 @@ describe('DynamicStockView telemetry', () => {
     trackMock.mockClear();
     const before = stockQueries().length;
     fireEvent.click(screen.getByTestId('DynamicReportPanel__reset'));
-    await waitFor(() => expect(stockQueries().length).toBeGreaterThan(before));
-    expect(stockQueries().at(-1)).toMatchObject({ includeZeroStock: 'false' });
-    await new Promise((r) => setTimeout(r, 50));
+    expect(screen.getByTestId('DynamicReportPanel__toggle-includeZeroStock')).not.toBeChecked();
+    await new Promise((r) => { setTimeout(r, 400); }); // past the debounce: a kept answer sends nothing
+    expect(stockQueries()).toHaveLength(before); // the opening answer is kept
     expect(eventsNamed('report_filter_applied')).toHaveLength(0);
   });
 
