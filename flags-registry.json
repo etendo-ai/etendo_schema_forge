@@ -2257,6 +2257,20 @@
           "userDocs": "https://help.etendo.ai/primeros-pasos/como-usar-rutinas-con-tu-agente/como-usar-rutinas-con-tu-agente/",
           "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6236?focusedCommentId=152517"
         },
+        "production": {
+          "removalCommits": [
+            {
+              "repo": "com.etendoerp.go",
+              "sha": "3a6a84c060068f3de9636b2b0a771c15e1f89b94"
+            },
+            {
+              "repo": "schema_forge",
+              "sha": "95e4073d90e5e2277ab157f53d80fd01836ce4a8"
+            }
+          ],
+          "deployRun": "https://jenkins-go.etendo.cloud/job/etendo-prod/222/",
+          "liveCheck": "https://etendoproject.atlassian.net/browse/ETP-6794?focusedCommentId=153118"
+        },
         "ticketItems": [
           {
             "id": "remeasure-etp-6600",
