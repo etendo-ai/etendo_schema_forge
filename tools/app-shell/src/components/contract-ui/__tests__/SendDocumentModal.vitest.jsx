@@ -750,6 +750,19 @@ describe('SendDocumentModal — VALIDATION_FAILED reasonCode mapping (ETP-5293)'
     expect(screen.getByRole('status')).not.toHaveTextContent(rawMessage);
   });
 
+  it('maps RECIPIENT_NOT_CONTACT to its translated key, not the raw message', async () => {
+    const rawMessage = "Recipient is not a contact of the document's business partner";
+    await sendWithValidationFailure({
+      reasonCode: 'RECIPIENT_NOT_CONTACT',
+      message: rawMessage,
+    });
+    await waitFor(() => {
+      expect(toast.error).toHaveBeenCalledWith('sendModalErrorRecipientNotContact:{}');
+    });
+    expect(toast.error).not.toHaveBeenCalledWith(rawMessage);
+    expect(screen.getByRole('status')).not.toHaveTextContent(rawMessage);
+  });
+
   it('falls back to the generic validation-failed key for an unmapped reasonCode, not the raw message', async () => {
     // MESSAGE_EDITS_INVALID_TYPE / MESSAGE_EDITS_UNKNOWN_FIELD are not reachable from this UI
     // (they only happen on a malformed raw API call), but the resolver must still degrade

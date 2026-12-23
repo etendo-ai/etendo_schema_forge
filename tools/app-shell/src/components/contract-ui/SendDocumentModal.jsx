@@ -32,6 +32,7 @@ const VALIDATION_REASON_KEYS = {
   MESSAGE_EDITS_MISSING_SUBJECT_OR_MESSAGE: 'sendModalErrorMissingSubjectOrMessage',
   MESSAGE_EDITS_SUBJECT_TOO_LONG: 'sendModalErrorSubjectTooLong',
   MESSAGE_EDITS_MESSAGE_TOO_LONG: 'sendModalErrorMessageTooLong',
+  RECIPIENT_NOT_CONTACT: 'sendModalErrorRecipientNotContact',
 };
 
 function resolveEmailSendErrorMessage(ui, data, documentType) {

@@ -18455,6 +18455,7 @@
     "sendModalErrorMissingSubjectOrMessage": "Please enter a subject or a message.",
     "sendModalErrorSubjectTooLong": "The subject exceeds the maximum of {maxSubjectLength} characters.",
     "sendModalErrorMessageTooLong": "The message exceeds the maximum of {maxMessageLength} characters.",
+    "sendModalErrorRecipientNotContact": "On a trial account you can only send documents to this business partner's contacts or to yourself.",
     "sendModalNoRecipient": "{documentType} has no valid email recipient",
     "sendModalSuppressed": "Email delivery is disabled for this recipient",
     "sendModalUnavailable": "Email sending is temporarily unavailable",
