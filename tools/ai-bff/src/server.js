@@ -659,6 +659,8 @@ export async function handleChat(req, res) {
         userText: lastUserText(body.messages),
         // The chat as sent: a suggestion ticket needs the user's own request in it (suggestionIntent.js).
         uiMessages: body.messages,
+        // What the user's own words leave unclear about that, the base model reads.
+        suggestionCheck: sdkGenerate({ model: provider.chatModel(agentModelId({})) }),
         locale: typeof body.locale === 'string' ? body.locale : undefined,
         baseUrl: supportBaseUrl(mcpUrl),
         attachments: () => (storeKey ? attachmentStore.list(storeKey) : []),
