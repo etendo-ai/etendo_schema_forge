@@ -658,6 +658,21 @@ describe('useEntity — custom-field list params', () => {
     expect(params.has('attrSortDef')).toBe(false);
   });
 
+  // ETP-6766: the NEO query parameter guard refuses `col none` with 400, and a selector's raw value is a UUID.
+  it.each([
+    ['a missing direction', 'documentNo', null, 'documentNo asc'],
+    ['a none direction', 'documentNo', 'none', 'documentNo asc'],
+    ['a selector column ascending', 'partner', 'asc', 'partner$_identifier'],
+    ['a selector column descending', 'partner', 'desc', '-partner$_identifier'],
+  ])('sends a sort term the backend accepts for %s', async (_name, initialSortColumn, initialSortDirection, expected) => {
+    const params = await loadedParams({
+      columnDefs: { partner: { key: 'partner', type: 'selector' } },
+      initialSortColumn,
+      initialSortDirection,
+    });
+    expect(params.getAll('_sortBy')).toEqual([expected]);
+  });
+
   it('asks for attrGrid=true only when enabled', async () => {
     expect((await loadedParams({ attrGrid: true })).get('attrGrid')).toBe('true');
     globalThis.fetch.mockClear();

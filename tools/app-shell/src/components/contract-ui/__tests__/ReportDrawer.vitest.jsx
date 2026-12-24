@@ -56,8 +56,6 @@ const BASE_PROPS = {
   apiBaseUrl: 'http://localhost:8080/etendo/neo',
   entity: 'sales-order',
   token: 'test-token',
-  sortColumn: 'creationDate',
-  sortDirection: 'desc',
   activeFilters: [],
 };
 
@@ -546,62 +544,12 @@ describe('Server-owned listing template — locale and typed Excel cells (ETP-67
   });
 });
 
-// The print fetch sends the same `_sortBy` term the grid sends (resolveBackendSort): one the NEO query parameter guard
-// accepts (`path`, `-path` or `path asc|desc`), never a bare or unknown direction.
-describe('ReportDrawer — data fetch sort term', () => {
-  const SORT_COLUMNS = [
-    ...BASE_PROPS.columns,
-    { key: 'partner', label: 'Partner', type: 'selector' },
-    { key: 'warehouse', label: 'Warehouse', type: 'string', backendSortKey: 'warehouse.name' },
-    { key: 'project', label: 'Project', type: 'string', sortMode: 'identifier' },
-  ];
-
+describe('ReportDrawer — data fetch paging and list query', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     mockFetch.mockImplementation((url) => Promise.resolve(url.includes('/api/reports/printables')
       ? { ok: false }
       : { ok: true, json: () => Promise.resolve({ response: { data: [] } }) }));
-  });
-
-  async function sentSortBy(props) {
-    render(<ReportDrawer {...BASE_PROPS} {...props} />);
-    let url;
-    await waitFor(() => {
-      url = mockFetch.mock.calls.map(([u]) => u).find(u => typeof u === 'string' && u.includes('_startRow='));
-      expect(url).toBeDefined();
-    });
-    return new URL(url, 'http://x').searchParams.get('_sortBy');
-  }
-
-  it.each([
-    ['an undefined direction defaults to asc, like the grid', 'documentNo', undefined, 'documentNo asc'],
-    ['an unknown direction defaults to asc', 'documentNo', 'none', 'documentNo asc'],
-    ['asc', 'documentNo', 'asc', 'documentNo asc'],
-    ['desc', 'documentNo', 'desc', 'documentNo desc'],
-    ['no sort column falls back to newest first', undefined, undefined, 'creationDate desc'],
-    ['no sort column ignores a lone direction', null, 'asc', 'creationDate desc'],
-    ['a selector column sorts by its identifier, desc as a minus prefix', 'partner', 'desc', '-partner$_identifier'],
-  ])('%s', async (_name, sortColumn, sortDirection, expected) => {
-    expect(await sentSortBy({ sortColumn, sortDirection, columns: SORT_COLUMNS })).toBe(expected);
-  });
-
-  it.each([
-    ['a selector column asc sends the bare identifier token', 'partner', 'asc', 'partner$_identifier'],
-    ['an explicit backendSortKey asc sends the bare key', 'warehouse', 'asc', 'warehouse.name'],
-    ['an explicit backendSortKey desc sends the key with a minus prefix', 'warehouse', 'desc', '-warehouse.name'],
-    ['sortMode identifier without a selector type asc sends the bare identifier', 'project', 'asc', 'project$_identifier'],
-    ['sortMode identifier without a selector type desc sends a minus prefix', 'project', 'desc', '-project$_identifier'],
-    ['a sort column missing from columns falls back to its key, asc', 'unlisted', 'asc', 'unlisted asc'],
-    ['a sort column missing from columns falls back to its key, desc', 'unlisted', 'desc', 'unlisted desc'],
-  ])('column metadata: %s', async (_name, sortColumn, sortDirection, expected) => {
-    expect(await sentSortBy({ sortColumn, sortDirection, columns: SORT_COLUMNS })).toBe(expected);
-  });
-
-  it.each([
-    ['asc', 'col asc'],
-    ['desc', 'col desc'],
-  ])('undefined columns fall back to the sort column key (%s)', async (sortDirection, expected) => {
-    expect(await sentSortBy({ sortColumn: 'col', sortDirection, columns: undefined })).toBe(expected);
   });
 
   it.each([
@@ -615,8 +563,8 @@ describe('ReportDrawer — data fetch sort term', () => {
       const rows = start < lastStart ? page(200, start) : page(7, start);
       return Promise.resolve({ ok: true, json: () => Promise.resolve({ response: { data: rows } }) });
     });
-    render(<ReportDrawer {...BASE_PROPS} sortColumn="documentNo" sortDirection="desc"
-      buildListQuery={() => new URLSearchParams('criteria=%5B1%5D')} />);
+    render(<ReportDrawer {...BASE_PROPS}
+      buildListQuery={() => new URLSearchParams('_sortBy=documentNo+desc&criteria=%5B1%5D')} />);
     const total = lastStart === Infinity ? 10000 : 407;
     await waitFor(() => expect(screen.getByText(`${total} records`)).toBeInTheDocument(), { timeout: 10000 });
     const params = mockFetch.mock.calls.map(([u]) => u)
@@ -676,8 +624,8 @@ describe('ReportDrawer — data fetch sort term', () => {
   });
 });
 
-describe('ReportDrawer — list filters drive the refetch', () => {
-  // Stable identities, as ListView's memoised columns are: only the filter query may change.
+describe('ReportDrawer — the list query drives the refetch', () => {
+  // Stable identities, as ListView's memoised columns are: only the list query may change.
   const PROPS = { ...BASE_PROPS, activeFilters: [] };
   const query = (value) => () => new URLSearchParams({ criteria: value });
   const ok = (ids) => ({ ok: true, json: () => Promise.resolve({ response: { data: ids.map(id => ({ id, documentNo: id })) } }) });
@@ -711,6 +659,18 @@ describe('ReportDrawer — list filters drive the refetch', () => {
     rerender(<ReportDrawer {...PROPS} buildListQuery={query('two')} />);
     await waitFor(() => expect(screen.getByText('1 records')).toBeInTheDocument());
     expect(listUrls().map(u => new URL(u, 'http://x').searchParams.get('criteria'))).toEqual(['one', 'two']);
+  });
+
+  it('fetches again with the new order when only the sort of the open list changes', async () => {
+    const sorted = (sortBy) => () => new URLSearchParams({ criteria: 'one', _sortBy: sortBy });
+    const { rerender } = render(<ReportDrawer {...PROPS} buildListQuery={sorted('documentNo asc')} />);
+    await waitFor(() => expect(screen.getByText('2 records')).toBeInTheDocument());
+
+    listResponses.push(ok(['B', 'A', 'C']));
+    rerender(<ReportDrawer {...PROPS} buildListQuery={sorted('documentNo desc')} />);
+    await waitFor(() => expect(screen.getByText('3 records')).toBeInTheDocument());
+    expect(listUrls().map(u => new URL(u, 'http://x').searchParams.get('_sortBy')))
+      .toEqual(['documentNo asc', 'documentNo desc']);
   });
 
   it('drops the previous rows while refetching and keeps exports disabled when that refetch fails', async () => {

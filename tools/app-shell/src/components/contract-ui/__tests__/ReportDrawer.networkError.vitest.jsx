@@ -71,8 +71,6 @@ const BASE_PROPS = {
   apiBaseUrl: 'http://localhost:8080/etendo/neo',
   entity: 'sales-order',
   token: 'test-token',
-  sortColumn: 'creationDate',
-  sortDirection: 'desc',
   activeFilters: [],
 };
 
