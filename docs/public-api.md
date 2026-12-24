@@ -223,8 +223,9 @@ The guard is applied to the whole controller (`core: packages/api-gateway-core/s
 | Input | Result |
 |-------|--------|
 | No `Authorization` header, or one not matching `^Bearer\s+(.+)$` (the word `Bearer` is case-sensitive and at least one whitespace character must follow it) | `401 Missing API key` |
-| Credential that does not split on `:` into a non-empty id and a non-empty secret (only the first two `:`-separated parts are used) | `401 Malformed API key` |
-| Token exchange fails for any reason | `401 Invalid API key` |
+| Credential that does not split on `:` into a non-empty id and a non-empty secret (it splits on the first `:` only, so the secret may contain others) | `401 Malformed API key` |
+| Etendo refuses the credential at the token exchange (it answers `400`, `401` or `403`: unknown or inactive key, wrong secret, or an identity that is not active, [5.6](#56-security-behavior)) | `401 Invalid API key` |
+| The credential cannot be checked (Etendo unreachable, timeout, any other status, or an answer without a token) | `503 Authentication service unavailable`; the key may be valid, so retry later |
 | Token exchange succeeds | The token returned by Etendo is attached to the request and used for the upstream call |
 
 - The credential format is `Authorization: Bearer <clientId>:<clientSecret>`; one or more whitespace characters after `Bearer` are accepted.
@@ -812,7 +813,7 @@ tag (`Content-Language: es-ES`; Etendo answers `es_ES` and the gateway converts 
 gateway raises before Etendo answers (validation, authentication, rate limit, no answer) carries no
 `Content-Language`, and neither does a `502` whose text the gateway writes because Etendo's answer
 was unusable (a lookup Etendo does not serve, a success answer without the record). Etendo's own
-`401` (a revoked or expired key) carries `Vary` but no `Content-Language`: Etendo refuses it before
+`401` (a revoked or expired token, or an identity that is not active) carries `Vary` but no `Content-Language`: Etendo refuses it before
 it knows the user, so it has no language to name. Compare `Content-Language` with what you asked for
 to detect a fallback.
 
@@ -1049,6 +1050,7 @@ Create response (201). `clientSecret` is present only on create and rotate:
 | Missing or invalid authentication | `401` with error code `access_denied` |
 | Inactive or unauthorized role | `403` |
 | Inactive key | Cannot obtain tokens (`401 invalid_client`); its already-issued tokens are refused |
+| Inactive identity: the key's user, role, the user's assignment to that role, the organization or the tenant is not active | Checked by Etendo on every request, so it applies from the next one. An already-issued token is refused with `401 Invalid or expired token`; the gateway then drops it from its cache, and later requests answer `401 Invalid API key`, because the token endpoint answers `401 invalid_client` with the same body as a wrong secret. Nothing is revoked: once every part is active again the same key works again. To retire a key for good, delete it or rotate its secret. |
 | Deleted key | Key and tokens are removed |
 | Wrong secret or unknown client at the token endpoint | `401 invalid_client`, description `Client authentication failed` (same for both) |
 | Requested scope outside the key's scopes | `400 invalid_scope` |
@@ -1186,9 +1188,9 @@ integrator                gateway (Nest)                     Etendo (com.etendoe
 | Step | Behavior |
 |------|----------|
 | `/oauth2/token` request | Accepts a form-encoded body or, when the content type is `application/json`, a JSON body. A `grant_type` other than `client_credentials`, `authorization_code` or `refresh_token` returns `400 unsupported_grant_type`. |
-| `client_credentials` grant | Requires `client_id` and `client_secret` (`400 invalid_request` otherwise). Unknown client or wrong secret returns `401 invalid_client`. An optional `scope` must be a subset of the key's scopes, otherwise `400 invalid_scope`; without `scope`, all the key's valid scopes are granted. The response contains `access_token` (64 hex characters, opaque), `token_type` (`bearer`, lowercase), `expires_in` (3600), `refresh_token` and `scope`. (`go: oauth2/OAuth2Servlet.java`) |
+| `client_credentials` grant | Requires `client_id` and `client_secret` (`400 invalid_request` otherwise). Unknown client, wrong secret or an inactive identity returns `401 invalid_client`. An optional `scope` must be a subset of the key's scopes, otherwise `400 invalid_scope`; without `scope`, all the key's valid scopes are granted. The response contains `access_token` (64 hex characters, opaque), `token_type` (`bearer`, lowercase), `expires_in` (3600), `refresh_token` and `scope`. (`go: oauth2/OAuth2Servlet.java`) |
 | Issued scopes | The private `neo:public-api-*` markers are not valid scopes and are not included in the issued scope. |
-| Token validation | Tokens are stored hashed. `OAuth2Filter.validateToken` looks the hash up and rejects unknown, revoked and expired tokens and tokens of an inactive client. Effective scopes are the token's scopes, otherwise the client's. (`go: oauth2/OAuth2Filter.java`) |
+| Token validation | Tokens are stored hashed. `OAuth2Filter.validateToken` looks the hash up and rejects unknown, revoked and expired tokens and tokens of an inactive client or of an inactive identity ([5.6](#56-security-behavior)). The rule is the same for every OAuth2 token, MCP clients included. Effective scopes are the token's scopes, otherwise the client's. (`go: oauth2/OAuth2Filter.java`) |
 | `/sws/neo/*` authentication | `NeoAuthenticator` delegates to `EnvironmentRequestAuthenticator` under `SurfacePolicy.NEO_API`; the OAuth2 path calls `OAuth2Filter.validateToken` (`go: schemaforge/NeoAuthenticator.java`, `go: auth/EnvironmentRequestAuthenticator.java`). |
 | Scope check | `GET` and `HEAD` require `etendo:read`; every other method requires `etendo:write`. `neo:*` aliases and `etendo:*` are honored, and a token holding the wildcard `etendo:*` or `neo:*` satisfies any required scope. A failed check is refused as unauthenticated (HTTP 401). |
 | Consequence | A key with only `public-api:write` cannot perform `GET` requests. |
@@ -1233,7 +1235,7 @@ Testable statements derived from this document, each linked to its section.
 - [ ] The gateway reads `PUBLIC_API_SCHEMA_PATH`, defaulting to `../public-api/base.v1.json` ([3](#manifest-generate-base-public-api-manifestmjs-to-basev1json))
 
 ### Resource API ([4](#4-public-resource-contract-apiv1))
-- [ ] Missing, malformed and invalid credentials return `401` with the three messages; `bearer` in lowercase and a header without whitespace after `Bearer` return `401 Missing API key` ([4.1](#41-authentication-publicapikeyguard))
+- [ ] Missing, malformed and invalid credentials return `401` with the three messages; when Etendo cannot be reached for the token exchange the answer is `503 Authentication service unavailable`; `bearer` in lowercase and a header without whitespace after `Bearer` return `401 Missing API key` ([4.1](#41-authentication-publicapikeyguard))
 - [ ] Responses contain only manifest fields, under their public names ([4.3](#43-fields-and-fail-closed-filtering))
 - [ ] A write with an unknown or read-only field returns `400` ([4.3](#43-fields-and-fail-closed-filtering))
 - [ ] A relationship key without write direction returns `400` ([4.3](#43-fields-and-fail-closed-filtering))
@@ -1316,6 +1318,7 @@ Testable statements derived from this document, each linked to its section.
 - [ ] A token with `etendo:*` or `neo:*` passes both the read and the write scope checks ([8](#8-authentication-and-token-flow))
 - [ ] Unknown client and wrong secret return `401 invalid_client` ([5.6](#56-security-behavior))
 - [ ] An inactive key cannot mint tokens, and its issued tokens are refused ([5.6](#56-security-behavior))
+- [ ] While the key's user, role, role assignment, organization or tenant is inactive, its issued tokens are refused from the next request and it cannot mint new ones; once reactivated, the same key works again ([5.6](#56-security-behavior))
 - [ ] A `read`-only key can `GET` and is refused on `POST` with `401` ([8](#8-authentication-and-token-flow))
 - [ ] A `write`-only key is refused on `GET` ([8](#8-authentication-and-token-flow))
 - [ ] A requested scope outside the key's scopes returns `400 invalid_scope` ([5.6](#56-security-behavior))
