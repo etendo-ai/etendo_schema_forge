@@ -47,5 +47,11 @@ export function roadmapCheckFor(key, reason, now = Date.now()) {
   return wanted.size === 0 && list.length ? { status: list[list.length - 1].status } : null;
 }
 
+/** The newest lookup of this chat made at or after `since`, whatever its words, or null. */
+export function roadmapCheckSince(key, since) {
+  const entry = ((key && checks.get(key)) || []).findLast(e => e.at >= since);
+  return entry ? { status: entry.status } : null;
+}
+
 /** For tests. */
 export function resetRoadmapChecks() { checks.clear(); }

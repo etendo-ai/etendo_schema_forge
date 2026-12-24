@@ -63,13 +63,21 @@ test.after(() => coreServer.close());
 const text = content => ({ text: content });
 const call = (name, args) => ({ toolCall: { name, args } });
 
-async function scriptedModel(script) {
+async function scriptedModel(script, verdict = false) {
   const requests = [];
+  const checks = [];
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', chunk => { raw += chunk; });
     req.on('end', () => {
       const body = JSON.parse(raw);
+      // The suggestion check (suggestionIntent.js) is the one call that is not streamed: answered apart, not scripted.
+      if (body.stream !== true) {
+        checks.push(body);
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        return res.end(JSON.stringify({ id: 'c0', object: 'chat.completion', created: 0, model: body.model,
+          choices: [{ index: 0, message: { role: 'assistant', content: JSON.stringify({ asked: verdict }) }, finish_reason: 'stop' }] }));
+      }
       requests.push(body);
       const step = script[requests.length - 1] || text('ok');
       const chunk = data => `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 0, model: body.model, ...data })}\n\n`;
@@ -85,7 +93,7 @@ async function scriptedModel(script) {
     });
   });
   await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  return { server, requests, baseURL: `http://127.0.0.1:${server.address().port}/v1` };
+  return { server, requests, checks, baseURL: `http://127.0.0.1:${server.address().port}/v1` };
 }
 
 /** Captures the JSON lines the BFF writes (stdout and stderr) while fn runs. */
@@ -104,9 +112,9 @@ async function captured(fn) {
   return { raw: textOut, lines: textOut.split('\n').filter(Boolean).map(l => JSON.parse(l)) };
 }
 
-async function withTurn({ caps = {}, env = {}, script, user }, run) {
+async function withTurn({ caps = {}, env = {}, script, user, verdict }, run) {
   Object.assign(core, { caps, requests: [] });
-  const model = await scriptedModel(script);
+  const model = await scriptedModel(script, verdict);
   const bff = createServer();
   await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
   const names = ['OPENCODE_API_KEY', 'OPENCODE_BASE_URL', 'AI_BFF_TRACE', 'SUPPORT_STRONG_MODEL', 'ETGO_SUPPORT_BFF_SECRET'];
@@ -191,7 +199,7 @@ test('support-turn-logging: one turn line with chat id, model, duration, finish 
     call('escalate_to_person', { reason: 'Pide cuentas en pesos, ana.privada@cliente.test', kind: 'suggestion' }),
     text('Respuesta-privada-del-agente'),
   ];
-  await withTurn({ user: 'log-on', caps: { supportTurnLogging: true, supportRoadmapTool: true, supportStrongModel: true }, env: { SUPPORT_STRONG_MODEL: STRONG }, script }, async ({ model, logs }) => {
+  await withTurn({ user: 'log-on', verdict: true, caps: { supportTurnLogging: true, supportRoadmapTool: true, supportStrongModel: true }, env: { SUPPORT_STRONG_MODEL: STRONG }, script }, async ({ model, logs }) => {
     const lines = turnLines(logs);
     assert.equal(lines.length, 1, 'exactly one turn line');
     const [line] = lines;
