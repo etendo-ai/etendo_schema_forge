@@ -275,3 +275,17 @@ describe('ChatView', () => {
   });
 
 });
+
+describe('ChatView: messages sent to the support team', () => {
+  it('notes it under the user message that went to the person, and only there', () => {
+    render(<ChatView messages={[
+      { id: '1', role: 'user', text: 'te puedo llamar?', sentToTeam: true },
+      { id: '2', role: 'user', text: '¿cómo creo un cliente?' },
+      { id: '3', role: 'copilot', text: 'Desde Contactos.', sentToTeam: true },
+    ]} />);
+    const notes = screen.getAllByTestId('SentToTeam__61b427');
+    expect(notes).toHaveLength(1);
+    expect(notes[0].textContent).toBe('copilotSentToTeam');
+    expect(notes[0].previousSibling.textContent).toContain('te puedo llamar?');
+  });
+});

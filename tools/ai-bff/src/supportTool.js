@@ -415,25 +415,43 @@ export async function handOffToPerson({ credentialHeaders, sessionKey, baseUrl, 
   const hasText = typeof text === 'string' && text.trim() !== '';
   // A message with only a file is a message too (the core accepts it and says what was attached).
   if (!caseId || (!hasText && !wireFiles.length)) return null;
-  const headers = { ...credentialHeaders, Accept: 'application/json' };
-  const list = await fetchImpl(`${baseUrl}/conversations`, { headers, signal: AbortSignal.timeout(timeoutMs) });
-  if (list.status !== 200) return null;
+  const { conversation } = await readPersonCase({ credentialHeaders, caseId, baseUrl, fetchImpl, timeoutMs });
+  if (!conversation) return null;
+  const sent = await postToCase({ credentialHeaders, caseId, baseUrl, text, wireFiles, fetchImpl, timeoutMs });
+  if (sent.status < 200 || sent.status >= 300) return null;
+  const result = await sent.json().catch(() => null);
+  const person = [...(result?.messages || [])].reverse().find(m => m?.sender === 'human');
+  return { personName: person?.senderName || '' };
+}
+
+/**
+ * The chat's case when a person from support holds it and it is open, else `conversation` null. `failed`: the
+ * core did not answer the list, so nothing is known. `exists`: the chat has a case at all. A network failure rejects.
+ */
+export async function readPersonCase({ credentialHeaders, caseId, baseUrl, fetchImpl = fetch, timeoutMs = 30_000 }) {
+  const list = await fetchImpl(`${baseUrl}/conversations`, {
+    headers: { ...credentialHeaders, Accept: 'application/json' },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (list.status !== 200) return { failed: true, conversation: null };
   const payload = await list.json().catch(() => null);
   const conv = (payload?.conversations || []).find(c => String(c.id).toUpperCase() === caseId);
-  if (!conv || conv.assigneeKind !== 'human' || conv.status === 'closed') return null;
-  const sent = await fetchImpl(`${baseUrl}/conversations/${encodeURIComponent(caseId)}/messages`, {
+  const held = conv && conv.assigneeKind === 'human' && conv.status !== 'closed';
+  return { failed: !payload, conversation: held ? conv : null, exists: Boolean(conv) };
+}
+
+/** Send the user's message (and files, already in wire format) to the case. Returns the raw response. */
+export function postToCase({ credentialHeaders, caseId, baseUrl, text, wireFiles = [], fetchImpl = fetch, timeoutMs = 30_000 }) {
+  const hasText = typeof text === 'string' && text.trim() !== '';
+  return fetchImpl(`${baseUrl}/conversations/${encodeURIComponent(caseId)}/messages`, {
     method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
+    headers: { ...credentialHeaders, Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({
       text: hasText ? text.trim() : '',
       ...(wireFiles.length ? { attachments: wireFiles } : {}),
     }),
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (sent.status < 200 || sent.status >= 300) return null;
-  const result = await sent.json().catch(() => null);
-  const person = [...(result?.messages || [])].reverse().find(m => m?.sender === 'human');
-  return { personName: person?.senderName || '' };
 }
 
 /**
@@ -443,7 +461,7 @@ export async function handOffToPerson({ credentialHeaders, sessionKey, baseUrl, 
  * (the Copilot answers support itself, without ValerIA; the core already reads it off when unified is
  * off). `roadmapTool` (flag `support-roadmap-tool`), `answerQuality` (`support-answer-quality`), `turnLogging`
  * (`support-turn-logging`), `strongModel` (`support-strong-model`) `codeSearch` (`support-code-search`), `userFeatures` (`support-user-features`) and
- * `ticketFollowup` (`support-ticket-followup`) are present, as true, only when on. Any failure reads
+ * `ticketFollowup` (`support-ticket-followup`) and `humanTurns` (`support-human-turns`) are present, as true, only when on. Any failure reads
  * both false (behaviour as before).
  */
 export async function supportCapabilities(options) {
@@ -479,6 +497,8 @@ export async function readSupportCapabilities({ credentialHeaders, baseUrl, fetc
         ...(payload.supportUserFeatures === true ? { userFeatures: true } : {}),
         // ETP-6883: `support-ticket-followup`, same rule (the core already reads it off without the roadmap tool).
         ...(payload.supportTicketFollowup === true ? { ticketFollowup: true } : {}),
+        // `support-human-turns`, same rule.
+        ...(payload.supportHumanTurns === true ? { humanTurns: true } : {}),
         // Usage limits (ETP-6785): only the core can say the tenant is a trial; ids are kept only when well formed.
         ...(typeof payload.trial === 'boolean' ? { trial: payload.trial } : {}),
         ...(isSafeId(payload.account) ? { account: payload.account } : {}),

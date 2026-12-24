@@ -164,7 +164,7 @@ const dragHasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Fi
  * ChatView — scrollable message area + file upload bar + input form.
  *
  * Props:
- *   messages          {Array}    [{ id, role, text, timestamp, files?, rateable?, rating? }]
+ *   messages          {Array}    [{ id, role, text, timestamp, files?, rateable?, rating?, sentToTeam? }]
  *   conversationKey   {string}   changes when another conversation is opened (or this one reopened):
  *                                the view starts again at the last message
  *   input             {string}
@@ -476,6 +476,11 @@ export function ChatView({
                         </div>
                       )}
                     </div>
+                    {message.role === 'user' && message.sentToTeam && (
+                      <span className="mt-1 self-end text-xs text-muted-foreground" data-testid="SentToTeam__61b427">
+                        {ui('copilotSentToTeam')}
+                      </span>
+                    )}
                     {/* ETP-6557: thumbs under a stored reply of the agent, never under a support person's message. */}
                     {message.role === 'copilot' && message.rateable && !message.fromSupport && onRateMessage && (
                       <MessageRating
