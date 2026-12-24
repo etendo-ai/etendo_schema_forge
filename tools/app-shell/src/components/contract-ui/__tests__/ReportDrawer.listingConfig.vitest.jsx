@@ -33,7 +33,7 @@ const PROPS = {
   open: true, onClose: vi.fn(), windowName: 'sales-order',
   columns: [{ key: 'documentNo', label: 'Document No', type: 'string' }],
   title: 'Sales Orders', apiBaseUrl: 'http://localhost:8080/etendo/neo', entity: 'sales-order',
-  token: 't', sortColumn: 'creationDate', sortDirection: 'desc', activeFilters: [],
+  token: 't', activeFilters: [],
 };
 
 const reportCall = () => {

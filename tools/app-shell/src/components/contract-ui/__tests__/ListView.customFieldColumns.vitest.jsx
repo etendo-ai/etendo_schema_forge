@@ -102,7 +102,17 @@ vi.mock('@/hooks/useEntity', async () => {
         ? `${options.tieBreakSortColumn}:${options.tieBreakSortDirection}`
         : `${sortColumn}:${sortDirection}`;
       state.hook = {
-        buildListQuery: () => new URLSearchParams(options.trailingFilter ?? ''),
+        // The sort params as the real hook composes them: a custom field travels as attrSortDef/attrSortDir.
+        buildListQuery: () => {
+          const query = new URLSearchParams(options.trailingFilter ?? '');
+          if (sortDef?.attrSortDef) {
+            query.append('attrSortDef', sortDef.attrSortDef);
+            query.append('attrSortDir', sortDirection);
+          } else if (!sortColumn?.startsWith('cf:')) {
+            query.append('_sortBy', `${sortColumn} ${sortDirection}`);
+          }
+          return query;
+        },
         items: [],
         loading: false,
         loadingMore: false,
@@ -573,22 +583,20 @@ describe('ListView — custom-field columns', () => {
       expect(state.reportProps.columns.map((c) => c.key)).toEqual(['documentNo', 'name']);
     });
 
-    it('falls back to the window sort when the list is sorted by a custom field', () => {
+    it('gets the custom-field sort in the list query', () => {
       state.meta = metaWith(DEFINITIONS);
       state.restored = restoredState({ sortColumn: 'cf:A', sortDirection: 'asc' });
-      renderList({ listSortBy: 'documentNo asc' });
+      renderList();
 
-      expect(state.hook.sortColumn).toBe('cf:A');
-      expect(state.reportProps.sortColumn).toBe('documentNo');
-      expect(state.reportProps.sortDirection).toBe('asc');
+      const query = state.reportProps.buildListQuery();
+      expect([query.get('attrSortDef'), query.get('attrSortDir')]).toEqual(['A', 'asc']);
     });
 
-    it('keeps a plain sort as is', () => {
+    it('gets a plain sort in the list query', () => {
       state.restored = restoredState({ sortColumn: 'name', sortDirection: 'desc' });
       renderList({ listSortBy: 'documentNo asc' });
 
-      expect(state.reportProps.sortColumn).toBe('name');
-      expect(state.reportProps.sortDirection).toBe('desc');
+      expect(state.reportProps.buildListQuery().get('_sortBy')).toBe('name desc');
     });
   });
 

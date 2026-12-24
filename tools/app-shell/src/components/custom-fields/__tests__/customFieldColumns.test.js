@@ -12,7 +12,6 @@ import {
   isCustomFieldsWindow,
   mergeAttrFilterSegments,
   resolveCustomFieldsAccess,
-  resolvePrintableSort,
   toAttrFilter,
 } from '../customFieldColumns.js';
 import { CUSTOM_FIELDS_CAPABILITY } from '../../../lib/capabilityVisibility.js';
@@ -322,19 +321,5 @@ describe('hiddenColumnsWithCustomFields', () => {
   it('appends the custom-field keys, without mutating the input, otherwise', () => {
     assert.deepEqual(hiddenColumnsWithCustomFields(hidden, cfColumns, false), ['a', 'cf:A', 'cf:B']);
     assert.deepEqual(hidden, ['a']);
-  });
-});
-
-describe('resolvePrintableSort', () => {
-  it('falls back to the window sort and direction for a cf: key', () => {
-    assert.deepEqual(resolvePrintableSort('cf:A', 'desc', 'documentNo', 'asc'), {
-      sortColumn: 'documentNo', sortDirection: 'asc',
-    });
-  });
-
-  it('passes any other key through', () => {
-    assert.deepEqual(resolvePrintableSort('name', 'desc', 'documentNo', 'asc'), {
-      sortColumn: 'name', sortDirection: 'desc',
-    });
   });
 });
