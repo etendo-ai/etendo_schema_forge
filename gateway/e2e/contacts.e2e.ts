@@ -47,7 +47,7 @@ describe('contacts and their location address', () => {
   it('creates a location address through its master and lists its fields', async () => {
     const created = await createAddress(contact.id);
     address = {
-      collection: `contacts/${contact.id}/location-address`, type: 'contacts-locationAddress', id: created.id,
+      collection: `contacts/${contact.id}/location-address`, type: 'contacts-location-address', id: created.id,
       firstPatch: { city_name: 'Sevilla' }, secondPatch: { city_name: 'Bilbao' },
     };
     await expectListed(address);
