@@ -640,6 +640,35 @@ describe('ReportDrawer — data fetch sort term', () => {
     expect(params.get('criteria')).toBe('[1]');
     expect(params.get('_sortBy')).toBe('creationDate desc');
   });
+
+  const native = { fieldName: 'documentStatus', operator: 'equals', value: 'CO' };
+  const customLeaf = { attrFilter: { definitionId: 'A', operator: 'iContains', value: 'red & 50%' } };
+
+  it.each([
+    ['AND, as attrFilters', {
+      attrFilters: JSON.stringify([customLeaf.attrFilter]),
+      criteria: JSON.stringify([native]),
+    }],
+    ['OR, as attrFilter leaves of criteria', {
+      criteria: JSON.stringify([{ _constructor: 'AdvancedCriteria', operator: 'or', criteria: [native, customLeaf] }]),
+    }],
+  ])('sends the custom-field filters of the list unchanged on every page (%s)', async (_name, filters) => {
+    const rows = (n) => Array.from({ length: n }, (_, i) => ({ id: `r${i}`, documentNo: `D${i}` }));
+    mockFetch.mockImplementation((url) => Promise.resolve(url.includes('/api/reports/printables')
+      ? { ok: false }
+      : { ok: true, json: () => Promise.resolve({ response: { data: rows(url.includes('_startRow=0&') ? 200 : 7) } }) }));
+    render(<ReportDrawer {...BASE_PROPS} buildListQuery={() => new URLSearchParams(filters)} />);
+    await waitFor(() => expect(screen.getByText('207 records')).toBeInTheDocument());
+
+    const pages = mockFetch.mock.calls.map(([u]) => u)
+      .filter(u => typeof u === 'string' && u.includes('_startRow='))
+      .map(u => new URL(u, 'http://x').searchParams);
+    expect(pages.map(p => p.get('_startRow'))).toEqual(['0', '200']);
+    for (const page of pages) {
+      expect(page.get('attrFilters')).toBe(filters.attrFilters ?? null);
+      expect(page.get('criteria')).toBe(filters.criteria);
+    }
+  });
 });
 
 describe('ReportDrawer — list filters drive the refetch', () => {
