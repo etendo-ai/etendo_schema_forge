@@ -627,18 +627,23 @@ describe('ReportDrawer — data fetch sort term', () => {
     expect(params.map(p => p.get('criteria'))).toEqual(starts.map(() => '[1]'));
   }, 20000);
 
-  it('sends the grid filters with its own _sortBy and drops the params that only shape the list page', async () => {
-    const gridQuery = 'criteria=%5B1%5D&active=true&_sortBy=other&attrGrid=true&attrSortDef=x&attrSortDir=asc';
+  it('sends the list query with its sort, custom-field sort included, on every page and drops only attrGrid', async () => {
+    const gridQuery = '_sortBy=documentNo+desc&attrSortDef=A&attrSortDir=asc&criteria=%5B1%5D&active=true&attrGrid=true';
+    const rows = (n) => Array.from({ length: n }, (_, i) => ({ id: `r${i}`, documentNo: `D${i}` }));
+    mockFetch.mockImplementation((url) => Promise.resolve(url.includes('/api/reports/printables')
+      ? { ok: false }
+      : { ok: true, json: () => Promise.resolve({ response: { data: rows(/_startRow=0(&|$)/.test(url) ? 200 : 7) } }) }));
     render(<ReportDrawer {...BASE_PROPS} buildListQuery={() => new URLSearchParams(gridQuery)} />);
-    let url;
-    await waitFor(() => {
-      url = mockFetch.mock.calls.map(([u]) => u).find(u => typeof u === 'string' && u.includes('_startRow='));
-      expect(url).toBeDefined();
-    });
-    const params = new URL(url, 'http://x').searchParams;
-    expect([...params.keys()]).toEqual(['_sortBy', '_startRow', '_endRow', 'criteria', 'active']);
-    expect(params.get('criteria')).toBe('[1]');
-    expect(params.get('_sortBy')).toBe('creationDate desc');
+    await waitFor(() => expect(screen.getByText('207 records')).toBeInTheDocument());
+
+    const pages = mockFetch.mock.calls.map(([u]) => u)
+      .filter(u => typeof u === 'string' && u.includes('_startRow='))
+      .map(u => Object.fromEntries(new URL(u, 'http://x').searchParams));
+    const list = { _sortBy: 'documentNo desc', attrSortDef: 'A', attrSortDir: 'asc', criteria: '[1]', active: 'true' };
+    expect(pages).toEqual([
+      { ...list, _startRow: '0', _endRow: '199' },
+      { ...list, _startRow: '200', _endRow: '399' },
+    ]);
   });
 
   const native = { fieldName: 'documentStatus', operator: 'equals', value: 'CO' };

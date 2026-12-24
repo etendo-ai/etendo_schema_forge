@@ -18,8 +18,6 @@ import { REPORT_CSS } from '../../../../../templates/reports/listingCss.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 import { loadDocTemplateConfig } from '@/windows/custom/shared/docTemplateConfig.js';
 import { resolveListingCss } from '@/windows/custom/shared/printableStyle.js';
-import { resolveBackendSort } from '@etendo-ai/app-shell-core/lib/gridQuery.js';
-import { ATTR_NON_FILTER_PARAMS } from '@/components/custom-fields/customFieldColumns.js';
 
 // ---------------------------------------------------------------------------
 // Labels are resolved at render time via useUI() (see FORMATS usage below).
@@ -37,29 +35,22 @@ const FORMATS = [
 const MAX_REPORT_ROWS = 10000;
 const BATCH = 200;
 
-// ETP-6766 — the grid's own sort term (resolveBackendSort): a direction other than asc/desc (missing, 'none') became
-// `col none`, which the NEO query parameter guard refuses with 400, and a selector column sorted by its raw UUID.
-function printSortBy(sortColumn, sortDirection, columns) {
-  if (!sortColumn) return 'creationDate desc';
-  return resolveBackendSort(columns?.find(col => col.key === sortColumn) ?? { key: sortColumn }, sortDirection);
-}
-
-// ETP-6745: the grid's own query (useEntity `buildListQuery`) minus what only shapes the list page, so the
-// print holds the records the list is filtered to. The sort is the print's own `_sortBy`.
-function printFilterQuery(buildListQuery) {
+// ETP-6745, ETP-6834: the grid's own query (useEntity `buildListQuery`), so the print holds the records of the list in
+// the list's order, custom-field sort included. Only `attrGrid` goes: the print has no custom-field columns.
+function printListQuery(buildListQuery) {
   const query = new URLSearchParams(buildListQuery?.());
-  for (const key of ['_sortBy', ...ATTR_NON_FILTER_PARAMS]) query.delete(key);
+  query.delete('attrGrid');
   return query.toString();
 }
 
-async function fetchAllRecords(apiFetch, entity, sortBy, filterQuery) {
+async function fetchAllRecords(apiFetch, entity, listQuery) {
   let allRows = [];
   let start = 0;
   let hasMore = true;
 
   while (hasMore) {
-    const rowWindow = `_sortBy=${sortBy}&_startRow=${start}&_endRow=${start + BATCH - 1}`;
-    const path = `/${entity}?${[rowWindow, filterQuery].filter(Boolean).join('&')}`;
+    const rowWindow = `_startRow=${start}&_endRow=${start + BATCH - 1}`;
+    const path = `/${entity}?${[rowWindow, listQuery].filter(Boolean).join('&')}`;
     // ETP-5424 — a report export: opts out of apiFetch's default timeout like every other
     // export, so a slow page on a loaded backend fails the report only on a real error.
     const res = await apiFetch(path, { timeout: 0 });
@@ -163,7 +154,7 @@ function listingColumns(columns, isDataFile) {
  */
 export default function ReportDrawer({
   open, onClose, windowName, columns, title,
-  apiBaseUrl, entity, token, sortColumn, sortDirection,
+  apiBaseUrl, entity, token,
   activeFilters, rows: providedRows, buildListQuery,
 }) {
   const ui = useUI();
@@ -192,8 +183,8 @@ export default function ReportDrawer({
   const [listingConfig, setListingConfig] = useState(undefined);
 
   const apiFetch = useApiFetch(apiBaseUrl);
-  // A string, so the fetch below re-runs only when the filters change.
-  const filterQuery = open ? printFilterQuery(buildListQuery) : '';
+  // A string, so the fetch below re-runs only when the filters or the sort change.
+  const listQuery = open ? printListQuery(buildListQuery) : '';
   // The rows carry the grid's translated text. Read through a ref: the fetch must not re-run on a new function
   // identity, only on what changes that text (language, tracked by `locale` and `yesLabel`, and currency).
   const { locale } = useLocaleSwitch();
@@ -267,7 +258,7 @@ export default function ReportDrawer({
     setActiveFormat('preview');
     setError(null);
 
-    fetchAllRecords(apiFetch, entity, printSortBy(sortColumn, sortDirection, columns), filterQuery)
+    fetchAllRecords(apiFetch, entity, listQuery)
       .then(rows => {
         if (cancelled) return;
         const resolved = resolveRows(rows, columns || [], cellContext.current);
@@ -281,7 +272,7 @@ export default function ReportDrawer({
       });
 
     return () => { cancelled = true; };
-  }, [open, apiBaseUrl, apiFetch, entity, token, sortColumn, sortDirection, columns, providedRows, filterQuery, yesLabel, locale, sessionCurrency]);
+  }, [open, apiBaseUrl, apiFetch, entity, token, columns, providedRows, listQuery, yesLabel, locale, sessionCurrency]);
 
   // ETP-5300 (Lea's QA comment) — the drawer is never unmounted between opens
   // (ListView always renders it; only `shouldRender` toggles), so `activeFormat`

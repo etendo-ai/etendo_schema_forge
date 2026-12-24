@@ -48,7 +48,6 @@ import { isCapabilityVisible } from '@/lib/capabilityVisibility.js';
 import {
   buildCustomFieldColumns, customFieldExtraColumnsProp, customFieldQueryColumn, columnsForJunction,
   hiddenColumnsWithCustomFields, isCustomFieldKey, mergeAttrFilterSegments, resolveCustomFieldsAccess,
-  resolvePrintableSort,
 } from '@/components/custom-fields/customFieldColumns.js';
 import {
   readListState,
@@ -1538,8 +1537,6 @@ export function ListView({
     hiddenColumns: hiddenColumnsWithCustomFields(hiddenColumns, customFieldColumns, gridView.active),
     emptyListContext,
   };
-  const printableSort = resolvePrintableSort(hook.sortColumn, hook.sortDirection, initialSortColumn,
-    initialSortDirection);
 
   return (
     <>
@@ -1954,9 +1951,6 @@ export function ListView({
           apiBaseUrl={apiBaseUrl}
           entity={entity}
           token={token}
-          // ETP-6591 — the print fetch sorts only through `_sortBy`, which cannot name a custom field.
-          sortColumn={printableSort.sortColumn}
-          sortDirection={printableSort.sortDirection}
           buildListQuery={hook.buildListQuery}
           data-testid="ReportDrawer__620cbc" />
         {quickActionsEnabled && !rowQuickActions?.onDelete && defaultDeleteDialog}

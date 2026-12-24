@@ -170,10 +170,3 @@ export function hiddenColumnsWithCustomFields(hiddenColumns, customFieldColumns,
   if (customFieldColumns.length === 0 || gridViewActive) return hiddenColumns;
   return [...hiddenColumns, ...customFieldColumns.map(column => column.key)];
 }
-
-/** The print fetch sorts only through `_sortBy`, which cannot name a custom field: such a sort falls back to the window's. */
-export function resolvePrintableSort(sortColumn, sortDirection, windowSortColumn, windowSortDirection) {
-  return isCustomFieldKey(sortColumn)
-    ? { sortColumn: windowSortColumn, sortDirection: windowSortDirection }
-    : { sortColumn, sortDirection };
-}
