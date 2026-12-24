@@ -18,7 +18,7 @@
         "toCurrency": { "grid": true, "form": true, "searchable": true, "inputMode": "selector", "readOnlyLogic": "@sMFCRSynced@='Y'", "readOnlyLogicJs": "!!record.id || record.sMFCRSynced === true", "publicApi": { "exposed": true } },
         "conversionRateType": { "grid": false, "form": false, "visibility": "readOnly" },
         "validFromDate": { "grid": true, "form": true, "readOnlyLogic": "@sMFCRSynced@='Y'", "readOnlyLogicJs": "!!record.id || record.sMFCRSynced === true", "publicApi": { "exposed": true }, "_note": "ETP-6365: set on create only; an existing rate changes its rate alone (PATCH multipleRateBy)." },
-        "validToDate": { "grid": true, "form": true, "visibility": "readOnly", "publicApi": { "exposed": true } },
+        "validToDate": { "grid": true, "form": true, "visibility": "readOnly", "publicApi": { "exposed": true }, "agentPrompt": "End of the period, never set by hand on a manual rate. A new rate has no end (empty or 2999-12-31); creating the next rate of the same currency closes it one minute before the new start. To change a period, delete and create again only the latest rate of the currency; a rate followed by a later one cannot be recreated, so never delete it for that. Deleting does not reopen the rate it had closed." },
         "multipleRateBy": { "grid": true, "form": true, "readOnlyLogic": "@sMFCRSynced@='Y'", "publicApi": { "exposed": true } },
         "divideRateBy": { "grid": true, "form": true, "visibility": "readOnly", "publicApi": { "exposed": true }, "_note": "Read-only since ETP-6365: the server derives it from multipleRateBy." },
         "active": { "grid": false, "form": false },
