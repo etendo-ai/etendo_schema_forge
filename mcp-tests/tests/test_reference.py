@@ -84,7 +84,7 @@ class ReferenceTest(unittest.TestCase):
     def test_a_catalogue_change_is_detected_with_the_tools_it_added_and_removed(self):
         ref_dir = self.cached({})
         (ref_dir / "targets" / "holded" / "run.json").write_text(json.dumps(
-            {"server": {"catalogue": {"sha": "aaa"}, "tools": ["list_invoices", "create_invoice"]}}), encoding="utf-8")
+            {"server": {"tools": ["list_invoices", "create_invoice"]}}), encoding="utf-8")
         same = reference.catalogue_change(ref_dir, "holded", {"catalogue": {"sha": "aaa"},
                                                               "tools": ["create_invoice", "list_invoices"]})
         self.assertFalse(same["changed"])
@@ -92,10 +92,35 @@ class ReferenceTest(unittest.TestCase):
                                                                "tools": ["list_invoices", "list_products"]})
         self.assertEqual((moved["changed"], moved["added"], moved["removed"]),
                          (True, ["list_products"], ["create_invoice"]))
-        # A description or schema edit keeps the names but moves the digest: still a change.
+        # Holded alternates two versions of its descriptions: another digest, same tools, no change.
         reworded = reference.catalogue_change(ref_dir, "holded", {"catalogue": {"sha": "ccc"},
                                                                   "tools": ["list_invoices", "create_invoice"]})
-        self.assertEqual((reworded["changed"], reworded["added"], reworded["removed"]), (True, [], []))
+        self.assertFalse(reworded["changed"])
+
+    def measured(self, probes, unmeasured):
+        """A comparison of `probes` tasks whose last `unmeasured` ones only have harness errors."""
+        cmp_dir = self.tmp / "runs" / f"cov-{probes}-{unmeasured}"
+        ids = [f"q-{i}" for i in range(probes)]
+        for i, pid in enumerate(ids):
+            d = cmp_dir / "targets" / "holded" / "probes" / pid
+            d.mkdir(parents=True)
+            error = {"kind": "rateLimited"} if i >= probes - unmeasured else None
+            (d / "attempt-1.json").write_text(json.dumps({
+                "probeId": pid, "attempt": 1, "harnessError": error, "success": None if error else True,
+                "verdict": None if error else {"outcome": "OKAY"}, "toolCalls": []}), encoding="utf-8")
+        (cmp_dir / "targets" / "holded" / "run.json").write_text("{}", encoding="utf-8")
+        (cmp_dir / "compare.json").write_text(json.dumps({"repeat": 1, "probes": ids}), encoding="utf-8")
+        return cmp_dir
+
+    def test_a_reference_needs_nearly_every_probe_measured(self):
+        for unmeasured, code in ((0, 0), (1, 0), (2, 3)):
+            with self.subTest(unmeasured=unmeasured):
+                args = ["coverage", "--target", "holded", "--comparison", str(self.measured(10, unmeasured))]
+                self.assertEqual(reference.main(args), code)
+
+    def test_an_incomplete_cached_reference_is_measured_again_without_reading_the_server(self):
+        args = ["check", "--target", "holded", "--config", "missing.toml", "--reference", str(self.measured(10, 6))]
+        self.assertEqual(reference.main(args), reference.CHANGED)
 
     def test_a_reference_without_a_recorded_catalogue_counts_as_changed(self):
         ref_dir = self.cached({})

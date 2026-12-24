@@ -770,6 +770,24 @@ class VerificationError(RuntimeError):
     """
 
 
+class ThrottledError(VerificationError):
+    """The tool answered that the vendor is throttling us (ETP-6649).
+
+    Holded's MCP says it in the text of an `isError` result, over an HTTP 200, so no status code
+    ever reaches the transport. `status_code` makes it read like any other 429.
+    """
+
+    status_code = 429
+
+
+_THROTTLED = re.compile(r"rate[ -]?limit(?:ed|ing)?\b|too many requests", re.IGNORECASE)
+
+
+def is_throttled_text(text: Any) -> bool:
+    """Whether an ERROR result's text says the vendor is throttling. Never ask it about a success."""
+    return bool(_THROTTLED.search(str(text or "")))
+
+
 async def call_tool(session: Any, name: str, args: dict[str, Any]) -> Any:
     """Call one MCP tool and return its parsed JSON payload.
 
@@ -782,7 +800,8 @@ async def call_tool(session: Any, name: str, args: dict[str, Any]) -> Any:
         raise VerificationError(f"calling {name}: {type(exc).__name__}: {exc}") from exc
 
     if getattr(result, "isError", False):
-        raise VerificationError(f"{name} returned an error: {result.content}")
+        kind = ThrottledError if is_throttled_text(result.content) else VerificationError
+        raise kind(f"{name} returned an error: {result.content}")
 
     texts = [c.text for c in result.content if getattr(c, "type", None) == "text"]
     if not texts:

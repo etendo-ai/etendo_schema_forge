@@ -15,8 +15,12 @@ measures only the subject and reuses the reference's last measurement, probe by 
   temperature, prompt, rule, step cap, repeat, matcher, verdict schema): otherwise nothing is
   reused and the run is refused, because no probe of it compares;
 * `python -m runner.reference check` reads the reference target's live `tools/list` (no LLM, no
-  write) and compares its digest with the reference's: a vendor that added, removed or rewrote a
-  tool makes the weekly CI measure that side again instead of reusing it.
+  write) and compares its tool names with the reference's: a vendor that added or removed a tool
+  makes the weekly CI measure that side again instead of reusing it. Names only: Holded serves two
+  versions of its descriptions at once, so the digest moves between two reads of the same hour;
+* a reference must have measured nearly every probe the target can run (`MIN_COVERAGE`). `coverage`
+  says whether a comparison is good enough to become the reference, and `check` asks for a new
+  measurement when the cached one is not.
 """
 
 from __future__ import annotations
@@ -92,19 +96,43 @@ def stage(reference_dir: Path, ref: dict[str, Any], name: str, compare_dir: Path
             "target": name, "reused": len(reused), "staleProbes": stale}
 
 
-#: `check` exit codes: the reference still describes the live server / it no longer does / unknown.
+#: Exit codes. `check`: the reference still describes the live server / measure it again / unknown.
+#: `coverage`: good enough to be the reference / not / unreadable.
 UNCHANGED, CHANGED, ERROR = 0, 3, 2
 _SHOWN = 10
+#: Share of the probes a target can run that a reference must have measured. Not 1: a single probe
+#: whose setup breaks on the vendor's data would block every reference.
+MIN_COVERAGE = 0.9
+
+
+def coverage(compare_dir: Path, name: str) -> dict[str, Any]:
+    """How many of the probes target `name` can run were fully measured in a comparison."""
+    from . import report  # imports the whole report; only the CLI commands need it
+
+    compare = _read(compare_dir / "compare.json") or {}
+    target = report.load_target(compare_dir / "targets" / name, name)
+    possible, missing = 0, []
+    for probe_id in compare.get("probes") or sorted(target.probes):
+        entry, _side = report.aggregate_side(target, probe_id, int(compare.get("repeat") or 1), None)
+        if entry["capability"] != "possible":
+            continue
+        possible += 1
+        if entry["notEvaluable"]:
+            missing.append(probe_id)
+    measured = possible - len(missing)
+    return {"possible": possible, "measured": measured, "missing": missing,
+            "enough": possible > 0 and measured / possible >= MIN_COVERAGE}
+
+
+def _coverage_line(name: str, found: dict[str, Any]) -> str:
+    return f"{name}: {found['measured']} of {found['possible']} probes measured (at least {MIN_COVERAGE:.0%} needed)"
 
 
 def catalogue_change(reference_dir: Path, name: str, live: dict[str, Any]) -> dict[str, Any]:
-    """Compare the live `describe_server` of target `name` with the reference's recorded catalogue."""
+    """Compare the live `describe_server` of target `name` with the tools the reference recorded."""
     run = _read(reference_dir / "targets" / name / "run.json") or {}
-    server = run.get("server") or {}
-    then = (server.get("catalogue") or {}).get("sha")
-    now = (live.get("catalogue") or {}).get("sha")
-    before, after = set(server.get("tools") or []), set(live.get("tools") or [])
-    return {"changed": not then or then != now, "referenceSha": then, "liveSha": now,
+    before, after = set((run.get("server") or {}).get("tools") or []), set(live.get("tools") or [])
+    return {"changed": not before or before != after,
             "added": sorted(after - before), "removed": sorted(before - after)}
 
 
@@ -118,13 +146,11 @@ async def _check(target: dict[str, Any], reference_dir: Path) -> int:
         return ERROR
     change = catalogue_change(reference_dir, target["name"], live)
     if not change["changed"]:
-        print(f"{target['name']}: catalogue unchanged ({change['liveSha']})")
+        print(f"{target['name']}: same {len(live['tools'])} tools")
         return UNCHANGED
     moves = [f"+{t}" for t in change["added"]] + [f"-{t}" for t in change["removed"]]
     shown = ", ".join(moves[:_SHOWN]) + (f" and {len(moves) - _SHOWN} more" if len(moves) > _SHOWN else "")
-    print(f"{target['name']}: catalogue changed {(change['referenceSha'] or 'none')[:12]} -> {(change['liveSha'] or '')[:12]}"
-          + (f": {len(change['added'])} tool(s) added, {len(change['removed'])} removed ({shown})" if moves
-             else " (same tool names: descriptions or schemas changed)"))
+    print(f"{target['name']}: {len(change['added'])} tool(s) added, {len(change['removed'])} removed ({shown})")
     return CHANGED
 
 
@@ -132,11 +158,24 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="mcp-reference", description=__doc__,
                                      formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = parser.add_subparsers(dest="command", required=True)
-    check = sub.add_parser("check", help="Exit 0 if the reference still matches the live catalogue, 3 if not, 2 unknown")
+    enough = sub.add_parser("coverage", help="Exit 0 if a comparison measured enough of a target to be its reference, 3 if not")
+    enough.add_argument("--target", required=True)
+    enough.add_argument("--comparison", required=True, help="The comparison directory")
+    check = sub.add_parser("check", help="Exit 0 if the reference can be reused, 3 to measure again, 2 unknown")
     check.add_argument("--target", required=True)
     check.add_argument("--reference", required=True, help="The cached comparison directory")
     check.add_argument("--config", help="Path to config.toml")
     args = parser.parse_args(argv)
+
+    if args.command == "coverage":
+        found = coverage(Path(args.comparison), args.target)
+        print(_coverage_line(args.target, found)
+              + (f"; missing: {', '.join(found['missing'])}" if found["missing"] else ""))
+        return UNCHANGED if found["enough"] else CHANGED
+    cached = coverage(Path(args.reference), args.target)
+    if not cached["enough"]:
+        print(f"the cached reference is incomplete: {_coverage_line(args.target, cached)}")
+        return CHANGED
 
     from . import config as cfg
     from .mcp_client import AuthError, preflight

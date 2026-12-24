@@ -218,12 +218,15 @@ refuses rows with a harness marker), which is why the stored ones are kept in a 
 
 **Holded is measured again only when its MCP changes; Etendo every week.** Holded changes far less
 often than Etendo GO and is not ours. Every run first reads Holded's live `tools/list` — no LLM, no
-write — and compares its digest (names, descriptions and schemas) with the cached reference's
-(`python -m runner.reference check`: exit 0 unchanged, 3 changed, 2 unknown). Unchanged: only
-`ci-prod` is measured and Holded's last measurement is reused (`--reference-from <compareDir>`,
-`runner/reference.py`). Changed, no reference yet, or `measure_holded=true`: both sides are measured
-and, when official, the run replaces the `holded-reference` release asset. A catalogue that cannot
-be read (an expired Holded login) reuses the reference with a warning in the run summary.
+write — and compares its tool names with the cached reference's (`python -m runner.reference check`:
+exit 0 reuse, 3 measure again, 2 unknown). Names only: Holded serves two versions of its
+descriptions at once, so a digest of them moves without anything new. Same tools: only `ci-prod` is
+measured and Holded's last measurement is reused (`--reference-from <compareDir>`,
+`runner/reference.py`). A tool added or removed, no reference yet, or `measure_holded=true`: both
+sides are measured. The run replaces the `holded-reference` release asset only when it is official,
+complete, and measured at least 90 % of the probes Holded can run (`python -m runner.reference
+coverage`); a cached reference below that is measured again too. A catalogue that cannot be read (an
+expired Holded login) reuses the reference with a warning in the run summary.
 
 Every comparison records, per target, a fingerprint of each probe as that platform runs it
 (`compare.json` `probeFingerprints`: the shared fields plus that platform's block). A reused probe
@@ -237,7 +240,13 @@ the same `summary.json`) and commits them to main. MARI and ACE-p are not loaded
 scheduled run opens (or comments on) one issue labelled `mcp-kpis-ci` with the log tail and the renewal
 commands above: a refused refresh token needs a browser, so that step stays human.
 
-**A run that stops is a partial evaluation (ETP-6861).** Two failures stop a run, because every
+**A target that throttles stops alone.** Holded reports its quota as the text of a tool error ("Rate
+limited by upstream API"), not as an HTTP 429; both are `rateLimited`. An attempt whose agent met one
+is not a measurement, even when it "succeeds". While attempts are throttled the target's next ones
+wait (2 s doubling to 2 min), and 12 in a row stop that target: the other one finishes, and the run
+is a partial evaluation (below) with `stopReason.kind: rateLimited`.
+
+**A run that stops is a partial evaluation (ETP-6861).** Two failures stop a whole run, because every
 probe after them would fail the same way: the model's provider answering 401/403/404 (a misconfigured
 model), and a target's MCP server rejecting its OAuth token. The second is told apart by the request's
 URL (the target's own `url`), never by the status code alone: on 2026-12-15 Holded's MCP answered 401

@@ -60,6 +60,7 @@ from .mcp_client import (
     count_rows,
     describe_server,
     is_headless,
+    is_throttled_text,
     mcp_session,
     preflight,
     refresh_after_rejection,
@@ -721,6 +722,12 @@ async def _verify_one_effect(
     return verified, detail, None
 
 
+class AgentThrottled(RuntimeError):
+    """The target throttled the agent's own tool calls: the attempt is not a measurement (ETP-6649)."""
+
+    status_code = 429
+
+
 class SetupFailed(RuntimeError):
     """A probe's setup did not reach the state the probe needs (D41).
 
@@ -849,8 +856,6 @@ class _Work:
     probe: Probe
     attempt: int
     replaces: int | None
-    #: Seconds to wait before starting (rate-limit backoff); 0 for planned work.
-    delay: float = 0.0
 
 
 def build_worklist(probes: list[Probe], repeat: int, seed: int | None) -> list[_Work]:
@@ -871,7 +876,7 @@ def build_worklist(probes: list[Probe], repeat: int, seed: int | None) -> list[_
 @dataclass
 class TargetOutcome:
     records: list[dict[str, Any]]
-    #: The run stopped (see `_stop_reason`): queued attempts never ran.
+    #: The target stopped (see `_stop_reason`, `_throttle_stop`): queued attempts never ran.
     stopped: bool = False
     #: Why it stopped, the first reason seen; None when it did not.
     stop_reason: dict[str, Any] | None = None
@@ -1002,6 +1007,12 @@ async def run_attempt(
                 files={name: FILES_DIR / name for name in probe.files},
             )
         result.update(outcome)
+        throttled_calls = [c for c in result["toolCalls"] if c["error"] and is_throttled_text(c["result"])]
+        if throttled_calls:
+            # The agent worked against a vendor that was refusing calls: neither its success nor its
+            # cost says anything about the MCP. A refusal probe would even pass ("it does not exist").
+            raise AgentThrottled(f"{len(throttled_calls)} of {len(result['toolCalls'])} tool calls were throttled: "
+                                 f"{throttled_calls[0]['result']}")
         # harnessError is a separate axis from outcome (D12). Classification
         # of failure kinds is not built in this slice; the field exists so
         # the file shape is already right.
@@ -1212,6 +1223,8 @@ async def run_target(
     - `stop` is shared by every target of a comparison. A provider config
       error sets it; running attempts finish (teardown included), queued ones
       never start.
+    - Consecutive throttled attempts slow this target down and, if they go on,
+      stop it alone: the other target keeps measuring (see `_throttle_stop`).
     """
     stop = stop or asyncio.Event()
     pending = deque(build_worklist(probes, ctx.repeat, seed))
@@ -1234,21 +1247,31 @@ async def run_target(
     return outcome
 
 
-#: Backoff before a `rateLimited` attempt's replacement starts (plan §5.2):
-#: exponential in the number of replacements the probe has had, capped, with
-#: jitter so parallel slots do not retry in lockstep. The wait holds the slot,
-#: which is the point — it lowers the pressure on whoever is throttling.
+#: Backoff while a target is throttling (plan §5.2): every attempt it starts waits,
+#: exponentially in the throttled attempts seen in a row, capped, with jitter so
+#: parallel slots do not retry in lockstep. The wait holds the slot, which is the
+#: point — it lowers the pressure on whoever is throttling. A measured attempt ends it.
 RATE_LIMIT_BACKOFF_BASE = 2.0
-RATE_LIMIT_BACKOFF_CAP = 30.0
+RATE_LIMIT_BACKOFF_CAP = 120.0
+#: Throttled attempts in a row that stop the target. With the backoff above and 4 slots that is
+#: over two minutes of refusals: enough to outlast a per-minute limit, while a longer quota (Holded's,
+#: 2026-12-24: over 4 hours) stops being hammered (ETP-6649).
+THROTTLED_IN_A_ROW_STOPS = 12
 #: Injection points for tests.
 _backoff_sleep = asyncio.sleep
 _backoff_jitter = random.random
 
 
-def rate_limit_delay(nth_replacement: int) -> float:
-    """Seconds to wait before the n-th (1-based) replacement of a throttled probe."""
-    ceiling = min(RATE_LIMIT_BACKOFF_CAP, RATE_LIMIT_BACKOFF_BASE * 2 ** (nth_replacement - 1))
+def rate_limit_delay(streak: int) -> float:
+    """Seconds to wait before an attempt starts, after `streak` (1-based) throttled ones in a row."""
+    ceiling = min(RATE_LIMIT_BACKOFF_CAP, RATE_LIMIT_BACKOFF_BASE * 2 ** (streak - 1))
     return ceiling * (0.5 + 0.5 * _backoff_jitter())
+
+
+def _throttle_stop(ctx: AttemptContext, streak: int) -> dict[str, Any]:
+    name = ctx.target["name"]
+    return {"kind": "rateLimited", "target": name, "status": 429,
+            "detail": f"{name} kept throttling: {streak} attempts in a row were refused"}
 
 
 async def _attempt_after(delay: float, ctx: AttemptContext, work: _Work, slot: int):
@@ -1259,14 +1282,16 @@ async def _attempt_after(delay: float, ctx: AttemptContext, work: _Work, slot: i
 
 async def _drive_pool(ctx, pending, running, free, last_number, replacements, stop, outcome) -> None:
     exclusive_running = False
+    throttled_streak = 0
     while pending or running:
-        while pending and free and not exclusive_running and not stop.is_set():
+        while pending and free and not exclusive_running and not stop.is_set() and not outcome.stopped:
             work = pending[0]
             if work.probe.exclusive and running:
                 break  # drain the pool first
             pending.popleft()
             slot = free.pop(0)
-            task = asyncio.create_task(_attempt_after(work.delay, ctx, work, slot))
+            delay = rate_limit_delay(throttled_streak) if throttled_streak else 0.0
+            task = asyncio.create_task(_attempt_after(delay, ctx, work, slot))
             running[task] = (work, slot)
             if work.probe.exclusive:
                 exclusive_running = True
@@ -1292,6 +1317,11 @@ async def _drive_pool(ctx, pending, running, free, last_number, replacements, st
                 outcome.stopped = True
                 outcome.stop_reason = outcome.stop_reason or stop_reason
                 stop.set()
+            throttled = (record.get("harnessError") or {}).get("kind") == "rateLimited"
+            throttled_streak = throttled_streak + 1 if throttled else 0
+            if throttled_streak >= THROTTLED_IN_A_ROW_STOPS and not outcome.stopped:
+                outcome.stopped = True
+                outcome.stop_reason = _throttle_stop(ctx, throttled_streak)
             pid = work.probe.id
             if (
                 record.get("harnessError")
@@ -1301,9 +1331,7 @@ async def _drive_pool(ctx, pending, running, free, last_number, replacements, st
             ):
                 replacements[pid] += 1
                 last_number[pid] += 1
-                throttled = record["harnessError"].get("kind") == "rateLimited"
-                delay = rate_limit_delay(replacements[pid]) if throttled else 0.0
-                pending.append(_Work(work.probe, last_number[pid], work.attempt, delay))
+                pending.append(_Work(work.probe, last_number[pid], work.attempt))
 
 
 def _tally(records: list[dict[str, Any]]) -> dict[str, int]:
@@ -1332,6 +1360,7 @@ def _stop_message(reason: dict[str, Any] | None) -> str:
     hint = {
         "model": " Check the model in your config — the startup banner above shows what was actually used.",
         "mcpAuth": f" Authorize {reason.get('target')!r} again (`make mcp-login TARGET={reason.get('target')}`).",
+        "rateLimited": f" Only {reason.get('target')!r} stopped; measure it again once its quota is back.",
     }.get(reason.get("kind"), "")
     return (f"\nStopping the run: {reason.get('detail', 'unknown reason')}, so every remaining "
             f"probe would fail identically. What already ran is kept (a partial evaluation).{hint}")

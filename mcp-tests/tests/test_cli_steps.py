@@ -985,6 +985,65 @@ class SchedulerTest(unittest.TestCase):
         self.assertTrue(outcome.stopped)
         self.assertEqual(sorted(r["probeId"] for r in outcome.records), ["p0", "p1"])
 
+    def test_a_target_that_keeps_throttling_stops_instead_of_burning_its_queue(self):
+        outcome, _, log = self._schedule([_probe(f"p{i}") for i in range(30)], repeat=3, concurrency=4,
+                                         fail=lambda pid, n: {"kind": "rateLimited"})
+        self.assertTrue(outcome.stopped)
+        self.assertEqual((outcome.stop_reason["kind"], outcome.stop_reason["target"]), ("rateLimited", "t"))
+        started = sum(1 for event, *_ in log if event == "start")
+        self.assertLessEqual(started, cli.THROTTLED_IN_A_ROW_STOPS + 3, "only the ones in flight finish")
+
+    def test_a_passing_throttle_does_not_stop_the_target(self):
+        burst = cli.THROTTLED_IN_A_ROW_STOPS - 1
+        outcome, _, _ = self._schedule([_probe(f"p{i}") for i in range(30)],
+                                       fail=lambda pid, n: {"kind": "rateLimited"}
+                                       if n == 1 and int(pid[1:]) < burst else None)
+        self.assertFalse(outcome.stopped)
+        self.assertEqual(sum(1 for r in outcome.records if not r["harnessError"]), 30)
+
+    def test_a_throttled_target_does_not_set_the_shared_stop(self):
+        async def fake_attempt(ctx, probe, attempt, replaces, *, slot=None):
+            return {"probeId": probe.id, "attempt": attempt, "harnessError": {"kind": "rateLimited"},
+                    "verdict": None}, None
+
+        async def no_wait(_seconds):
+            return None
+
+        async def scenario():
+            stop = asyncio.Event()
+            outcome = await cli.run_target(_ctx(), [_probe(f"p{i}") for i in range(30)], stop=stop)
+            return outcome, stop.is_set()
+
+        with mock.patch.object(cli, "run_attempt", fake_attempt), \
+             mock.patch.object(cli, "_backoff_sleep", no_wait):
+            outcome, shared = asyncio.run(scenario())
+        self.assertTrue(outcome.stopped)
+        self.assertFalse(shared, "the other target keeps measuring")
+
+    def test_an_attempt_whose_agent_was_throttled_is_not_a_measurement(self):
+        # Holded, 2026-12-24: every call refused, and "the document does not exist" passed as a success.
+        call = lambda error, text: {"id": "c", "tool": "list_invoices", "args": {}, "error": error,  # noqa: E731
+                                    "result": text, "resultBytes": len(text), "resultTruncated": False}
+        refused = {**OUTCOME, "toolCalls": [call(True, "Rate limited by upstream API, please retry later")]}
+        # The same words inside a SUCCESSFUL answer are data, not throttling.
+        fine = {**OUTCOME, "toolCalls": [call(False, "Invoice note: rate limited offer")]}
+        h = Harness(Path(tempfile.mkdtemp()), "probes:\n  - id: p\n    prompt: hola\n")
+        outcomes = [refused, fine]
+
+        async def run_probe(**_kw):
+            return dict(outcomes.pop(0))
+
+        async def no_wait(_seconds):
+            return None
+
+        h.run_probe = run_probe
+        with mock.patch.object(cli, "_backoff_sleep", no_wait):
+            h.run()
+        first, replacement = h.attempts
+        self.assertEqual((first["harnessError"]["kind"], first["harnessError"]["phase"]), ("rateLimited", "agent"))
+        self.assertIsNone(first["verdict"])
+        self.assertIsNone(replacement["harnessError"])
+
     def test_a_rate_limit_is_its_own_harness_error_kind(self):
         class Throttled(Exception):
             status_code = 429

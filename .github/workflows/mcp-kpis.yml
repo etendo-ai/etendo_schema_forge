@@ -9,9 +9,10 @@ name: MCP KR2.1 comparison
 # written back when a refresh rotates it, and each snapshot in the `mcp-kpis-snapshots` release.
 #
 # Holded is measured again only when its MCP changed: every run reads Holded's live tools/list (no
-# LLM) and compares its digest with the cached reference's (`runner.reference check`). A tool added,
-# removed or rewritten — or no reference yet, or `measure_holded` — measures both sides and, when
-# official, replaces the `holded-reference` release asset. Otherwise only Etendo is measured and
+# LLM) and compares its tool names with the cached reference's (`runner.reference check`). A tool
+# added or removed — or no reference yet, an incomplete one, or `measure_holded` — measures both
+# sides and, when official and complete enough (`runner.reference coverage`), replaces the
+# `holded-reference` release asset. Otherwise only Etendo is measured and
 # Holded's reference is reused probe by probe (--reference-from); a probe changed since is stale:
 # not evaluable, and listed in the summary.
 #
@@ -19,7 +20,7 @@ name: MCP KR2.1 comparison
 # run into data/manual/agentic.json and commits it to main. Nothing here writes a KPI.
 #
 # ETP-6861: a run may stop halfway (the model's provider rejects the model, or a target's MCP keeps
-# rejecting a refreshed token). What it measured is still sent — the KR applies it as a patch — but
+# rejecting a refreshed token or throttling). What it measured is still sent — the KR applies it as a patch — but
 # the summary says `execution.evaluation: partial`, the run gets a warning, and a partial Holded
 # side never becomes the reference.
 #
@@ -146,7 +147,7 @@ jobs:
           code=${PIPESTATUS[0]}
           set -e
           case "$code" in
-            0) decide false "reference reused (MCP unchanged)" ;;
+            0) decide false "reference reused (same tools)" ;;
             3) decide true "measured again: $(tail -1 "$RUNNER_TEMP/holded-check.log")" ;;
             *) echo "::warning::could not read Holded's catalogue; reusing the reference without knowing if it changed"
                decide false "reference reused (catalogue could not be checked)" ;;
@@ -193,6 +194,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           COMPARE_ID: ${{ steps.compare.outputs.compare_id }}
         run: |
+          if ! covered=$(uv run python -m runner.reference coverage --target holded --comparison "runs/$COMPARE_ID"); then
+            echo "::warning::Holded's reference was not replaced: $covered"; exit 0
+          fi
           rm -rf "$REFERENCE_DIR" && mkdir -p "$REFERENCE_DIR/targets"
           cp "runs/$COMPARE_ID/compare.json" "$REFERENCE_DIR/"
           cp -r "runs/$COMPARE_ID/targets/holded" "$REFERENCE_DIR/targets/"
