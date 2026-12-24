@@ -182,7 +182,9 @@ target is prepared once by hand, then **snapshotted**: `make mcp-seed SNAPSHOT=1
 the MCP, the id of every row the freshness checklist can list, into `.seeds/<target>.snapshot.json`
 (refused on a partial page or on rows that already carry a harness marker). From then on the
 freshness check explains those rows; a row added later is `clean` if the harness made it and
-`dirty` otherwise, and snapshot rows that disappear are not flagged.
+`dirty` otherwise, and snapshot rows that disappear are not flagged. A document that cannot carry the
+marker (Holded's transfer payments) declares `via` in the checklist: it counts as the harness's when a
+row of the same group points to a record that carries it.
 
 The CI state lives outside the code, so renewing it never needs a PR or a workflow
 (`scripts/ci-state.sh`). Each target's OAuth cache is its own secret, `MCP_KPIS_AUTH_CI_PROD` and

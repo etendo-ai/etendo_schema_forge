@@ -716,6 +716,16 @@
           "userDocs": "not-user-visible: operational setting of the generic import, no screen or control exposes it",
           "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153003"
         },
+        "production": {
+          "removalCommits": [
+            {
+              "repo": "schema_forge",
+              "sha": "23fe68da4bdb8bce8157e4025e7874006ffa13ad"
+            }
+          ],
+          "deployRun": "https://jenkins-go.etendo.cloud/job/etendo-prod/227/",
+          "liveCheck": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153183"
+        },
         "ticketItems": [
           { "id": "no-per-row-simsearch", "note": "ETP-5676: confirming an import makes no simsearch call per row", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" },
           { "id": "reviewed-candidate-by-id", "note": "ETP-5676: a candidate picked in the review popover is sent by id", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" },
@@ -724,7 +734,19 @@
           { "id": "chunked-batch-requests", "note": "ETP-5676: N rows send about ceil(N/chunk) batch requests", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" },
           { "id": "partial-failure-per-row", "note": "ETP-5676: a failing row is reported on its own and the rest are created. QA provoked it through MCP, not through the import dialog", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=151280", "env": "production" },
           { "id": "batch-count-and-partial-tests", "note": "ETP-5676: tests verify request count and partial failure (test file on main)", "evidence": "https://github.com/etendo-ai/schema_forge_core/blob/main/packages/app-shell-core/src/lib/import/__tests__/importEngine.test.js", "env": "production" },
-          { "id": "category-cache", "note": "ETP-5676: same new category in different case creates one; a new file does not reuse resolutions (the latter covered by ImportDialog.test.jsx on main)", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" }
+          { "id": "category-cache", "note": "ETP-5676: same new category in different case creates one; a new file does not reuse resolutions (the latter covered by ImportDialog.test.jsx on main)", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=147634", "env": "production" },
+          {
+            "id": "etp-6919-production-smoke",
+            "note": "ETP-6919: Production smoke - contacts and products CSV import of 12 rows sends batches of 10 and 2 with the per-window value, all records created",
+            "evidence": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153183",
+            "env": "production"
+          },
+          {
+            "id": "etp-6919-datadog-archive",
+            "note": "ETP-6919: import-batch-size archived in Datadog after the Production deploy",
+            "evidence": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153188",
+            "env": "production"
+          }
         ],
         "signOff": { "by": "valenvivaldi", "date": "2026-12-22", "ref": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153003" }
       },
@@ -771,8 +793,34 @@
           "userDocs": "not-user-visible: backend-only kill switch",
           "ttlNote": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153007"
         },
+        "production": {
+          "removalCommits": [
+            {
+              "repo": "schema_forge",
+              "sha": "23fe68da4bdb8bce8157e4025e7874006ffa13ad"
+            },
+            {
+              "repo": "com.etendoerp.go",
+              "sha": "28be08ea2788acec4b4bfabdfdb41428a75306d2"
+            }
+          ],
+          "deployRun": "https://jenkins-go.etendo.cloud/job/etendo-prod/227/",
+          "liveCheck": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153183"
+        },
         "ticketItems": [
-          { "id": "etp-5676-acceptance", "note": "ETP-5676 acceptance criteria, copied line by line on the import-batch-size entry; QA pass 4 ran in Production with the skip on", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=151280", "env": "production" }
+          { "id": "etp-5676-acceptance", "note": "ETP-5676 acceptance criteria, copied line by line on the import-batch-size entry; QA pass 4 ran in Production with the skip on", "evidence": "https://etendoproject.atlassian.net/browse/ETP-5676?focusedCommentId=151280", "env": "production" },
+          {
+            "id": "etp-6919-production-smoke",
+            "note": "ETP-6919: Production smoke - CSV imports run with the callout skip always on and create every record; copilot answers, no suggestion bubbles",
+            "evidence": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153183",
+            "env": "production"
+          },
+          {
+            "id": "etp-6919-datadog-archive",
+            "note": "ETP-6919: batch-callout-skip-disabled archived in Datadog after the Production deploy",
+            "evidence": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153188",
+            "env": "production"
+          }
         ],
         "signOff": { "by": "valenvivaldi", "date": "2026-12-22", "ref": "https://etendoproject.atlassian.net/browse/ETP-6919?focusedCommentId=153003" }
       },
@@ -3265,7 +3313,7 @@
     },
     {
       "id": "support-user-features",
-      "description": "The product features the user already has, for the Copilot's native support (Epic ETP-3504, 12-15). The roadmap board says \"in progress\" or \"beta\" for features that already work in the user's app (remittances behind sepa-remittances, the product movements tab) and the agent cannot see product flags, so it trusted the board. On: the core answers POST /sws/support/features (AI BFF only, shared secret) with the state of every PRODUCT flag for the caller's account and tenant (evaluated as the app does; support, Copilot, provisioning, billing, kill-switch and MCP-tooling flags are never listed: product-features.json, internalPrefixes), the roadmap answer carries flag and enabledForUser on the items it can link to a flag (Jira key first, then a strict name match), and the BFF gives the agent the internal tool my_features plus prompt rules: an item that is in development or testing but enabledForUser true means the user already has it; false, the roadmap status; unknown, check the app with the read tools before saying it does not exist. The agent never mentions flags, beta programs or internal names. Off, the endpoint answers 404, the roadmap answer is unchanged and the prompt is the old one byte for byte.",
+      "description": "The product features the user already has, for the Copilot's native support (Epic ETP-3504, 12-15). The roadmap board says \"in progress\" or \"beta\" for features that already work in the user's app (remittances behind sepa-remittances, the product movements tab) and the agent cannot see product flags, so it trusted the board. On: the core answers POST /sws/support/features (AI BFF only, shared secret) with the state of every PRODUCT flag for the caller's account and tenant (evaluated as the app does: per account, custom-fields per tenant owner through CustomFieldsFlag, ETP-6882; support, Copilot, provisioning, billing, kill-switch and MCP-tooling flags are never listed: product-features.json, internalPrefixes), the roadmap answer carries flag and enabledForUser on the items it can link to a flag (Jira key first, then a strict name match), and the BFF gives the agent the internal tool my_features plus prompt rules: an item that is in development or testing but enabledForUser true means the user already has it; false, the roadmap status; unknown, check the app with the read tools before saying it does not exist. The agent never mentions flags, beta programs or internal names. Off, the endpoint answers 404, the roadmap answer is unchanged and the prompt is the old one byte for byte.",
       "owner": "lucas-palacios",
       "jira": "ETP-3504",
       "created": "2026-12-15",
@@ -3630,7 +3678,7 @@
     },
     {
       "id": "custom-fields",
-      "description": "Custom fields (etendo-ai/etendo-ai#12, epic ETP-3504; built on the ETP-5977 configurable attributes PoC): an admin defines extra fields (text, number, date, list) on the main windows, users fill them per record, and they show as a tab and as grid columns. Backend-only flag, evaluated per account in the app and MCP and per tenant on the public API (the tenant owner's account, ETP-6831). ETP-6587 registers it and gates the backend; ETP-6589 (settings page), ETP-6590 (tab), ETP-6591 (grid columns) and ETP-6592 (E2E, rollout) build on it. The ETGO_ATTR_* tables and their AD ship unconditionally: the flag gates behaviour, not schema.",
+      "description": "Custom fields (etendo-ai/etendo-ai#12, epic ETP-3504; built on the ETP-5977 configurable attributes PoC): an admin defines extra fields (text, number, date, list) on the main windows, users fill them per record, and they show as a tab and as grid columns. Backend-only flag, evaluated per tenant on every channel (the tenant owner's account, ETP-6831 and ETP-6882). ETP-6587 registers it and gates the backend; ETP-6589 (settings page), ETP-6590 (tab), ETP-6591 (grid columns) and ETP-6592 (E2E, rollout) build on it. The ETGO_ATTR_* tables and their AD ship unconditionally: the flag gates behaviour, not schema.",
       "owner": "RomanMagnoli",
       "jira": "ETP-6587",
       "created": "2026-12-04",
@@ -3651,11 +3699,11 @@
         "capability": {
           "field": "customFields",
           "sources": [
-            "com.etendoerp.go SFWindowAccessMap webhook response (capabilities.customFields, ETP-6587), evaluated per account with the tenant as clientId"
+            "com.etendoerp.go SFWindowAccessMap webhook response (capabilities.customFields, ETP-6587), evaluated per tenant: the tenant owner's account with the tenant as clientId (ETP-6882)"
           ]
         }
       },
-      "$gatingComment": "ONE evaluator, the backend, evaluated at request entry. Targeted PER ACCOUNT: FeatureFlagContext.forAccount(<ETGO_ACCOUNT email of the request user>).with(clientId), same pattern as invoice-inbox. Exception, ETP-6831: a public API request (a PublicApiCaller on the request) is targeted on the tenant OWNER's account email (GoAccountResolver#tenantOwnerAccountEmail) plus the key's tenant, never the key's user, so a ring must hold the owner's email to open custom fields to a tenant's API keys; capabilities.customFields stays per user. Off answers 403 feature_disabled (messageKeys [ETGO_CustomFieldsDisabled]) on every entity of the attribute-definition spec (attributeDefinition incl. attributeTargets=true, attributeValue, enumOption: @NeoExtension pre-hooks calling CustomFieldsFlag.refusalIfDisabled) and on any NEO CRUD request of any spec carrying attrGrid, attrFilters, attrFilterDef/Min/Max/Prefix/Eq, attrSortDef or attrSortDir (one shared toggle point, CustomFieldsFlag.refusalForListParameters in NeoServletSupport.handleWithDefaultStep; requests without those parameters are untouched and do not evaluate the flag), and publishes capabilities.customFields false. Exception on REST writes: NeoWritePreflight runs before the pre-hooks, so off a POST/PUT carrying a reference (spec/table of a definition, attributeDefinition of a value or an option) answers 422 REFERENCE_NOT_ALLOWED before the 403 (its selector is itself behind the gate), a missing row 404 and an unknown reference 400 unknown_reference; nothing is persisted on any path, clients read capabilities.customFields, never a write's status. CustomFieldsFlag (com.etendoerp.go.attributes) is the only reader of the key.",
+      "$gatingComment": "ONE evaluator, the backend, evaluated at request entry. Targeted PER TENANT on every channel (REST single, batch, MCP, public API; ETP-6831, ETP-6882): FeatureFlagContext.forAccount(<ETGO_ACCOUNT email of the tenant OWNER, GoAccountResolver#tenantOwnerAccountEmail>).with(clientId), never the request user's or the key user's email, capabilities.customFields included. The ring must hold the owner's email, which turns it on for the whole tenant, mandatory fields included; a ring member who is not the owner does not get it, and a tenant with no resolvable owner is off. grid-column-views stays per person. Off answers 403 feature_disabled (messageKeys [ETGO_CustomFieldsDisabled]) on every entity of the attribute-definition spec (attributeDefinition incl. attributeTargets=true, attributeValue, enumOption: @NeoExtension pre-hooks calling CustomFieldsFlag.refusalIfDisabled) and on any NEO CRUD request of any spec carrying attrGrid, attrFilters, attrFilterDef/Min/Max/Prefix/Eq, attrSortDef or attrSortDir (one shared toggle point, CustomFieldsFlag.refusalForListParameters in NeoServletSupport.handleWithDefaultStep; requests without those parameters are untouched and do not evaluate the flag), and publishes capabilities.customFields false. Exception on REST writes: NeoWritePreflight runs before the pre-hooks, so off a POST/PUT carrying a reference (spec/table of a definition, attributeDefinition of a value or an option) answers 422 REFERENCE_NOT_ALLOWED before the 403 (its selector is itself behind the gate), a missing row 404 and an unknown reference 400 unknown_reference; nothing is persisted on any path, clients read capabilities.customFields, never a write's status. CustomFieldsFlag (com.etendoerp.go.attributes) is the only reader of the key.",
       "paths": [
         "tools/app-shell/src/pages/CustomFieldsSettingsPage.jsx",
         "tools/app-shell/src/pages/custom-fields/CustomFieldDialog.jsx",
@@ -3720,7 +3768,7 @@
           }
         ]
       },
-      "$deferredItemsClosedComment": "2026-12-21, ETP-6831: public-api-flag-per-key-owner CLOSED — on a public API request (a PublicApiCaller from PublicApiKeyAttribution, read through the request RequestContext binds) CustomFieldsFlag#isEnabled (com.etendoerp.go) now targets the tenant OWNER's account (GoAccountResolver#tenantOwnerAccountEmail: the AD_User flagged EM_ETGO_IS_OWNER, then its active ETGO_ACCOUNT) plus the key's tenant, never the key's own user, so every key of a tenant gets the same custom_fields contract. No owner or an inactive owner reads off, never falling back to the key's user. App and MCP stay per person. Evidence: CustomFieldsFlagTest#twoPublicApiKeysOfOneTenantWithDifferentUsersGetTheSameAnswer (failed before the change, passes after), plus aPublicApiRequestOnATenantWithNoResolvableOwnerIsOff and aRequestWithoutAPublicApiCallerStaysPerUser; gateway wording now 'not enabled for this tenant' (CUSTOM_FIELDS_DISABLED_DETAIL); docs/public-api.md §4.14 Flag. Mirrored in com.etendoerp.go flags-registry.json. 2026-12-22, ETP-6828: custom-fields-or-junction CLOSED (fixed) — an advanced filter that joins its rows with OR sends each custom-field condition inside `criteria` as an `attrFilter` leaf (customFieldColumns.js columnsForJunction, ListView advancedFilterPart), and NEO ORs it with the native conditions on the list, count, _distinct, _summary and listTotals (NeoContributedCriteria, NeoListAggregateQuery in com.etendoerp.go); the AND-only notice is gone and a preset saved in OR, older ones included, is applied as a real OR. 2026-12-22, ETP-6829: custom-fields-global-search CLOSED (won't fix, decision Román 2026-12-22) — the list has had no text search box since eac7fb700 (2026-03-13), so there is no search to extend; the advanced filter finds a record by a custom-field value.",
+      "$deferredItemsClosedComment": "2026-12-21, ETP-6831: public-api-flag-per-key-owner CLOSED — on a public API request (a PublicApiCaller from PublicApiKeyAttribution, read through the request RequestContext binds) CustomFieldsFlag#isEnabled (com.etendoerp.go) now targets the tenant OWNER's account (GoAccountResolver#tenantOwnerAccountEmail: the AD_User flagged EM_ETGO_IS_OWNER, then its active ETGO_ACCOUNT) plus the key's tenant, never the key's own user, so every key of a tenant gets the same custom_fields contract. No owner or an inactive owner reads off, never falling back to the key's user. App and MCP stayed per person until ETP-6882 (2026-12-23), which targets the tenant owner on every channel. Evidence: CustomFieldsFlagTest (cases renamed by ETP-6882, which superseded the per-person part) #twoUsersOfOneTenantGetTheSameAnswer, plus aTenantWithNoResolvableOwnerIsOffEvenWhenTheRequestUserIsInTheRing and theGatesRefuseARingMemberWhoIsNotTheTenantOwner; gateway wording now 'not enabled for this tenant' (CUSTOM_FIELDS_DISABLED_DETAIL); docs/public-api.md §4.14 Flag. Mirrored in com.etendoerp.go flags-registry.json. 2026-12-22, ETP-6828: custom-fields-or-junction CLOSED (fixed) — an advanced filter that joins its rows with OR sends each custom-field condition inside `criteria` as an `attrFilter` leaf (customFieldColumns.js columnsForJunction, ListView advancedFilterPart), and NEO ORs it with the native conditions on the list, count, _distinct, _summary and listTotals (NeoContributedCriteria, NeoListAggregateQuery in com.etendoerp.go); the AND-only notice is gone and a preset saved in OR, older ones included, is applied as a real OR. 2026-12-22, ETP-6829: custom-fields-global-search CLOSED (won't fix, decision Román 2026-12-22) — the list has had no text search box since eac7fb700 (2026-03-13), so there is no search to extend; the advanced filter finds a record by a custom-field value.",
       "deferredItems": [
         {
           "id": "custom-fields-return-windows-no-tab",

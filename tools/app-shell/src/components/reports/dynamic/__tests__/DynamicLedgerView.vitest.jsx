@@ -191,6 +191,22 @@ describe('DynamicLedgerView — account blocks (ETP-6512)', () => {
   });
 });
 
+describe('DynamicLedgerView — includeZero from a drill-down link (ETP-6292)', () => {
+  it('shows an account with an opening and no movement, closing at its opening, not the empty state', async () => {
+    window.history.replaceState(null, '', '/?includeZero=true');
+    apiFetchMock.mockImplementation((url, init) => (url.endsWith('/report-general-ledger/query')
+      ? Promise.resolve(json({ kind: 'rows', rows: [], openingRows: [OPENING[1]] }))
+      : route(url, init)));
+    renderView();
+    await loaded();
+    expect(accounts().map((r) => r.dataset.accountKey)).toEqual(['999']);
+    expect(screen.getByTestId('DynamicLedgerView__opening')).toHaveTextContent('70,00');
+    expect(screen.getByTestId('DynamicLedgerView__closing')).toHaveTextContent('70,00');
+    expect(screen.queryByTestId('DynamicLedgerView__line')).toBeNull();
+    expect(screen.queryByTestId('DynamicReportView__empty')).toBeNull();
+  });
+});
+
 describe('DynamicLedgerView — query params (ETP-6512)', () => {
   it('includeZero and showDimensions do NOT change the query params; includeClosingEntries does', async () => {
     renderView();

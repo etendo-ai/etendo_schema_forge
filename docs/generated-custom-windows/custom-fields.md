@@ -27,9 +27,12 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
 
 | Gate | Key | Meaning |
 |---|---|---|
-| Feature flag | `customFields` (`CUSTOM_FIELDS_CAPABILITY`) | the backend-only `custom-fields` flag, evaluated per account by `CustomFieldsFlag` |
+| Feature flag | `customFields` (`CUSTOM_FIELDS_CAPABILITY`) | the backend-only `custom-fields` flag, evaluated per tenant by `CustomFieldsFlag`: it targets the account of the tenant's owner, never the signed-in user (ETP-6882) |
 | Role | `isAdminOrClientAdmin` | an administrator or client administrator |
 
+- **Per tenant:** every user of a tenant gets the same `customFields` value, so mandatory fields apply to all of
+  them or to none. The flag's ring must hold the owner's account email, which turns the feature on for the whole
+  tenant; a ring member who is not the owner does not get it there, and a tenant with no resolvable owner is off.
 - **Menu entry:** `menu.json` → `"capability": ["customFields", "isAdminOrClientAdmin"]`. The list form
   needs every key `true` and hides the entry while the capabilities are not loaded (see
   `docs/feature-flags.md` → *Menu entries gated by a capability*).
@@ -228,7 +231,9 @@ Each opted-in window's list can show its custom fields as columns:
 5. Deactivate the field here: its column and its filter disappear from the list. A saved view or preset that used it
    keeps working.
 
-The columns follow the same capability as the tab and need the personal column views (`grid-column-views`). They show
+The columns follow the same capability as the tab and need the personal column views (`grid-column-views`). That
+flag is still evaluated per person, so a user outside its ring sees the tab, and mandatory fields apply to them, but gets no custom-field columns,
+filters or sort. The columns show
 on every opted-in window's list, generated or custom (the custom ones forward the grid view to the table, which adds
 the columns). Exception: **Tesorería › Cuentas financieras** shows and sorts them but does not offer them in its
 filters, because that list filters with its own toolbar. With a custom-field filter active, the value dropdown of

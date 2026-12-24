@@ -116,16 +116,23 @@ make flags ARGS="notify <key> --yes"
 A ring email matches the **account email** the backend targets (`ETGO_ACCOUNT`, lowercase), which
 is normally the person using the app or the MCP. One exception today:
 
-- **`custom-fields` on the public API is per tenant** (ETP-6831). A public API key's request is
-  evaluated for the tenant **owner's** account email (`GoAccountResolver#tenantOwnerAccountEmail`:
-  the user flagged `EM_ETGO_IS_OWNER` at provisioning, then its active account), never for the
-  key's own user. To give a tenant's API keys custom fields, the ring must hold that owner's
-  account email (without the `+suffix` a later environment's username carries); adding the key's
-  user does nothing for the API. A tenant with no owner, an inactive owner user or an owner
-  without an active account stays off. Adding the owner also turns the feature on for the owner
-  in the app and the MCP (per person there), and `notify` emails them as a tester: tell the human
-  before adding a customer's owner. Details: `docs/public-api.md` §4.14 and `com.etendoerp.go`
-  `docs/feature-flags-and-tenant-upgrade.md` (custom-fields, *Public API*).
+- **`custom-fields` is per tenant on every channel**: app, MCP and public API (ETP-6831, ETP-6882). It is
+  evaluated for the tenant **owner's** account email (`GoAccountResolver#tenantOwnerAccountEmail`: the
+  user flagged `EM_ETGO_IS_OWNER`, then its active account), never for the person or the API key making
+  the request.
+  - The ring must hold that owner's account email (without the `+suffix` a later environment's username
+    carries). It turns the feature on for the **whole tenant**, mandatory fields included: every user
+    starts being blocked on completion when one is empty. Tell the human before adding a customer's owner;
+    `notify` also emails them as a tester.
+  - A ring member who does not own the tenant does not get the feature there. A tenant with no owner, an
+    inactive owner user or an owner without an active account stays off.
+  - `grid-column-views` is still per person: users of the tenant outside that ring see the custom fields
+    tab and are bound by mandatory fields, but get no custom-field columns, filters or sort. Add them
+    there too if they must see the columns.
+  - `check custom-fields --email <owner's email>` is the one that answers for the tenant: `check` reports
+    what an email gets, so a user who is not the owner tells you nothing about it.
+  - Details: `docs/public-api.md` §4.14 and `com.etendoerp.go` `docs/feature-flags-and-tenant-upgrade.md`
+    (custom-fields, *Targeting*).
 
 ### Off → Alpha (internal team)
 
