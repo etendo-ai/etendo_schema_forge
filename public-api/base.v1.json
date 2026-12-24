@@ -572,8 +572,8 @@
         "backendEntity": true
       }
     },
-    "contacts-locationAddress": {
-      "publicName": "contacts-locationAddress",
+    "contacts-location-address": {
+      "publicName": "contacts-location-address",
       "specName": "contacts",
       "entityName": "locationAddress",
       "publicApi": true,
@@ -2586,8 +2586,8 @@
         "backendEntity": true
       }
     },
-    "sales-quotation-quotationLine": {
-      "publicName": "sales-quotation-quotationLine",
+    "sales-quotation-quotation-line": {
+      "publicName": "sales-quotation-quotation-line",
       "specName": "sales-quotation",
       "entityName": "quotationLine",
       "publicApi": true,

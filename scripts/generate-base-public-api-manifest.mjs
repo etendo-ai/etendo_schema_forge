@@ -171,9 +171,11 @@ export function isPublicField(field, { curated }) {
   return field.visibility === 'readOnly' && field.grid !== false;
 }
 
+// A child is named after its URL, `<parent>-<path segment>`, so an integrator
+// can tell the JSON:API `type` from the route.
 function publicName(specName, entityName, primaryEntity) {
   const resource = publicResourceOf(specName);
-  return entityName === primaryEntity ? resource : `${resource}-${entityName}`;
+  return entityName === primaryEntity ? resource : `${resource}-${pathSegment(entityName)}`;
 }
 
 // Whether a window reaches the public API: it must be in the allowlist and not
@@ -639,6 +641,19 @@ export function buildEntity({
   };
 }
 
+// The public name is the manifest key: a second entity with the same one would
+// silently replace the first resource.
+export function addResource(entities, entity) {
+  const existing = entities[entity.publicName];
+  if (existing) {
+    throw new Error(
+      `Public resource name collision: "${entity.publicName}" comes from both `
+      + `${existing.specName}/${existing.entityName} and ${entity.specName}/${entity.entityName}`
+    );
+  }
+  entities[entity.publicName] = entity;
+}
+
 export async function generateManifest({
   artifactsRoot = 'artifacts',
   functionalDocsRoot = 'docs/generated-custom-windows',
@@ -739,7 +754,7 @@ export async function generateManifest({
         // explicit so documentation work can fill the gap without guessing.
       }
       const entity = buildEntity({ specName: entry.name, entityName, contract, functional, parent, rawEntity, inputFields: inputFieldsOf(decisions, entityName), policy: exposurePolicyOf(decisions, entityName), customFields: customFieldsEnabled(decisions) });
-      entities[entity.publicName] = entity;
+      addResource(entities, entity);
     }
   }
 

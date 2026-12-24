@@ -104,7 +104,7 @@ export const DYNAMIC_TAX_REPORT_CAPABILITY = 'dynamicTaxReport';
 /**
  * ETP-6589 — the capability that switches on custom fields: the Settings › Custom fields entry and page
  * (together with `isAdminOrClientAdmin`), and later the record tab and the grid columns. Served by
- * `SFWindowAccessMap` as `capabilities.customFields`: the backend evaluates the per-account feature flag
+ * `SFWindowAccessMap` as `capabilities.customFields`: the backend evaluates the per-tenant feature flag
  * `custom-fields` (`CustomFieldsFlag`, the same evaluator that gates the `attribute-definition` spec) and
  * the browser never does. Fails closed.
  */
