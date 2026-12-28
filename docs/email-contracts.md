@@ -83,7 +83,7 @@ Semantics:
 
 Temporary preview-cache bridge: until document email downloads are stored in S3-backed storage, app-shell may cache an already generated PDF blob through `/sws/neo/preview-file` immediately before calling the email contract. This is only file preparation for the backend signed download link; it must not add provider payload fields or caller-provided download links to the contract command.
 
-For auth email flows, the browser does not send an email contract command at all. It calls `/sws/go/register`, `/sws/go/password-reset/request`, `/sws/go/password-reset/confirm`, `/sws/go/change-password`, or `/sws/go/verify-email/resend`; Etendo Go builds the `new-account`, `verify-email`, `reset-password`, `password-changed`, and `environment-ready` commands server-side from trusted account/onboarding records.
+For auth email flows, the browser does not send an email contract command at all. It calls `/sws/go/register`, `/sws/go/password-reset/request`, `/sws/go/password-reset/confirm`, `/sws/go/change-password`, or `/sws/go/verify-email/resend`; Etendo Go builds the `new-account`, `verify-email`, `account-exists` (ETP-6782: sent to the owner when somebody registers an address that already has an account), `reset-password`, `password-changed`, and `environment-ready` commands server-side from trusted account/onboarding records.
 
 Registration may include the active onboarding locale. Etendo Go forwards it
 through the closed `new-account` contract as the allowlisted `language` variable

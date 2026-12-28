@@ -59,13 +59,18 @@ let mockUnified = false;
 let mockSending = false;
 const mockSupportLoad = vi.fn();
 let mockSupportConvs = [];
+let mockSupportThread = { messages: [], activeConversationId: null };
+let mockHumanTurns = false;
+vi.mock('../copilot/useSupportHumanTurns.js', () => ({
+  useSupportHumanTurns: (enabled) => enabled && mockHumanTurns,
+}));
 const mockSupportSelect = vi.fn();
 const mockSupportLoadMessages = vi.fn();
 let mockPendingUnread = false;
 const mockClearPending = vi.fn();
 vi.mock('../support/SupportChatContext.jsx', () => ({
   useSupportChatSafe: () => ({
-    state: { conversations: mockSupportConvs, messages: [], activeConversationId: null },
+    state: { conversations: mockSupportConvs, ...mockSupportThread },
     actions: {
       loadConversations: mockSupportLoad,
       selectConversation: mockSupportSelect,
@@ -421,6 +426,41 @@ describe('CopilotWidget — unified support (Epic ETP-3504)', () => {
       newReply(view);
       expect(mockSupportLoadMessages).not.toHaveBeenCalled();
     });
+  });
+
+  it.each([
+    ['on', true, [true, false]],
+    ['off', false, [false, false]],
+  ])('flag support-human-turns %s: what the case stored from the user is noted in the chat', (_name, on, expected) => {
+    const caseId = '0F8FAD5BD9CB469FA16570867728950E';
+    mockUnified = true;
+    mockIsOpen = true;
+    mockHumanTurns = on;
+    mockState.selectedAssistant = { app_id: 'etendo-go-ai', name: 'ValerIA' };
+    mockState.conversationId = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const at = Date.parse('2026-12-24T10:00:00Z');
+    mockState.messages = [
+      { id: 'a', role: 'user', text: 'te puedo llamar?', at },
+      { id: 'b', role: 'user', text: '¿cómo creo un cliente?', at: at + 60000 },
+    ];
+    mockSupportConvs = [{ id: caseId, subject: 'x' }];
+    mockSupportThread = {
+      activeConversationId: caseId,
+      messages: [{ id: 'm1', sender: 'user', text: 'te puedo llamar?', timestamp: '2026-12-24T10:00:02' }],
+    };
+    try {
+      render(<CopilotWidget />);
+      expect(lastChatProps.messages.map((m) => Boolean(m.sentToTeam))).toEqual(expected);
+    } finally {
+      mockUnified = false;
+      mockIsOpen = false;
+      mockHumanTurns = false;
+      mockState.selectedAssistant = null;
+      mockState.conversationId = null;
+      mockState.messages = [];
+      mockSupportConvs = [];
+      mockSupportThread = { messages: [], activeConversationId: null };
+    }
   });
 
   it('the chat gets a new conversation key each time the panel is reopened', () => {

@@ -52,8 +52,6 @@ describe('ReportDrawer fallback preview output encoding', () => {
         apiBaseUrl="http://localhost/etendo/neo"
         entity="e"
         token="t"
-        sortColumn="creationDate"
-        sortDirection="desc"
         activeFilters={[{ label: 'F', value: IMG }]}
       />,
     );

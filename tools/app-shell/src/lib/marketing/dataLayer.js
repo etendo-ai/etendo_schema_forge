@@ -254,6 +254,11 @@ export function pushOnboardingEvent(name, properties = {}, win = globalThis.wind
   switch (name) {
     case 'onboarding_auth_succeeded':
       return pushAuthSucceeded(properties, win);
+    case 'onboarding_register_check_email':
+      // ETP-6782: registering opens no session and the browser cannot tell a new address from a
+      // taken one, so this counts submitted email registrations. No user_identified: the answer
+      // carries no account id.
+      return pushSignUp('email', win);
     case 'onboarding_setup_step_completed':
       return pushOnboardingStep(properties.type, win);
     case 'onboarding_run_succeeded':

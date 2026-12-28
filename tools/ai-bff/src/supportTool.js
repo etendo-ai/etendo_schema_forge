@@ -5,8 +5,8 @@ import { roadmapTools } from './roadmapTool.js';
 import { codeSearchTools } from './codeSearchTool.js';
 import { myFeaturesTools } from './myFeaturesTool.js';
 import { TICKET_GUARD_TIMEOUT_MS, checkExistingTickets, lookupTickets, normalizeTicketKey, ticketTools } from './ticketTools.js';
-import { roadmapCheckFor } from './roadmapChecks.js';
-import { userAskedForSuggestion } from './suggestionIntent.js';
+import { roadmapCheckFor, roadmapCheckSince, topicWords } from './roadmapChecks.js';
+import { suggestionRequested } from './suggestionIntent.js';
 
 /**
  * Unified Copilot + ValerIA (11-26): the Copilot handles actions itself and hands anything that is
@@ -198,11 +198,11 @@ const PENDING_GUIDANCE = 'The request was accepted and is being registered; do n
  * Why a suggestion is refused before it reaches the core (flag `support-roadmap-tool`): it is only passed to the
  * team after the roadmap lookup of this chat came back with nothing for that topic.
  */
-const CHECK_FIRST = { ok: false, reason: 'check_first', hint: 'Call check_roadmap for this topic first, and check whether the agent or the product already does this (your own abilities, the manual, the account data). Only if none of them covers it and check_roadmap finds nothing, try again.' };
+const CHECK_FIRST = { ok: false, reason: 'check_first', hint: 'Not filed yet; this is not an error. Without writing anything to the user, in this same turn: call check_roadmap for this topic, and check whether the agent or the product already does this (your own abilities, the manual, the account data). If none of them covers it and check_roadmap finds nothing, call this again right away. Never mention this step to the user, never say you could not register it and never ask them to repeat or type anything.' };
 const ALREADY_COVERED = { ok: false, reason: 'already_covered', hint: 'check_roadmap already found this in the roadmap: tell the user in product terms what the state is (available, in development, planned) and do not file a suggestion.' };
 
 /** Why a suggestion is refused when the user did not ask for it (suggestionIntent.js): offer it instead of filing it. */
-const NOT_REQUESTED = { ok: false, reason: 'not_requested', hint: 'The user has not asked you to pass this on, so nothing was filed. A question about what the product can do is not a request. Answer it plainly, and at most OFFER in one short line to pass the idea to the team as a suggestion ("si quieres, paso la idea al equipo como sugerencia"). Only if they ask for it or accept your offer in their next message, call this again.' };
+const NOT_REQUESTED = { ok: false, reason: 'not_requested', hint: 'Nothing was filed; this is not an error: never tell the user that you could not register, file or pass something, and never ask them to type a particular phrase. The user has not asked you to pass this on. A question about what the product can do is not a request. Answer their message plainly, then OFFER in one short natural question to pass it to the team ("¿Quieres que lo pase al equipo como sugerencia?"), unless they already declined. If they say yes in their next message, in any words, call this again.' };
 
 export function escalationResult(status, payload) {
   // 202: accepted, the ticket is made in the background and the chat gets its case number in a moment.
@@ -224,7 +224,7 @@ function coreMessage(payload) {
 export function escalateTools({
   credentialHeaders, sessionKey, appContext, locale, baseUrl, fetchImpl = fetch, timeoutMs = 60_000,
   attachments, onEscalated, log = console.warn, userReports = false, uiMessages,
-  ticketFollowup = false, bffSecret,
+  ticketFollowup = false, bffSecret, suggestionCheck,
 }) {
   // Roadmap-tool flag: once an idea or a failure report of a kind went through this turn, a repeated call of that
   // SAME kind (the model insisting, or calling twice for the same message) is answered without asking the core
@@ -232,6 +232,11 @@ export function escalateTools({
   const reportedThisTurn = new Set();
   // Set once a hand-off went through this turn: from then on the chat is with a person, whatever else is reported.
   let handedOverThisTurn = false;
+  // Asked once per turn: the retry after check_first does not repeat the model call.
+  let requestedThisTurn = false;
+  // The first check_first of this turn: a lookup made after it is the one for that idea, even when its words differ
+  // (a topic in Spanish for a reason in English), or the model would retry until it gave up.
+  let unchecked;
   return {
     escalate_to_person: tool({
       description: [
@@ -249,7 +254,8 @@ export function escalateTools({
           'roadmap lookup did not answer; support-type ticket) and "bug" (a failure or wrong behaviour',
           'the user reports; bug-type ticket). They need no error in the app context. They only create the',
           'ticket: the chat is NOT handed to a person (handedToPerson false in the result), you keep answering.',
-          'A "suggestion" is only for what the user asked for: when they ask you to pass an idea on, or accept your offer.',
+          'A "suggestion" is only for what the user asked for: when they state a suggestion of their own (that is already the',
+          'request: do not ask them to confirm it), ask you to pass an idea on, or accept your offer.',
           'Never file one on your own initiative: a question about what the product can do is not a request. It is',
           'refused (ok false, reason "not_requested", "check_first" or "already_covered") unless the user asked for it and',
           'check_roadmap was called for that topic in this chat and found nothing: look it up first, and check that you',
@@ -298,9 +304,17 @@ export function escalateTools({
         if (userReports && kind === 'suggestion' && !followsClosed) {
           // Enforced here, not only in the prompt: no suggestion the user did not ask for, none for something the roadmap
           // already covers, none for something nobody looked up.
-          if (!userAskedForSuggestion(typeof uiMessages === 'function' ? uiMessages() : uiMessages)) return NOT_REQUESTED;
-          const checked = roadmapCheckFor(sessionKey, reason);
-          if (!checked) return CHECK_FIRST;
+          requestedThisTurn = requestedThisTurn || await suggestionRequested({
+            uiMessages: typeof uiMessages === 'function' ? uiMessages() : uiMessages, idea: reason, generate: suggestionCheck, log,
+          });
+          if (!requestedThisTurn) return NOT_REQUESTED;
+          const words = topicWords(reason);
+          const retried = unchecked && [...words].some(word => unchecked.words.has(word));
+          const checked = roadmapCheckFor(sessionKey, reason) ?? (retried ? roadmapCheckSince(sessionKey, unchecked.at) : null);
+          if (!checked) {
+            unchecked ??= { words, at: Date.now() };
+            return CHECK_FIRST;
+          }
           if (checked.status === 'found') return ALREADY_COVERED;
         }
         if (isReport && reportedThisTurn.has(kind)) return { ok: true, alreadyEscalated: true, ...noHandOff({}) };
@@ -401,25 +415,43 @@ export async function handOffToPerson({ credentialHeaders, sessionKey, baseUrl, 
   const hasText = typeof text === 'string' && text.trim() !== '';
   // A message with only a file is a message too (the core accepts it and says what was attached).
   if (!caseId || (!hasText && !wireFiles.length)) return null;
-  const headers = { ...credentialHeaders, Accept: 'application/json' };
-  const list = await fetchImpl(`${baseUrl}/conversations`, { headers, signal: AbortSignal.timeout(timeoutMs) });
-  if (list.status !== 200) return null;
+  const { conversation } = await readPersonCase({ credentialHeaders, caseId, baseUrl, fetchImpl, timeoutMs });
+  if (!conversation) return null;
+  const sent = await postToCase({ credentialHeaders, caseId, baseUrl, text, wireFiles, fetchImpl, timeoutMs });
+  if (sent.status < 200 || sent.status >= 300) return null;
+  const result = await sent.json().catch(() => null);
+  const person = [...(result?.messages || [])].reverse().find(m => m?.sender === 'human');
+  return { personName: person?.senderName || '' };
+}
+
+/**
+ * The chat's case when a person from support holds it and it is open, else `conversation` null. `failed`: the
+ * core did not answer the list, so nothing is known. `exists`: the chat has a case at all. A network failure rejects.
+ */
+export async function readPersonCase({ credentialHeaders, caseId, baseUrl, fetchImpl = fetch, timeoutMs = 30_000 }) {
+  const list = await fetchImpl(`${baseUrl}/conversations`, {
+    headers: { ...credentialHeaders, Accept: 'application/json' },
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  if (list.status !== 200) return { failed: true, conversation: null };
   const payload = await list.json().catch(() => null);
   const conv = (payload?.conversations || []).find(c => String(c.id).toUpperCase() === caseId);
-  if (!conv || conv.assigneeKind !== 'human' || conv.status === 'closed') return null;
-  const sent = await fetchImpl(`${baseUrl}/conversations/${encodeURIComponent(caseId)}/messages`, {
+  const held = conv && conv.assigneeKind === 'human' && conv.status !== 'closed';
+  return { failed: !payload, conversation: held ? conv : null, exists: Boolean(conv) };
+}
+
+/** Send the user's message (and files, already in wire format) to the case. Returns the raw response. */
+export function postToCase({ credentialHeaders, caseId, baseUrl, text, wireFiles = [], fetchImpl = fetch, timeoutMs = 30_000 }) {
+  const hasText = typeof text === 'string' && text.trim() !== '';
+  return fetchImpl(`${baseUrl}/conversations/${encodeURIComponent(caseId)}/messages`, {
     method: 'POST',
-    headers: { ...headers, 'Content-Type': 'application/json' },
+    headers: { ...credentialHeaders, Accept: 'application/json', 'Content-Type': 'application/json' },
     body: JSON.stringify({
       text: hasText ? text.trim() : '',
       ...(wireFiles.length ? { attachments: wireFiles } : {}),
     }),
     signal: AbortSignal.timeout(timeoutMs),
   });
-  if (sent.status < 200 || sent.status >= 300) return null;
-  const result = await sent.json().catch(() => null);
-  const person = [...(result?.messages || [])].reverse().find(m => m?.sender === 'human');
-  return { personName: person?.senderName || '' };
 }
 
 /**
@@ -429,7 +461,7 @@ export async function handOffToPerson({ credentialHeaders, sessionKey, baseUrl, 
  * (the Copilot answers support itself, without ValerIA; the core already reads it off when unified is
  * off). `roadmapTool` (flag `support-roadmap-tool`), `answerQuality` (`support-answer-quality`), `turnLogging`
  * (`support-turn-logging`), `strongModel` (`support-strong-model`) `codeSearch` (`support-code-search`), `userFeatures` (`support-user-features`) and
- * `ticketFollowup` (`support-ticket-followup`) are present, as true, only when on. Any failure reads
+ * `ticketFollowup` (`support-ticket-followup`) and `humanTurns` (`support-human-turns`) are present, as true, only when on. Any failure reads
  * both false (behaviour as before).
  */
 export async function supportCapabilities(options) {
@@ -465,6 +497,8 @@ export async function readSupportCapabilities({ credentialHeaders, baseUrl, fetc
         ...(payload.supportUserFeatures === true ? { userFeatures: true } : {}),
         // ETP-6883: `support-ticket-followup`, same rule (the core already reads it off without the roadmap tool).
         ...(payload.supportTicketFollowup === true ? { ticketFollowup: true } : {}),
+        // `support-human-turns`, same rule.
+        ...(payload.supportHumanTurns === true ? { humanTurns: true } : {}),
         // Usage limits (ETP-6785): only the core can say the tenant is a trial; ids are kept only when well formed.
         ...(typeof payload.trial === 'boolean' ? { trial: payload.trial } : {}),
         ...(isSafeId(payload.account) ? { account: payload.account } : {}),

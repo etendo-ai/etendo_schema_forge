@@ -148,8 +148,8 @@ The table now re-sorts the Name column on the client, by the label the cell show
 the spec exposes only a handful of rows (seven series; a tenant with two quotation doctypes, such
 as F&B International Group, has two `Quotation` rows, so eight), always one page. Other columns
 keep the server order. Only the grid is re-sorted: Print → PDF/CSV of the list keeps the server
-order (by stored name), because `ListView` hands its server-side sort (`sortColumn` /
-`sortDirection`) and its filtered query to `ReportDrawer`, which fetches the rows itself in that order. The MCP is unchanged:
+order (by stored name), because `ListView` hands its list query, server-side sort included, to
+`ReportDrawer`, which fetches the rows itself in that order. The MCP is unchanged:
 `etendo_list` still returns and sorts by the stored name.
 
 ## Which sequences the list shows

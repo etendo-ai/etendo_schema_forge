@@ -31,7 +31,7 @@ Events already emitted:
 | Area | Events |
 |------|--------|
 | Lifecycle | `app_started`, `page_view` |
-| Onboarding auth | `onboarding_auth_submitted`, `onboarding_auth_succeeded`, `onboarding_auth_failed`, `onboarding_auth_logout` |
+| Onboarding auth | `onboarding_auth_submitted`, `onboarding_auth_succeeded`, `onboarding_register_check_email` (an email registration since ETP-6782, instead of `onboarding_auth_succeeded`), `onboarding_auth_failed`, `onboarding_auth_logout` |
 | Onboarding setup | `onboarding_setup_step_completed`, `onboarding_setup_step_back` |
 | Environment creation | `onboarding_run_started`, `onboarding_run_succeeded`, `onboarding_run_failed` |
 | Environment entry | `onboarding_environment_enter_submitted`, `onboarding_environment_enter_succeeded`, `onboarding_environment_enter_failed` |

@@ -221,3 +221,43 @@ describe('order of messages after a support reply (12-03)', () => {
     });
   });
 });
+
+describe('messages that went to the person from support', () => {
+  const at = (minute) => Date.parse(`2026-12-24T10:${String(minute).padStart(2, '0')}:00Z`);
+  const stamp = (minute) => `2026-12-24T10:${String(minute).padStart(2, '0')}:00`;
+  const chat = (id, text, minute, extra = {}) => ({ id, role: 'user', text, at: at(minute), ...extra });
+  const stored = (text, minute, sender = 'user', extra = {}) => ({ id: `${sender}${minute}`, sender, text, timestamp: stamp(minute), ...extra });
+  const marked = async (messages, caseMessages) => {
+    const { markSentToTeam } = await import('../unifiedConversations.js');
+    return markSentToTeam(messages, caseMessages).filter((m) => m.sentToTeam).map((m) => m.id);
+  };
+
+  it('marks what the case stored from the user, never what ValerIA answered', async () => {
+    const messages = [chat('a', '¿cómo creo un cliente?', 0), { id: 'b', role: 'copilot', text: 'te puedo llamar?', at: at(5) }, chat('c', 'te  puedo llamar?', 5)];
+    expect(await marked(messages, [stored('te puedo llamar?', 5), stored('que color?', 1, 'human')])).toEqual(['c']);
+    expect(await marked(messages, [stored('¿cómo creo un cliente?', 0), stored('Desde Contactos.', 0, 'ai')])).toEqual([]);
+  });
+
+  it('a repeated text marks one message per stored one, the closest in time', async () => {
+    const messages = [chat('toAi', 'si', 1), chat('toPerson', 'si', 3), chat('later', 'si', 4)];
+    expect(await marked(messages, [stored('si', 3)])).toEqual(['toPerson']);
+    expect(await marked(messages, [stored('si', 1), stored('si', 4)])).toEqual(['toAi', 'later']);
+  });
+
+  it('a message marked live claims its stored copy, so no second one is marked', async () => {
+    const messages = [chat('toAi', 'si', 3), chat('live', 'si', 3, { sentToTeam: true })];
+    expect(await marked(messages, [stored('si', 3)])).toEqual(['live']);
+  });
+
+  it('a message far in time, or with no case, is left alone', async () => {
+    expect(await marked([chat('a', 'si', 0)], [stored('si', 30)])).toEqual([]);
+    const { markSentToTeam } = await import('../unifiedConversations.js');
+    const messages = [chat('a', 'si', 0)];
+    expect(markSentToTeam(messages, [])).toBe(messages);
+  });
+
+  it('a message with only a file is matched by its name', async () => {
+    const messages = [chat('f', '', 2, { files: [{ name: 'captura.png' }] })];
+    expect(await marked(messages, [stored('', 2, 'user', { attachments: [{ filename: 'captura.png' }] })])).toEqual(['f']);
+  });
+});

@@ -1190,7 +1190,7 @@ describe('ListView — refresh progress bar', () => {
 // ─── Modals ─────────────────────────────────────────────────────────────────
 
 describe('ListView — report drawer', () => {
-  it('opens the report drawer with the resolved column labels and the active sort', async () => {
+  it('opens the report drawer with the resolved column labels', async () => {
     const user = userEvent.setup();
     render(<ListView {...defaultProps} />);
 
@@ -1205,8 +1205,6 @@ describe('ListView — report drawer', () => {
     expect(reportDrawerProps.columns).toEqual(
       expect.arrayContaining([expect.objectContaining({ key: 'rowActions', label: 'Row actions' })]),
     );
-    expect(reportDrawerProps.sortColumn).toBe('creationDate');
-    expect(reportDrawerProps.sortDirection).toBe('desc');
 
     act(() => { reportDrawerProps.onClose(); });
     expect(screen.queryByTestId('report-drawer')).not.toBeInTheDocument();
