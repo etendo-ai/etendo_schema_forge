@@ -22,7 +22,8 @@ import { ConversationSidebar } from './copilot/ConversationSidebar.jsx';
 import { ChatView } from './copilot/ChatView.jsx';
 import { SupportCaseClosure, SupportCaseView } from './copilot/SupportCases.jsx';
 import { SupportTicketChips } from './copilot/SupportTicketChips.jsx';
-import { caseIdForChat, mergeByTime, mergeConversations, newLiveNoticeState, personMessagesAsUi, trackLiveNotices, withClosureMarker } from './copilot/unifiedConversations.js';
+import { caseIdForChat, markSentToTeam, mergeByTime, mergeConversations, newLiveNoticeState, personMessagesAsUi, trackLiveNotices, withClosureMarker } from './copilot/unifiedConversations.js';
+import { useSupportHumanTurns } from './copilot/useSupportHumanTurns.js';
 import { useSupportChatSafe } from './support/SupportChatContext.jsx';
 
 /** When to re-read the support cases after an answer, in ms: the core posts the case number a little later. */
@@ -434,6 +435,12 @@ export function CopilotWidget({ hideTrigger = false }) {
     return inCase ? personMessagesAsUi(supportState.messages, teamLabel, liveNoticesRef.current.seen) : [];
   }, [linkedCaseId, state.conversationId, supportState.activeConversationId, supportState.messages, teamLabel]);
 
+  // Flag `support-human-turns`: the user's messages that went to the person are marked, from the case's own.
+  const humanTurns = useSupportHumanTurns(Boolean(open && linkedCaseId));
+  const chatMessages = humanTurns && supportState.activeConversationId === linkedCaseId
+    ? markSentToTeam(state.messages, supportState.messages)
+    : state.messages;
+
   // --- Shared sub-component props ---
 
   const sidebarProps = {
@@ -452,7 +459,7 @@ export function CopilotWidget({ hideTrigger = false }) {
 
   const chatProps = {
     // The replies of the person from support (after an escalation) show in the same chat.
-    messages: withCaseClosure(mergeByTime(state.messages, personMessages), linkedCase, supportActions),
+    messages: withCaseClosure(mergeByTime(chatMessages, personMessages), linkedCase, supportActions),
     input: state.input,
     onInputChange: actions.setInput,
     onSubmit: handleSendMessage,

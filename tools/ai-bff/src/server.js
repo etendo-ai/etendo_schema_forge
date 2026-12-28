@@ -16,6 +16,9 @@ import { classifyTurn, planLookups, preLookupEnabled, runPreLookups, sdkGenerate
 import { consultCodeTool } from './consultCode.js';
 import { createTurnLog } from './turnLog.js';
 import { createCapabilitiesCache, handOffToPerson, supportBaseUrl, supportToolSet } from './supportTool.js';
+import {
+  CLASSIFY_TIMEOUT_MS, createTurnMemory, guardCaseWrites, personCaseNote, routeHumanTurn, undeliveredText,
+} from './humanTurns.js';
 import { manualTools } from './manualTools.js';
 import { attachRequestLog, log } from './log.js';
 import { fetchDiagnostics } from './diagnostics.js';
@@ -344,6 +347,8 @@ export function supportMode(capabilities) {
     ...(native && capabilities?.userFeatures === true ? { userFeatures: true } : {}),
     // ETP-6883: following up on the user's own tickets (my_tickets, add_to_ticket); only with the roadmap tool.
     ...(native && capabilities?.roadmapTool === true && capabilities?.ticketFollowup === true ? { ticketFollowup: true } : {}),
+    // `support-human-turns`: with a person on the case, each message is for them or for the AI (humanTurns.js).
+    ...(native && capabilities?.humanTurns === true ? { humanTurns: true } : {}),
   };
 }
 
@@ -463,6 +468,7 @@ export const attachmentStore = createAttachmentStore();
 
 /** The extracted text of the files of earlier turns, per chat (native support): see attachmentContent.js. */
 export const attachmentTextMemory = createAttachmentTextMemory();
+const humanTurnMemory = createTurnMemory();
 
 /**
  * Attachments become text first (so the model never gets a file part), on both
@@ -537,7 +543,7 @@ export async function handleChat(req, res) {
   const {
     unified: unifiedSupport, native: nativeSupport, roadmapTool = false,
     answerQuality = false, turnLogging = false, strongModel = false, codeSearch = false, userFeatures = false,
-    ticketFollowup = false,
+    ticketFollowup = false, humanTurns = false,
   } = supportMode(capabilities);
   trace('mode', { unified: unifiedSupport, native: nativeSupport });
   if (roadmapTool) trace('roadmap-tool', { on: true });
@@ -547,13 +553,16 @@ export async function handleChat(req, res) {
   const wants = nativeSupport && preLookupEnabled()
     ? classifyTurn({ text: userText, roadmapTool, userFeatures })
     : { roadmap: false, features: false };
-  const planPending = wants.roadmap
+  const startPlan = () => (wants.roadmap
     ? planLookups({
       uiMessages: body.messages,
       text: userText,
       generate: args => sdkGenerate({ model: createOpenAICompatible(opencodeProviderOptions(opencodeSession)).chatModel(agentModelId({})) })(args),
     })
-    : null;
+    : null);
+  // With `support-human-turns` it waits for the routing below, which may leave messages out of the chat.
+  const routesTurns = humanTurns && Boolean(cacheKey);
+  let planPending = routesTurns ? null : startPlan();
   // Flag `support-prompt-cache`: the stable prefix of the request (tools and system prompt) is cached by the provider.
   const promptCache = nativeSupport && promptCacheOn(capabilities);
   // Flag `support-code-strong-model` (with support-code-search): the code is an escalation step. The turn runs on the base model
@@ -582,8 +591,44 @@ export async function handleChat(req, res) {
     trace('attachments', { files: attached.files.length, skipped: attached.skipped.map(s => s.reason) });
   }
 
-  // A person from support handles this chat's case: the message is theirs, not the model's.
-  if (unifiedSupport && cacheKey) {
+  // Flag `support-human-turns`: with a person on the case, the message is classified first; only what is for
+  // them goes to the case. `personCase` is set when the AI answers although a person follows the chat.
+  let personCase = null;
+  const sentChat = body.messages;
+  if (routesTurns) {
+    const route = await routeHumanTurn({
+      credentialHeaders: credentialHeaders(credentials),
+      sessionKey: cacheKey,
+      storeKey,
+      baseUrl: supportBaseUrl(mcpUrl),
+      uiMessages: body.messages,
+      files: attached.files,
+      generate: args => sdkGenerate({
+        model: createOpenAICompatible(opencodeProviderOptions(opencodeSession)).chatModel(agentModelId({})),
+        timeoutMs: CLASSIFY_TIMEOUT_MS,
+      })(args),
+      memory: humanTurnMemory,
+    });
+    if (route.checkFailed) log('warn', 'hand-off check failed', { request_id: req.requestId });
+    // Never the message: only who it was for, how that was decided and whether it got there.
+    if (route.source) {
+      log('info', 'human turn', {
+        request_id: req.requestId,
+        decision: route.action === 'assistant' ? 'assistant' : 'person',
+        source: route.source,
+        outcome: route.action,
+      });
+    }
+    if (route.action === 'delivered') return pipeUIMessageStreamToResponse({ response: res, stream: sentToTeamStream() });
+    if (route.action === 'undelivered') {
+      return pipeUIMessageStreamToResponse({ response: res, stream: textStream(undeliveredText(body.locale)) });
+    }
+    if (route.action === 'assistant') personCase = route;
+    // Messages already delivered to the person are not pending: nothing below reads them.
+    if (route.messages) body.messages = route.messages;
+    planPending = startPlan();
+  } else if (unifiedSupport && cacheKey) {
+    // A person from support handles this chat's case: the message is theirs, not the model's.
     try {
       const handoff = await handOffToPerson({
         credentialHeaders: credentialHeaders(credentials),
@@ -626,6 +671,8 @@ export async function handleChat(req, res) {
     const strongSubModel = (process.env.SUPPORT_STRONG_MODEL || '').trim();
     const subModelId = strongSubModel || agentModelId({});
     if (consultMode && !strongSubModel) log('warn', 'support-code-strong-model is on but SUPPORT_STRONG_MODEL is not set: consult_code runs on the default model');
+    // With a person on the case, nothing is written to it unless this message asks for it.
+    const guardedForPersonCase = set => (personCase ? guardCaseWrites(set, sentChat) : set);
     const allTools = {
       ...mcpTools,
       ...browserTools(),
@@ -634,7 +681,7 @@ export async function handleChat(req, res) {
       // Unified: support goes to ValerIA (consult_support, 11-26). Native: the Copilot escalates itself
       // (escalate_to_person) and ValerIA is not called. The app context comes from the front with the
       // turn; the chat's own id is also its support case's id.
-      ...supportToolSet({
+      ...guardedForPersonCase(supportToolSet({
         unified: unifiedSupport,
         native: nativeSupport,
         roadmapTool,
@@ -665,7 +712,7 @@ export async function handleChat(req, res) {
         baseUrl: supportBaseUrl(mcpUrl),
         attachments: () => (storeKey ? attachmentStore.list(storeKey) : []),
         onEscalated: () => { if (storeKey) attachmentStore.clear(storeKey); },
-      }),
+      })),
     };
     // Flag `support-turn-logging`: every tool is timed for the one log line of the turn (turnLog.js).
     const loggedTools = turnLog ? turnLog.wrapTools(allTools) : allTools;
@@ -738,6 +785,8 @@ export async function handleChat(req, res) {
         appContext: body.supportContext,
         diagnostics,
       });
+    // Per turn, after the stable prefix: the prompt cache is unaffected.
+    if (personCase) systemParts.dynamic += personCaseNote(personCase.subject);
     const result = streamText({
       model: provider.chatModel(turnModelId),
       // Server-side only. A client-supplied system field is never read: the client must not be able to override it.
@@ -817,6 +866,10 @@ export async function handleChat(req, res) {
     });
     // The SDK default would send the generic "An error occurred."; map to a fixed, safe text instead.
     const uiOptions = { onError: streamError => chatErrorBody(classifyChatError(streamError, 'stream')) };
+    // With a person on the case, the answer says when it was given, to order it among their replies later.
+    if (personCase && !personCase.continuation) {
+      uiOptions.messageMetadata = ({ part }) => (part.type === 'start' ? { at: Date.now() } : undefined);
+    }
     // A model timeout is an `abort` chunk (a quiet stop in the browser): make it an error chunk on both paths.
     // The watchdog's own abort reason is a plain Error, so it never matches and keeps its own message.
     const events = result.toUIMessageStream(uiOptions).pipeThrough(timeoutAsError(opencodeSession, req.requestId));
@@ -906,6 +959,25 @@ export function withAbortMessage(source, watchdog) {
 export function lastUserText(uiMessages = []) {
   const last = [...uiMessages].reverse().find(m => m?.role === 'user');
   return (last?.parts || []).filter(p => p?.type === 'text').map(p => p.text).join('\n').trim();
+}
+
+/** Silent too, plus a transient mark (never part of a message) that the front shows under the user's message. */
+export function sentToTeamStream() {
+  return createUIMessageStream({
+    execute: ({ writer }) => { writer.write({ type: 'data-sent-to-team', data: {}, transient: true }); },
+  });
+}
+
+/** One fixed assistant message, without any model. */
+function textStream(text) {
+  return createUIMessageStream({
+    execute: ({ writer }) => {
+      const id = randomUUID();
+      writer.write({ type: 'text-start', id });
+      writer.write({ type: 'text-delta', id, delta: text });
+      writer.write({ type: 'text-end', id });
+    },
+  });
 }
 
 /** A valid UI message stream with no parts: the front's request completes and nothing is drawn. */

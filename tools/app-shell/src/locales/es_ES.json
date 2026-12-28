@@ -21273,6 +21273,7 @@
     "copilotFileTooLarge": "El archivo es demasiado grande: el máximo es 512 KB.",
     "copilotFilesTotalTooLarge": "Los archivos adjuntos superan el máximo de 512 KB en total.",
     "copilotRequestTooLarge": "La conversación más los archivos adjuntos es demasiado grande para enviarla. Quita un archivo o empieza una conversación nueva.",
+    "copilotSentToTeam": "Enviado al equipo",
     "copilotWelcome": "¡Hola! Soy tu agente ERP. ¿En qué puedo ayudarte hoy?",
     "copilotWelcomeValeria": "¡Hola! Soy ValerIA. ¿En qué puedo ayudarte hoy?",
     "copilotInvoiceResponse": "Te ayudaré a crear una factura. Abriendo Factura de venta...\n\nTambién puedes decir 'mostrar facturas pendientes' para ver lo que falta.",

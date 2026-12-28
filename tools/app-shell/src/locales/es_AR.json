@@ -20413,6 +20413,7 @@
     "copilotErrorTimeout": "El servicio de IA tardó demasiado en responder. Intentá de nuevo.",
     "copilotErrorMalformed": "El servicio de IA envió una respuesta que no se pudo leer. Intentá de nuevo.",
     "copilotRequestTooLarge": "La conversación más los archivos adjuntos es demasiado grande para enviarla. Quitá un archivo o empezá una conversación nueva.",
+    "copilotSentToTeam": "Enviado al equipo",
     "copilotWelcome": "¡Hola! Soy tu agente ERP. ¿En qué puedo ayudarte hoy?",
     "copilotInvoiceResponse": "Te ayudaré a crear una factura. Abriendo Factura de venta...\n\nTambién puedes decir 'mostrar facturas pendientes' para ver lo que falta.",
     "copilotStockResponse": "Aquí tienes un resumen rápido del stock:\n• Cerveza Ale 0.5L: 150 unidades\n• Vino Tinto Reserva: 80 unidades\n• Aceite de Oliva 1L: 230 unidades\n\n¿Quieres comprobar un producto específico?",
