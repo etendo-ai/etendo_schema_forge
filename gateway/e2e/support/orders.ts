@@ -6,7 +6,7 @@ import { api, createRecord, expectErrorDocument, expectStatus, resource } from '
 import { cleanupCreated, keepAsLeftover, scoped } from './cleanup.ts';
 import { createAddress, createContact, createProduct, firstPaymentMethodId, firstWarehouseId } from './fixtures.ts';
 import {
-  expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectStaleEtagRefused,
+  expectClearingRefused, expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectStaleEtagRefused,
   itemPath, patch, readWithEtag, type LifecycleSpec,
 } from './lifecycle.ts';
 
@@ -114,6 +114,15 @@ export function describeOrderFlow(kind: 'sales-order' | 'purchase-order'): void 
       await expectMissingIfMatchRefused(order);
     });
 
+    if (kind === 'purchase-order') {
+      it('[GO] refuses to clear scheduled_delivery_date on an update: 400 missing_required_field, and a stale ETag is 412', async () => {
+        await scoped(async () => {
+          const header = await createDraftOrder(kind, { contactId, addressId, warehouseId });
+          await expectClearingRefused({ collection: kind, type: kind, id: header.id }, 'scheduled_delivery_date', { order_date: '2026-10-15' });
+        });
+      });
+    }
+
     it('deletes the line and the draft header, and both answer 404 afterwards', async () => {
       await expectDeleted(line);
       await expectDeleted(order);
@@ -200,7 +209,7 @@ export function describeOrderFlow(kind: 'sales-order' | 'purchase-order'): void 
         );
         draft = { collection: kind, type: kind, id: header.id, firstPatch: { order_date: '2026-10-15' }, secondPatch: {} };
         assert.equal(header.data.attributes.document_status, 'DR', 'a new order is a draft');
-        assert.equal(header.data.attributes.payment_method, null, 'a contact created through the API has no payment method');
+        assert.equal(header.data.attributes.payment_method, null, 'a contact created without a payment method has none');
 
         // Etendo's own rule (C_Order_Post) refuses it: proof that the action really reaches the document process.
         expectErrorDocument(await api('POST', `${kind}/${header.id}/actions/complete`), 422, 'business_rule');
@@ -236,6 +245,17 @@ export function describeOrderFlow(kind: 'sales-order' | 'purchase-order'): void 
         }
 
         expectErrorDocument(await api('GET', `${kind}/lookups/payment_terms`), 404, 'unknown_lookup');
+      });
+
+      it('[GO] a contact created with a payment method passes it to a new order, with no PATCH', async () => {
+        assert.ok(paymentMethodId, 'the lookup test must run first');
+        await scoped(async () => {
+          const contact = await createContact('partner-with-payment', { ...PARTNER_ROLE[kind], [contactField]: paymentMethodId });
+          assert.equal(contact.data.attributes[contactField], paymentMethodId, `the create keeps the ${contactField} sent`);
+          const address = await createAddress(contact.id);
+          const header = await createDraftOrder(kind, { contactId: contact.id, addressId: address.id, warehouseId });
+          assert.equal(header.data.attributes.payment_method, paymentMethodId, 'the order inherits the payment method of its contact');
+        });
       });
 
       it('sets the payment method on the contact with If-Match, and a new order inherits it', async () => {

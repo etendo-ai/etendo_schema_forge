@@ -18,7 +18,7 @@ import { useReportQuery } from './useReportQuery.js';
 import { useReportLayout } from './useReportLayout.js';
 import DynamicReportLayout from './DynamicReportLayout.jsx';
 import { useReportState } from './useReportState.js';
-import { ERROR_KEYS, ExportButtons, ReportChips, ReportError, ReportToolbar, baseChips, downloadRender, pick, queryErrorText } from './reportChrome.jsx';
+import { ERROR_KEYS, ExportButtons, ReportChips, ReportError, ReportFreshness, ReportToolbar, baseChips, downloadRender, pick, queryErrorText } from './reportChrome.jsx';
 import { useAccountSplit } from './useAccountSplit.js';
 import { useBalanceAtDate } from './useBalanceAtDate.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
@@ -244,7 +244,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
   }), [defaults.acctSchemaId, state.orgId, queryFrom, state.dateTo, hasRange, filterValues, state.columns, plan]);
 
   // ETP-6510: every control commits explicitly (pick, Enter, click), nothing sends per keystroke, so there is nothing to wait for.
-  const { data: queried, loading, error: queryError, errorCode: queryErrorCode, settled } = useReportQuery(report.id, queryParams, { locale, debounceMs: 0 });
+  const { data: queried, loading, error: queryError, errorCode: queryErrorCode, settled, asOf, refresh, refreshes } = useReportQuery(report.id, queryParams, { locale, cache: true, debounceMs: 0 });
   // From after to is a user error: say so, and show nothing of the previous period under the new one.
   const reversed = Boolean(queryFrom && state.dateTo && queryFrom > state.dateTo);
   const data = reversed ? null : queried;
@@ -313,8 +313,8 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
     refold('level');
   };
 
-  const [drill, setDrill] = useState(null); // { row, range, clicked, calculated }: the account whose ledger is open, the cell's range (null = the view's period) and the amount clicked
-  const openLedger = useCallback((row, cellRange, clicked, calculated = 0) => setDrill({ row: drillRowOf(row), range: cellRange, clicked, calculated }), []);
+  const [drill, setDrill] = useState(null); // { row, range, clicked, calculated, compared }: the account whose ledger is open, the cell's range (null = the view's period), the amount clicked and whether it is a compared cell
+  const openLedger = useCallback((row, cellRange, clicked, calculated = 0, compared = false) => setDrill({ row: drillRowOf(row), range: cellRange, clicked, calculated, compared }), []);
   // ETP-6083: the ledger of a balance reads from the ledger start (Desde, inside the fiscal year of the cell's date) to that date.
   const drillRange = useMemo(() => atDate.drillRange(drill), [atDate.drillRange, drill]);
   // ETP-6083: the income-summary row's explanation: { row, pos, which, range }.
@@ -324,7 +324,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
     telemetry.emit(REPORT_EVENTS.DRILLDOWN, { type: 'result', outcome: 'success' });
     // eslint-disable-next-line react-hooks/exhaustive-deps -- telemetry.emit is stable per session
   }, [telemetry.emit]);
-  const { splits, toggle: toggleSplit } = useAccountSplit(report.id, queryParams, state.splitBy, { locale });
+  const { splits, toggle: toggleSplit } = useAccountSplit(report.id, queryParams, state.splitBy, { locale, version: refreshes });
 
   const shortcut = endShortcuts ? atDate.shortcut : matchingShortcut(state, defaults.years, today);
   const onShortcut = (kind) => {
@@ -446,6 +446,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
       <div className="flex items-center gap-2">
         <h2 className="text-base font-semibold" data-testid="DynamicReportView__title">{title}</h2>
         {loading && <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicReportView__loading" />}
+        <ReportFreshness data={data} asOf={asOf} onRefresh={refresh} data-testid="ReportFreshness__report" />
       </div>
 
       <ReportChips
@@ -511,7 +512,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
         years={defaults.years}
         state={state}
         pickers={pickers}
-        onOpenLedger={canOpen(LEDGER_REPORT_ID) ? (row, range, clicked, calculated) => { setResultInfo(null); openLedger(row, range, clicked, calculated); } : null}
+        onOpenLedger={canOpen(LEDGER_REPORT_ID) ? (...args) => { setResultInfo(null); openLedger(...args); } : null}
         onClose={() => setResultInfo(null)}
         data-testid="DynamicResultPanel__c51cea" />
     </>

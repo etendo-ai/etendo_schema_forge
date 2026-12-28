@@ -164,6 +164,10 @@ describe('coreValidation — error association and backend responses', () => {
     const leaky = new Response(JSON.stringify({ error: { message: 'ERROR: duplicate key org.hibernate.exception at Foo.java:12' } }), { status: 500 });
     expect(await structuredBackendError(leaky, ui)).toBeNull();
   });
+  it('structuredBackendError points at the first field of a MISSING_REQUIRED_FIELDS refusal, without a message', async () => {
+    const missing = new Response(JSON.stringify({ error: { code: 'MISSING_REQUIRED_FIELDS', message: 'Missing required fields', fields: ['tax', 'product'] } }), { status: 400 });
+    expect(await structuredBackendError(missing, (k) => k)).toEqual({ field: 'tax' });
+  });
 });
 
 describe('safeBackendMessage', () => {

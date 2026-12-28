@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/shared/useInvoicePdf.js
 // Mocks must come before imports (Vitest hoisting)
 
 vi.mock('@/i18n', () => ({
@@ -31,7 +32,7 @@ vi.mock('../documentPdf.js', () => ({
 }));
 
 import { renderHook } from '@testing-library/react';
-import { useInvoicePdf } from '../useInvoicePdf.js';
+import { useInvoicePdf, buildInvoicePdfLabels } from '../useInvoicePdf.js';
 import { buildDocumentPdfLabels, useDocumentPdf } from '../documentPdf.js';
 
 describe('useInvoicePdf', () => {
@@ -47,15 +48,13 @@ describe('useInvoicePdf', () => {
       'inv-1',
       '/api',
       'tok',
-      expect.any(Function),
-      expect.any(Object),
-      null,
       'sales-invoice',
+      null,
     );
   });
 
   it('calls buildDocumentPdfLabels with invoice-specific i18n keys', () => {
-    renderHook(() => useInvoicePdf('inv-1', '/api', 'tok'));
+    buildInvoicePdfLabels((key) => key);
     expect(buildDocumentPdfLabels).toHaveBeenCalledWith(
       expect.any(Function),
       expect.objectContaining({
@@ -83,10 +82,8 @@ describe('useInvoicePdf', () => {
       null,
       '/api',
       'tok',
-      expect.any(Function),
-      expect.any(Object),
-      null,
       'sales-invoice',
+      null,
     );
   });
 });

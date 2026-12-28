@@ -276,10 +276,18 @@ Each run creates a unique user (random suffix), so the test is repeatable withou
 
 ### Email sink — required since ETP-4798
 
-Registration no longer lands on the profile step. It stops at a confirm-your-email wall, and the
-only way past it is to follow the link the backend actually mailed. So this spec — and therefore
+Registration no longer lands on the profile step. Since ETP-6782 it opens no session at all: the
+backend answers `202 {"status":"check_email"}` for a new and for a taken address alike, the screen
+shows "check your inbox" (`register-check-email`), and the only way in is the link the backend
+actually mailed. So this spec — and therefore
 every `integration` spec that depends on it for a provisioned tenant — needs a mailbox the test can
 read.
+
+The welcome mail links to `/onboarding?loginToken=<token>`. `passEmailConfirmationWall` opens it and
+clicks the button (`login-link-enter`), which confirms the address and signs in. Since ETP-6778 that
+first confirmation also revokes every earlier session and drops the password set at registration,
+so `registerTenantThroughOnboarding` sets it again (`POST /sws/go/change-password`) once the
+dashboard is reached: downstream specs sign in with it.
 
 `E2E_EMAIL_SINK=1` (now the default for the integration suite, both in `make
 test-e2e-onboarding-integration` and in `scripts/run-e2e-full.sh`) starts the local sink at
@@ -312,8 +320,8 @@ The API key must match `E2E_EMAIL_SINK_API_KEY` in `playwright.config.js`; the a
 so this stays a local change. Same wiring the ETP-4894 invitation-email spec already needed — see
 `artifacts/delivery-evidence/ETP-4894/README.md`.
 
-Without it the mail goes to the real provider, the wall stays up with no readable inbox, and
-`passEmailConfirmationWall` fails naming both remedies.
+Without it the mail goes to the real provider, there is no readable inbox, and
+`passEmailConfirmationWall` fails naming the remedy.
 
 #### ⚠️ Local environment: with Tomcat in Docker, `127.0.0.1` is the WRONG address
 
@@ -346,12 +354,9 @@ docker exec etendo-tomcat-1 sh -c \
 # 200 → reachable.  000 → wrong address (or the sink is not running).
 ```
 
-**A green onboarding run does NOT prove the sink is wired.** This is the trap: with the address
-wrong, `onboarding-register` still passes, because a failed send makes the backend drop the
-verification token and fall through its own fail-open (see *The escape hatch* below) — the wall
-never comes up, so nothing needs to read a mailbox. Only the specs that actually read the mail
-(`user-invitation.email.integration.spec.js`) fail, and they fail with a bare
-`Timed out waiting for custom to <address>`, which points at the sink and not at Tomcat.
+**With the address wrong, `onboarding-register` fails** with a bare
+`Timed out waiting for custom to <address>`, which points at the sink and not at Tomcat. So does any
+other spec that reads the mail (`user-invitation.email.integration.spec.js`).
 
 Check the send status directly instead of inferring it from the suite:
 
@@ -366,11 +371,10 @@ the same story per invitation (`DELIVERY_FAILED` vs `SENT`).
 
 Changing the property needs a Tomcat restart to take effect.
 
-**The escape hatch** is the backend's own fail-open: leave `etendo.go.email.provider.apiKey` or
-`baseUrl` unset (or set `etendo.go.email.provider.enabled=false`) and the send fails, the backend
-drops the verification token, the account is never gated and registration reaches the profile step
-exactly as before ETP-4798. That unblocks a run at the cost of leaving the gate untested — fine for
-an unrelated debugging pass, not for validating this feature.
+**There is no escape hatch any more (ETP-6782).** Turning the provider off
+(`etendo.go.email.provider.enabled=false`) used to let registration reach the profile step. Now it
+leaves the new account with no session and no mailed link, so the flow cannot continue: the sink is
+required.
 
 **Retries:** `reuseExistingServer` is off under `CI=true`, which `run-e2e-full.sh` sets. If a
 Playwright-managed sink exits between retries and leaves port 8025 held, start the sink yourself

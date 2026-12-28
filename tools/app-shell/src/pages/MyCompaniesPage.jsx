@@ -10,9 +10,12 @@ import {
   PlusIcon,
 } from '@phosphor-icons/react';
 import { useUI, useLocaleSwitch } from '@/i18n';
+import { COMPANY_ACTIONS, useFeatureFlag } from '@/lib/flags';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent } from '@/components/ui/card';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import {
   DropdownMenu,
@@ -21,7 +24,9 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu';
 import { SubscriptionSection } from '@/components/account/SubscriptionSection.jsx';
-import { useEnvironmentSwitch } from '@/hooks/useEnvironmentSwitch.js';
+import { ConfirmDialog } from '@/components/OAuth2ClientDialog.jsx';
+import { ENVIRONMENT_LIST_REFRESH_EVENT, useEnvironmentSwitch } from '@/hooks/useEnvironmentSwitch.js';
+import { useLogout } from '@/auth/useLogout.js';
 import { detectBasePath } from '@/lib/neoBaseUrl.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { formatCurrency } from '@/lib/formatCurrency.js';
@@ -33,7 +38,16 @@ import {
   isProductiveEnvironment,
 } from '@/lib/environmentPresentation.js';
 import { ADMIN_NAME_I18N_KEY, resolveRoleDisplayName } from '@/lib/roleNameI18n.js';
-import { fetchCompanyEnvironments, fetchMyInvitations } from '@/lib/myCompanies/api.js';
+import {
+  COMPANY_ACTION_ERRORS,
+  INVITATION_ANSWER_ERRORS,
+  MAX_COMPANY_NAME_LENGTH,
+  answerInvitation,
+  fetchCompanyEnvironments,
+  fetchMyInvitations,
+  leaveCompany,
+  renameCompany,
+} from '@/lib/myCompanies/api.js';
 import { companyPlanPrice, groupCompanies } from '@/lib/myCompanies/companies.js';
 import { FROM_QUERY_PARAM, SUBSCRIPTION_QUERY_PARAM } from '@/lib/myCompanies/subscriptionPath.js';
 import {
@@ -165,7 +179,9 @@ function SubscriptionToggle({ env, expanded, onToggle, ui }) {
 }
 
 function OwnedCompaniesTable({
-  companies, currentClientId, switching, onEnter, onManage, managing, ui, locale, initiallyExpanded,
+  companies, currentClientId, switching, onEnter, onManage, managing, onRename, actionsEnabled, ui,
+  locale,
+  initiallyExpanded,
 }) {
   // Folded by default: each unfolded row reads its subscription live from the provider. A billing
   // banner's CTA names the company to unfold (`?subscription=<clientId>`).
@@ -211,6 +227,9 @@ function OwnedCompaniesTable({
           // client id travels with the request), so it is offered only where something was paid.
           const canManage = isProductiveEnvironment(env);
           const isExpanded = canManage && expanded.has(env.clientId);
+          // ETP-6733 — Rename puts the menu on every owned company; without it (flag off) the menu
+          // only exists where there is a subscription to manage.
+          const canRename = actionsEnabled;
           return (
             <Fragment key={env.clientId}>
               <TableRow data-testid={`my-companies-owned-${env.clientId}`}>
@@ -238,7 +257,7 @@ function OwnedCompaniesTable({
                     data-testid="EnterButton__44c7f5" />
                 </TableCell>
                 <TableCell data-testid="TableCell__44c7f5">
-                  {canManage && (
+                  {(canRename || canManage) && (
                     <DropdownMenu data-testid="DropdownMenu__44c7f5">
                       <DropdownMenuTrigger asChild data-testid="DropdownMenuTrigger__44c7f5">
                         <Button
@@ -252,13 +271,23 @@ function OwnedCompaniesTable({
                         </Button>
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end" data-testid="DropdownMenuContent__44c7f5">
-                        <DropdownMenuItem
-                          disabled={managing}
-                          onSelect={() => onManage(env)}
-                          data-testid={`my-companies-manage-${env.clientId}`}
-                        >
-                          {ui('myCompaniesManageSubscription')}
-                        </DropdownMenuItem>
+                        {canRename && (
+                          <DropdownMenuItem
+                            onSelect={() => onRename(env)}
+                            data-testid={`my-companies-rename-${env.clientId}`}
+                          >
+                            {ui('myCompaniesRename')}
+                          </DropdownMenuItem>
+                        )}
+                        {canManage && (
+                          <DropdownMenuItem
+                            disabled={managing}
+                            onSelect={() => onManage(env)}
+                            data-testid={`my-companies-manage-${env.clientId}`}
+                          >
+                            {ui('myCompaniesManageSubscription')}
+                          </DropdownMenuItem>
+                        )}
                       </DropdownMenuContent>
                     </DropdownMenu>
                   )}
@@ -286,7 +315,9 @@ function OwnedCompaniesTable({
   );
 }
 
-function InvitedCompaniesTable({ companies, currentClientId, switching, onEnter, ui }) {
+function InvitedCompaniesTable({
+  companies, currentClientId, switching, onEnter, onLeave, actionsEnabled, ui,
+}) {
   return (
     <Table data-testid="my-companies-invited-table">
       <TableHeader data-testid="TableHeader__44c7f5">
@@ -294,6 +325,7 @@ function InvitedCompaniesTable({ companies, currentClientId, switching, onEnter,
           <TableHead data-testid="TableHead__44c7f5">{ui('myCompaniesColCompany')}</TableHead>
           <TableHead data-testid="TableHead__44c7f5">{ui('myCompaniesColRole')}</TableHead>
           <TableHead data-testid="TableHead__44c7f5">{ui('myCompaniesColOwner')}</TableHead>
+          <TableHead className="w-0" data-testid="TableHead__44c7f5" />
           <TableHead className="w-0" data-testid="TableHead__44c7f5" />
         </TableRow>
       </TableHeader>
@@ -314,6 +346,32 @@ function InvitedCompaniesTable({ companies, currentClientId, switching, onEnter,
                   ui={ui}
                   data-testid="EnterButton__44c7f5" />
               </TableCell>
+              <TableCell data-testid="TableCell__44c7f5">
+                {actionsEnabled && (
+                  <DropdownMenu data-testid="DropdownMenu__invited">
+                    <DropdownMenuTrigger asChild data-testid="DropdownMenuTrigger__invited">
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label={ui('myCompaniesActions')}
+                        data-testid={`my-companies-invited-actions-${env.clientId}`}
+                      >
+                        <DotsThreeIcon className="h-4 w-4" data-testid="MoreHorizontal__my-companies-invited" />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end" data-testid="DropdownMenuContent__invited">
+                      <DropdownMenuItem
+                        className="text-destructive"
+                        onSelect={() => onLeave(env)}
+                        data-testid={`my-companies-leave-${env.clientId}`}
+                      >
+                        {ui('myCompaniesLeave')}
+                      </DropdownMenuItem>
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </TableCell>
             </TableRow>
           );
         })}
@@ -323,34 +381,103 @@ function InvitedCompaniesTable({ companies, currentClientId, switching, onEnter,
 }
 
 /**
- * List-only by scope decision: accepting still happens from the invitation email, whose token the
- * account cannot read back from the list. The notice says so instead of offering buttons that
- * could not work.
+ * A pending invitation, answered in place (ETP-6733): Accept joins the company without the email
+ * link, Decline asks for confirmation first because only a new invitation undoes it. While one
+ * answer is in flight every button is disabled, so two answers never race. With the
+ * `company-actions` flag off it only points at the email link, as before ETP-6733.
  */
-function PendingInvitation({ invitation, ui, locale }) {
+function PendingInvitation({
+  invitation, ui, locale, answering, onAccept, onDecline, actionsEnabled,
+}) {
   const inviter = invitation.inviterName || invitation.inviterEmail;
+  // `invitedAt` is a full ISO instant, not a calendar date: `new Date` is the right parser here.
   const invitedOn = invitation.invitedAt
     ? formatCalendarDate(new Date(invitation.invitedAt), locale, SHORT_DATE)
     : null;
+  const busy = answering !== null;
+  const accepting = answering?.id === invitation.id && answering.answer === 'accept';
   return (
     <div
-      className="flex items-start gap-3 rounded-lg border bg-muted/40 px-4 py-3"
+      className="flex flex-col gap-3 rounded-lg border bg-muted/40 px-4 py-3 sm:flex-row sm:items-center"
       data-testid={`my-companies-invitation-${invitation.id}`}
     >
-      <EnvelopeSimpleOpenIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" data-testid="MailOpen__my-companies" />
-      <div className="flex flex-col gap-0.5">
-        <span className="text-sm font-semibold">
-          {ui('myCompaniesInvitationTitle', { company: invitation.clientName })}
-        </span>
-        {inviter && invitedOn && (
-          <span className="text-xs text-muted-foreground">
-            {ui('myCompaniesInvitationFrom', { inviter, date: invitedOn })}
+      <div className="flex flex-1 items-start gap-3">
+        <EnvelopeSimpleOpenIcon className="mt-0.5 h-4 w-4 shrink-0 text-muted-foreground" data-testid="MailOpen__my-companies" />
+        <div className="flex flex-col gap-0.5">
+          <span className="text-sm font-semibold">
+            {ui('myCompaniesInvitationTitle', { company: invitation.clientName })}
           </span>
-        )}
-        <span className="text-xs text-muted-foreground">{ui('myCompaniesInvitationHint')}</span>
+          {inviter && invitedOn && (
+            <span className="text-xs text-muted-foreground">
+              {ui('myCompaniesInvitationFrom', { inviter, date: invitedOn })}
+            </span>
+          )}
+        </div>
       </div>
+      {!actionsEnabled && (
+        <span className="text-xs text-muted-foreground">{ui('myCompaniesInvitationHint')}</span>
+      )}
+      {actionsEnabled && (
+        <div className="flex shrink-0 gap-2">
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            disabled={busy}
+            onClick={() => onDecline(invitation)}
+            data-testid={`my-companies-invitation-decline-${invitation.id}`}
+          >
+            {ui('myCompaniesInvitationDecline')}
+          </Button>
+          <Button
+            type="button"
+            size="sm"
+            disabled={busy}
+            onClick={() => onAccept(invitation)}
+            data-testid={`my-companies-invitation-accept-${invitation.id}`}
+          >
+            {accepting && (
+              <CircleNotchIcon className="mr-2 h-4 w-4 animate-spin" data-testid="Loader2__my-companies-accept" />
+            )}
+            {ui('myCompaniesInvitationAccept')}
+          </Button>
+        </div>
+      )}
     </div>
   );
+}
+
+/** The toast for a refused rename: a taken name, an invalid one, or anything else. */
+function renameErrorKey(err) {
+  if (err?.code === COMPANY_ACTION_ERRORS.nameInUse) return 'myCompaniesRenameNameInUse';
+  if (err?.code === COMPANY_ACTION_ERRORS.nameRequired || err?.code === COMPANY_ACTION_ERRORS.nameTooLong) {
+    return 'myCompaniesRenameInvalid';
+  }
+  return 'myCompaniesRenameError';
+}
+
+/** The toast for a refused leave: the owner (or an ownerless legacy company), or anything else. */
+function leaveErrorKey(err) {
+  if (err?.code === COMPANY_ACTION_ERRORS.ownerCannotLeave || err?.code === COMPANY_ACTION_ERRORS.ownerUnknown) {
+    return 'myCompaniesLeaveNotAllowed';
+  }
+  return 'myCompaniesLeaveError';
+}
+
+/** Tells every mounted company switcher (the side menu) to re-read the account's companies. */
+function refreshEnvironmentLists() {
+  globalThis.dispatchEvent(new Event(ENVIRONMENT_LIST_REFRESH_EVENT));
+}
+
+/** The toast for a refused answer: a gone invitation, one already accepted, or anything else. */
+function answerErrorKey(err) {
+  if (err?.code === INVITATION_ANSWER_ERRORS.closed || err?.code === INVITATION_ANSWER_ERRORS.notFound) {
+    return 'myCompaniesInvitationClosed';
+  }
+  if (err?.code === INVITATION_ANSWER_ERRORS.alreadyAccepted) {
+    return 'myCompaniesInvitationAlreadyAccepted';
+  }
+  return 'myCompaniesInvitationAnswerError';
 }
 
 function SectionTitle({ label, count }) {
@@ -375,18 +502,33 @@ export default function MyCompaniesPage() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { switchTo, switching, currentClientId } = useEnvironmentSwitch({ enabled: false });
+  const logout = useLogout();
+  // ETP-6733 — answer invitations, rename and leave from here. The backend checks the same flag.
+  const actionsEnabled = useFeatureFlag(COMPANY_ACTIONS);
   // 'loading' | 'loaded' | 'error'
   const [status, setStatus] = useState('loading');
   const [groups, setGroups] = useState({ owned: [], invited: [], pendingInvitations: [] });
   const [managing, setManaging] = useState(false);
+  // ETP-6733 — `{ id, answer }` while an invitation answer is in flight, else null.
+  const [answering, setAnswering] = useState(null);
+  // The invitation whose decline is waiting for confirmation, else null.
+  const [declineTarget, setDeclineTarget] = useState(null);
+  // ETP-6733 — `{ env, name }` while the rename dialog is open, else null.
+  const [renameTarget, setRenameTarget] = useState(null);
+  const [renaming, setRenaming] = useState(false);
+  // The invited company whose leave is waiting for confirmation, else null.
+  const [leaveTarget, setLeaveTarget] = useState(null);
+  const [leaving, setLeaving] = useState(false);
   // One view per visit: a retry after a load error must not count the visit twice.
   const viewTracked = useRef(false);
 
   const viewSource = myCompaniesSource(searchParams.get(FROM_QUERY_PARAM));
 
-  const load = useCallback(async () => {
+  // `silent` refreshes in place after an answer: no spinner replacing the page, and a failed
+  // refresh keeps what is on screen instead of an error state.
+  const load = useCallback(async ({ silent = false } = {}) => {
     const { apiBase } = detectBasePath();
-    setStatus('loading');
+    if (!silent) setStatus('loading');
     try {
       const [environments, invitations] = await Promise.all([
         fetchCompanyEnvironments(apiBase),
@@ -401,7 +543,7 @@ export default function MyCompaniesPage() {
         trackMyCompaniesViewed(grouped.owned.length + grouped.invited.length, viewSource);
       }
     } catch {
-      setStatus('error');
+      if (!silent) setStatus('error');
     }
   }, [viewSource]);
 
@@ -433,6 +575,84 @@ export default function MyCompaniesPage() {
       setManaging(false);
     }
   }, [ui]);
+
+  /**
+   * Sends one answer and refreshes the list whatever the outcome: an accepted invitation moves to
+   * "Soy invitado", a declined one disappears, and one that closed meanwhile (expired, revoked,
+   * answered from the email) disappears too.
+   */
+  const answer = useCallback(async (invitation, choice) => {
+    setAnswering({ id: invitation.id, answer: choice });
+    const company = invitation.clientName;
+    try {
+      await answerInvitation(detectBasePath().apiBase, invitation.id, choice);
+      toast.success(ui(choice === 'accept' ? 'myCompaniesInvitationAccepted' : 'myCompaniesInvitationDeclined',
+        { company }));
+      // An accepted company is now one the side-menu switcher can enter.
+      if (choice === 'accept') refreshEnvironmentLists();
+    } catch (err) {
+      toast.error(ui(answerErrorKey(err), { company }));
+    } finally {
+      setAnswering(null);
+    }
+    await load({ silent: true });
+  }, [load, ui]);
+
+  const handleAccept = useCallback((invitation) => answer(invitation, 'accept'), [answer]);
+
+  const handleDeclineConfirmed = useCallback(async () => {
+    if (!declineTarget) return;
+    await answer(declineTarget, 'decline');
+    setDeclineTarget(null);
+  }, [answer, declineTarget]);
+
+  const openRename = useCallback((env) => setRenameTarget({ env, name: env.clientName || '' }), []);
+
+  const renameName = renameTarget ? renameTarget.name.trim() : '';
+  const renameUnchanged = !!renameTarget && renameName === (renameTarget.env.clientName || '').trim();
+  const canSubmitRename = renameName.length > 0 && !renameUnchanged;
+
+  const handleRenameConfirmed = useCallback(async () => {
+    if (!renameTarget || !canSubmitRename || renaming) return;
+    setRenaming(true);
+    try {
+      const result = await renameCompany(detectBasePath().apiBase, renameTarget.env.clientId, renameName);
+      toast.success(ui('myCompaniesRenamed', { company: result?.clientName || renameName }));
+      setRenameTarget(null);
+      refreshEnvironmentLists();
+      await load({ silent: true });
+    } catch (err) {
+      // The dialog stays open with what was typed, so a taken name can be corrected in place.
+      toast.error(ui(renameErrorKey(err)));
+    } finally {
+      setRenaming(false);
+    }
+  }, [renameTarget, canSubmitRename, renaming, renameName, ui, load]);
+
+  /**
+   * Leaving the company the session is in ends the session: it has no member user there any more.
+   * The next login enters another company of the account, or the onboarding when none is left.
+   */
+  const handleLeaveConfirmed = useCallback(async () => {
+    if (!leaveTarget || leaving) return;
+    const env = leaveTarget;
+    setLeaving(true);
+    try {
+      await leaveCompany(detectBasePath().apiBase, env.clientId);
+      toast.success(ui('myCompaniesLeft', { company: env.clientName }));
+      setLeaveTarget(null);
+      if (env.clientId === currentClientId) {
+        logout();
+        return;
+      }
+      refreshEnvironmentLists();
+      await load({ silent: true });
+    } catch (err) {
+      toast.error(ui(leaveErrorKey(err), { company: env.clientName }));
+    } finally {
+      setLeaving(false);
+    }
+  }, [leaveTarget, leaving, currentClientId, logout, ui, load]);
 
   const { owned, invited, pendingInvitations } = groups;
   const isEmpty = owned.length === 0 && invited.length === 0 && pendingInvitations.length === 0;
@@ -476,6 +696,10 @@ export default function MyCompaniesPage() {
                   invitation={invitation}
                   ui={ui}
                   locale={locale}
+                  answering={answering}
+                  onAccept={handleAccept}
+                  onDecline={setDeclineTarget}
+                  actionsEnabled={actionsEnabled}
                   data-testid="PendingInvitation__44c7f5" />
               ))}
             </div>
@@ -496,6 +720,8 @@ export default function MyCompaniesPage() {
                     onEnter={handleEnter}
                     onManage={handleManage}
                     managing={managing}
+                    onRename={openRename}
+                    actionsEnabled={actionsEnabled}
                     ui={ui}
                     locale={locale}
                     initiallyExpanded={searchParams.get(SUBSCRIPTION_QUERY_PARAM)}
@@ -518,6 +744,8 @@ export default function MyCompaniesPage() {
                     currentClientId={currentClientId}
                     switching={switching}
                     onEnter={handleEnter}
+                    onLeave={setLeaveTarget}
+                    actionsEnabled={actionsEnabled}
                     ui={ui}
                     data-testid="InvitedCompaniesTable__44c7f5" />
                 </CardContent>
@@ -531,6 +759,68 @@ export default function MyCompaniesPage() {
             </p>
           )}
         </>
+      )}
+
+      {declineTarget && (
+        <ConfirmDialog
+          open
+          title={ui('myCompaniesInvitationDeclineTitle', { company: declineTarget.clientName })}
+          description={ui('myCompaniesInvitationDeclineDescription')}
+          confirmLabel={ui('myCompaniesInvitationDecline')}
+          variant="destructive"
+          loading={answering?.answer === 'decline'}
+          onOpenChange={(open) => { if (!open && !answering) setDeclineTarget(null); }}
+          onConfirm={handleDeclineConfirmed}
+          data-testid="ConfirmDialog__my-companies-decline" />
+      )}
+
+      {renameTarget && (
+        <ConfirmDialog
+          open
+          title={ui('myCompaniesRenameTitle')}
+          description={ui('myCompaniesRenameDescription', { company: renameTarget.env.clientName })}
+          confirmLabel={ui('myCompaniesRenameConfirm')}
+          loading={renaming}
+          confirmDisabled={!canSubmitRename}
+          onOpenChange={(open) => { if (!open && !renaming) setRenameTarget(null); }}
+          onConfirm={handleRenameConfirmed}
+          data-testid="ConfirmDialog__my-companies-rename"
+        >
+          <div className="space-y-2">
+            <Label htmlFor="my-companies-rename-input" data-testid="Label__my-companies-rename">
+              {ui('myCompaniesRenameLabel')}
+            </Label>
+            <Input
+              id="my-companies-rename-input"
+              autoFocus
+              value={renameTarget.name}
+              maxLength={MAX_COMPANY_NAME_LENGTH}
+              disabled={renaming}
+              onChange={(event) => setRenameTarget((current) => current && { ...current, name: event.target.value })}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  handleRenameConfirmed();
+                }
+              }}
+              data-testid="my-companies-rename-input" />
+          </div>
+        </ConfirmDialog>
+      )}
+
+      {leaveTarget && (
+        <ConfirmDialog
+          open
+          title={ui('myCompaniesLeaveTitle', { company: leaveTarget.clientName })}
+          description={ui(leaveTarget.clientId === currentClientId
+            ? 'myCompaniesLeaveDescriptionCurrent'
+            : 'myCompaniesLeaveDescription')}
+          confirmLabel={ui('myCompaniesLeave')}
+          variant="destructive"
+          loading={leaving}
+          onOpenChange={(open) => { if (!open && !leaving) setLeaveTarget(null); }}
+          onConfirm={handleLeaveConfirmed}
+          data-testid="ConfirmDialog__my-companies-leave" />
       )}
     </div>
   );

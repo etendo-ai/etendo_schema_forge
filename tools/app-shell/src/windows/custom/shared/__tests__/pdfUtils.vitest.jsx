@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/shared/pdfUtils.js
 // Tests for downloadBlobAsFile (pdfUtils.js)
 // Uses Vitest + jsdom because the function manipulates the DOM.
 
@@ -11,7 +12,7 @@ vi.mock('react', async () => {
 });
 
 // ETP-4315 follow-up (2026-08-18) — usePdfGenerator's cache-gating branch calls
-// these two before ever touching buildBlobFn/jsreport.
+// these two before ever touching the PDF renderer.
 const mockFetchMainAttachment = vi.fn();
 const mockFetchAttachmentBlob = vi.fn();
 const mockFetchBrandingUpdated = vi.fn();

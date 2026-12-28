@@ -72,7 +72,6 @@ test.describe('Paid pooled tenant provisioning failure — real backend', () => 
         sessionStorage.setItem('sf_pending_checkout_tenant_name', clientName);
         sessionStorage.setItem('sf_pending_checkout_action', 'create-productive');
         sessionStorage.setItem('sf_pending_checkout_started_at', String(Date.now()));
-        sessionStorage.setItem('sf_pending_checkout_data_transfer', '{}');
         window.history.replaceState({}, '', `/upgrade?checkout=success&requestId=${requestId}`);
       }, fixture);
 

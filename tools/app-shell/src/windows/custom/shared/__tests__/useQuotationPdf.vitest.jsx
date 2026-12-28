@@ -18,7 +18,7 @@ vi.mock('../documentPdf.js', () => ({
 }));
 
 import { renderHook } from '@testing-library/react';
-import { quotationNotesAndRejectReason, useQuotationPdf } from '../useQuotationPdf.js';
+import { quotationNotesAndRejectReason, useQuotationPdf, buildQuotationPdfLabels } from '../useQuotationPdf.js';
 import { buildDocumentPdfLabels, useDocumentPdf } from '../documentPdf.js';
 
 describe('useQuotationPdf', () => {
@@ -34,15 +34,14 @@ describe('useQuotationPdf', () => {
       'q-1',
       '/api',
       'tok',
-      expect.any(Function),
-      expect.any(Object),
-      null,
       'sales-quotation',
+      null,
+      false,
     );
   });
 
   it('calls buildDocumentPdfLabels with quotation-specific i18n keys', () => {
-    renderHook(() => useQuotationPdf('q-1', '/api', 'tok'));
+    buildQuotationPdfLabels((key) => key);
     expect(buildDocumentPdfLabels).toHaveBeenCalledWith(
       expect.any(Function),
       expect.objectContaining({
@@ -56,7 +55,7 @@ describe('useQuotationPdf', () => {
   });
 
   it('includes validUntil label in the overrides passed to buildDocumentPdfLabels', () => {
-    renderHook(() => useQuotationPdf('q-1', '/api', 'tok'));
+    buildQuotationPdfLabels((key) => key);
     expect(buildDocumentPdfLabels).toHaveBeenCalledWith(
       expect.any(Function),
       expect.objectContaining({
@@ -80,10 +79,9 @@ describe('useQuotationPdf', () => {
       null,
       '/api',
       'tok',
-      expect.any(Function),
-      expect.any(Object),
-      null,
       'sales-quotation',
+      null,
+      false,
     );
   });
 });

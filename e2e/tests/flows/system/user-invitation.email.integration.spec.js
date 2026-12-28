@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/pages/InviteAcceptancePage.jsx
 import { test, expect } from '@playwright/test';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
@@ -88,31 +89,6 @@ async function expectInvitationResolves(request, inviteLink) {
   return body;
 }
 
-async function createStandaloneAccount(request, email) {
-  const response = await request.post('/sws/go/register', {
-    data: {
-      email,
-      name: 'Existing Invitation User',
-      password: invitationCredential,
-      language: 'en_US',
-    },
-  });
-  const responseText = await response.text();
-  // ETP-6782: registering answers 202 check_email and opens no session, so there is no token here.
-  expect(response.status(), responseText).toBe(202);
-  expect(JSON.parse(responseText)).toEqual({ status: 'check_email' });
-  // The account was created with a password, so the legacy login gives the token the callers
-  // need. If a later change makes login refuse an unconfirmed account, follow the mailed link.
-  const loginResponse = await request.post('/sws/go/login', {
-    data: { email, password: invitationCredential },
-  });
-  const loginText = await loginResponse.text();
-  expect(loginResponse.status(), loginText).toBe(200);
-  const body = JSON.parse(loginText);
-  expect(body.token).toEqual(expect.any(String));
-  return body;
-}
-
 async function loginAsAdmin(request, configuredCredentials = onboardingCredentials) {
   const credentials = configuredCredentials || {
     email: process.env.E2E_USER || 'goadmin@etendo.software',
@@ -167,7 +143,7 @@ async function loginAsAdmin(request, configuredCredentials = onboardingCredentia
 /**
  * Creates (or reuses) the AD_User for `email` via `POST`/`GET /sws/neo/user/user`, then
  * assigns it a role through the real role-composition webhook
- * (`GET /sws/neo/assignuserroles`) — the same mechanism `AssignTemplateRolesControl.jsx`
+ * (`POST /sws/neo/assignuserroles`) — the same mechanism `AssignTemplateRolesControl.jsx`
  * uses in production. See the role-assignment block below for why a raw `PATCH
  * defaultRole` is deliberately NOT used here.
  *
@@ -244,7 +220,7 @@ async function prepareInvitedUser(request, neoToken, email) {
   // The endpoint always answers HTTP 200 — even on a domain-validation rejection — so
   // the outcome must be read from the JSON body's own `success` flag, not the status
   // code alone.
-  const assignResponse = await request.get(
+  const assignResponse = await request.post(
     `/sws/neo/assignuserroles?UserId=${encodeURIComponent(user.id)}&TemplateRoleIds=${encodeURIComponent(templateRoleId)}`,
     { headers: { Authorization: `Bearer ${neoToken}` } },
   );
@@ -262,7 +238,7 @@ async function prepareInvitedUser(request, neoToken, email) {
   // invitation a previous run left behind. Placed AFTER the role assignment so the
   // resend's eligibility check always sees a user with its personal role.
   if (userAlreadyExisted) {
-    const resendResponse = await request.get(
+    const resendResponse = await request.post(
       `/sws/neo/resendinvitation?AdUserId=${encodeURIComponent(user.id)}`,
       { headers: { Authorization: `Bearer ${neoToken}` } },
     );
@@ -319,9 +295,9 @@ async function createInvitationAsAdmin(request, sessionToken, email) {
  * is exactly how this spec failed: `expectInvitationResolves` passed against
  * the backend one line earlier, so the invitation was fine all along.
  *
- * This is the same reasoning `verificationTokenFromEmail` documents for the
- * onboarding welcome mail (and why `onboarding-register.integration.spec.js`
- * navigates `/onboarding?verifyToken=...` relatively), and the same one
+ * This is the same reasoning `loginTokenFromEmail` documents for the
+ * onboarding welcome mail (and why `onboarding-helpers.js` navigates
+ * `/onboarding?loginToken=...` relatively), and the same one
  * `expectInvitationResolves` already applies by keeping only the token.
  *
  * Kept local rather than added to `helpers/email-sink.js`: that module's job is

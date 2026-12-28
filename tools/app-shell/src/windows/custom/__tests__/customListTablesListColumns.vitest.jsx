@@ -47,6 +47,13 @@ const TABLES = [
 ];
 
 describe('custom list tables: listColumns is exactly what DataTable receives', () => {
+  // The first window imported also pays for the shared module graph (22s in a full coverage run,
+  // against 3s or less for the rest). Paying it here, with its own timeout, keeps that one-off
+  // cost out of whichever case runs first and leaves the global testTimeout meaningful.
+  beforeAll(async () => {
+    await TABLES[0][1]();
+  }, 60000);
+
   beforeEach(() => {
     received.columns = null;
   });

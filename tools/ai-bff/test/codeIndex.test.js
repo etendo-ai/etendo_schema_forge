@@ -325,7 +325,7 @@ test('the tool answers are validated and capped like the core one', () => {
 // --- the prompt ---
 
 test('prompt: the index rules replace the search ones only with the index; without it the prompt is the old one byte for byte', () => {
-  const base = { mode: 'chat', unifiedSupport: true, nativeSupport: true, codeSearch: true };
+  const base = { unifiedSupport: true, nativeSupport: true, codeSearch: true };
   const old = buildSystemPrompt(base);
   assert.ok(old.includes(CODE_SEARCH_RULES) && !old.includes(CODE_INDEX_RULES));
   assert.equal(buildSystemPrompt({ ...base, codeIndex: false }), old);

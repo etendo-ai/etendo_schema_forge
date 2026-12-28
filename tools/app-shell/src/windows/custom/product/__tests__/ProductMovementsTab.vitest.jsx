@@ -1159,8 +1159,8 @@ describe('ProductMovementsTab (ETP-5889)', () => {
     });
   });
 
-  it('labels the cost column "Costo de la transacción" in both Spanish locales', () => {
-    expect(esES.genericLabels.productMovementsCost).toBe('Costo de la transacción');
+  it('labels the cost column "Coste de la transacción" in es_ES and "Costo de la transacción" in es_AR', () => {
+    expect(esES.genericLabels.productMovementsCost).toBe('Coste de la transacción');
     expect(esAR.genericLabels.productMovementsCost).toBe('Costo de la transacción');
   });
 

@@ -6,3 +6,4 @@ Functional delivery packages, executable validation, sanitized visual evidence a
 - [ETP-4905](./ETP-4905/) — existing delivery package.
 - [ETP-5133](./ETP-5133/) — existing delivery package.
 - [ETP-6216](./ETP-6216/README.md) — pending Checkout replacement and subscription promotion.
+- [ETP-6926](./ETP-6926/README.md) — Invoice Inbox email actions and administrator access.

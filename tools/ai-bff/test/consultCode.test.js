@@ -74,11 +74,11 @@ test('the consult rules: manual first, once, never mentioned, no search_code or 
   assert.match(CONSULT_CODE_RULES, /AT MOST ONCE/);
   assert.match(CONSULT_CODE_RULES, /NEVER tell the user you consulted/);
   assert.ok(!/\b(gap|reuse[sd]?|EUR|USD|IVA|sequence|CurrentNext)\b|21 ?%|invoice number/.test(CONSULT_CODE_RULES));
-  const on = buildSystemPromptParts({ mode: 'chat', unifiedSupport: true, nativeSupport: true, codeSearch: true, consultCode: true, codeHint: true });
+  const on = buildSystemPromptParts({ unifiedSupport: true, nativeSupport: true, codeSearch: true, consultCode: true, codeHint: true });
   assert.ok(on.stable.includes('consult_code') && !on.stable.includes('The system makes the first'));
   assert.match(on.dynamic, /consult_code is the next step/);
-  const noHint = buildSystemPromptParts({ mode: 'chat', unifiedSupport: true, nativeSupport: true, codeSearch: true, consultCode: true });
+  const noHint = buildSystemPromptParts({ unifiedSupport: true, nativeSupport: true, codeSearch: true, consultCode: true });
   assert.equal(noHint.dynamic, '');
-  const off = buildSystemPromptParts({ mode: 'chat', unifiedSupport: true, nativeSupport: true, codeSearch: true });
+  const off = buildSystemPromptParts({ unifiedSupport: true, nativeSupport: true, codeSearch: true });
   assert.ok(!off.stable.includes('consult_code'));
 });

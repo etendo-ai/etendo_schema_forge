@@ -4,7 +4,7 @@
  *
  *   1. the admin creates the AD_User (`POST /sws/neo/user/user`), which mails a company invitation;
  *   2. the admin composes one of the fixed template roles onto the user's personal role
- *      (`GET /sws/neo/assignuserroles`, the webhook Settings › Users calls) — Sales by default: it reaches
+ *      (`POST /sws/neo/assignuserroles`, the webhook Settings › Users calls) — Sales by default: it reaches
  *      Contacts and Sales Order and not Settings, i.e. a "manual" role in the custom-fields sense;
  *   3. the invitee follows the link from the mail and creates its account (ETGO_Account with the same email).
  *
@@ -57,7 +57,7 @@ export async function createInvitedUser(page, browser, { label = 'user', passwor
   const templates = unwrapResult(await neoJson(page, 'GET', '/sws/neo/systemroletemplates'))?.roles ?? [];
   const template = templates.find((role) => templateRole.test(role.name ?? '')) ?? templates[0];
   expect(template?.id, 'a template role').toEqual(expect.any(String));
-  const assigned = unwrapResult(await neoJson(page, 'GET',
+  const assigned = unwrapResult(await neoJson(page, 'POST',
     `/sws/neo/assignuserroles?UserId=${encodeURIComponent(userId)}&TemplateRoleIds=${encodeURIComponent(template.id)}`));
   expect(assigned?.success, JSON.stringify(assigned)).toBe(true);
 

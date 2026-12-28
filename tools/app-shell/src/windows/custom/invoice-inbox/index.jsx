@@ -48,9 +48,9 @@ export default function InvoiceInboxRoute(props) {
     return <AccessDeniedMessage data-testid="AccessDeniedMessage__9a1bef" />;
   }
   const activeOrg = auth?.selectedOrg?.id;
-  const admin = isCapabilityVisible(capabilities, 'isAdminOrClientAdmin');
+  const canManageMail = isCapabilityVisible(capabilities, 'isAdminOrClientAdmin');
   if (props.windowName === 'invoice-mail-history') {
-    if (!admin) return <AccessDeniedMessage data-testid="mail-history-denied" />;
+    if (!canManageMail) return <AccessDeniedMessage data-testid="mail-history-denied" />;
     return (
       <InvoiceMailHistoryPage
         key={activeOrg}
@@ -58,6 +58,12 @@ export default function InvoiceInboxRoute(props) {
         data-testid="InvoiceMailHistoryPage__9a1bef" />
     );
   }
-  return <InvoiceInboxPage {...props} activeOrg={activeOrg} onHistory={admin ? () => navigate('/invoice-mail-history') : null}
-    data-testid="InvoiceInboxPage__9a1bef" />;
+  return (
+    <InvoiceInboxPage
+      {...props}
+      activeOrg={activeOrg}
+      canManageMail={canManageMail}
+      onHistory={() => navigate('/invoice-mail-history')}
+      data-testid="InvoiceInboxPage__9a1bef" />
+  );
 }

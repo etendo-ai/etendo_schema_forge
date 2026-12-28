@@ -170,9 +170,11 @@ describe('DynamicAgingView — opening and filters', () => {
     await loaded();
     fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
     await waitFor(() => expect(sent('report_filter_applied')).toHaveLength(1));
+    const sentBefore = queries().length;
     fireEvent.click(screen.getByTestId('DynamicReportPanel__reset'));
-    await waitFor(() => expect(queries().at(-1).bPartnerId).toBe(''));
-    await waitFor(() => expect(screen.queryByTestId('DynamicReportView__loading')).toBeNull());
+    await new Promise((r) => { setTimeout(r, 400); }); // past the debounce: a kept answer sends nothing
+    expect(queries()).toHaveLength(sentBefore);
+    expect(screen.queryByTestId('DynamicReportView__loading')).toBeNull();
     expect(sent('report_filter_applied')).toHaveLength(1);
   });
 });
@@ -530,16 +532,17 @@ describe.each([
     expect(sent('report_filter_applied')).toEqual([]);
 
     searchFor('');
-    fireEvent.click(overdueToggle());
+    const sentBefore = queries().length;
+    fireEvent.click(overdueToggle()); // back to the opening params: the kept answer
     await screen.findByText('Gamma LLC');
-    expect(queries().at(-1)).not.toHaveProperty('overdueOnly');
+    expect(queries()).toHaveLength(sentBefore);
     expect(cellsOf(totalsRow()).slice(-3)).toEqual(moneyCells(230, 23, 207));
     fireEvent.click(overdueToggle());
     await screen.findByRole('columnheader', { name: 'agingColOverdueNet' });
     fireEvent.click(screen.getByTestId('DynamicReportPanel__reset'));
     await screen.findByText('Gamma LLC');
     expect(overdueToggle()).not.toBeChecked();
-    expect(queries().at(-1)).not.toHaveProperty('overdueOnly');
+    expect(queries()).toHaveLength(sentBefore);
     expect(screen.getByRole('columnheader', { name: 'agingColCurrent' })).toBeInTheDocument();
   });
 

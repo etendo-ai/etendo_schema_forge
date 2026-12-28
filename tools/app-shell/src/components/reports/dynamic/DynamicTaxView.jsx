@@ -23,7 +23,7 @@ import { useReportLayout } from './useReportLayout.js';
 import { useReportState } from './useReportState.js';
 import { REPORT_EVENTS, filterTypeOf, trackReportEvent, useReportTelemetry } from './reportTelemetry.js';
 import { urlStateSpec } from './reportUrlState.js';
-import { ERROR_KEYS, ExportButtons, ListTableHead, REPORT_TABLE, ReportChips, ReportError, ReportToolbar, baseChips, downloadRender, listPanelProps, pick, queryErrorText } from './reportChrome.jsx';
+import { ERROR_KEYS, ExportButtons, ListTableHead, REPORT_TABLE, ReportChips, ReportError, ReportFreshness, ReportToolbar, baseChips, downloadRender, listPanelProps, pick, queryErrorText } from './reportChrome.jsx';
 
 /**
  * ETP-6618 — the interactive Tax Report, behind the backend-only flag `dynamic-tax-report` (capability `dynamicTaxReport`).
@@ -297,8 +297,8 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
     body: (p) => p,
     select: (answer) => answer?.response?.data ?? null,
   }), []);
-  const { data: queried, loading, error, errorCode, settled } = useReportQuery(report.id, queryParams, {
-    locale, endpoint, required: ['orgId', 'dateFrom', 'dateTo'],
+  const { data: queried, loading, error, errorCode, settled, asOf, refresh } = useReportQuery(report.id, queryParams, {
+    locale, cache: true, endpoint, required: ['orgId', 'dateFrom', 'dateTo'],
   });
   const data = reversed ? null : queried;
   const view = data?.view ?? null;
@@ -400,6 +400,7 @@ export default function DynamicTaxView({ report, onBack, selectedOrgId, roleOrgs
       <div className="flex items-center gap-2">
         <h2 className="text-base font-semibold" data-testid="DynamicReportView__title">{title}</h2>
         {loading && <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicReportView__loading" />}
+        <ReportFreshness data={data} asOf={asOf} onRefresh={refresh} data-testid="ReportFreshness__tax" />
       </div>
       <ReportChips chips={chips} ui={ui} onClear={userChange} enabled={layout.chips} data-testid="ReportChips__tax" />
       {shownError && <ReportError className="mb-3" testId="DynamicReportView__error" data-testid="ReportError__tax">{shownError}</ReportError>}

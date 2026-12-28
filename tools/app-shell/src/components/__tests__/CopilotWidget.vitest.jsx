@@ -59,21 +59,22 @@ let mockUnified = false;
 let mockSending = false;
 const mockSupportLoad = vi.fn();
 let mockSupportConvs = [];
+const mockSupportSelect = vi.fn();
+const mockSupportLoadMessages = vi.fn();
 let mockPendingUnread = false;
 const mockClearPending = vi.fn();
 vi.mock('../support/SupportChatContext.jsx', () => ({
   useSupportChatSafe: () => ({
     state: { conversations: mockSupportConvs, messages: [], activeConversationId: null },
-    actions: { loadConversations: mockSupportLoad, selectConversation: vi.fn(), loadMessages: vi.fn() },
+    actions: {
+      loadConversations: mockSupportLoad,
+      selectConversation: mockSupportSelect,
+      loadMessages: mockSupportLoadMessages,
+    },
   }),
 }));
 
 let mockIsOpen = false;
-let mockPageHelpFlag = false;
-vi.mock('@/lib/flags', async (importOriginal) => ({
-  ...(await importOriginal()),
-  useFeatureFlag: () => mockPageHelpFlag,
-}));
 let mockCloseFn = vi.fn();
 let mockToggleFn = vi.fn();
 
@@ -138,7 +139,16 @@ vi.mock('../copilot/AssistantSelector.jsx', () => ({
 }));
 
 vi.mock('../copilot/ConversationSidebar.jsx', () => ({
-  ConversationSidebar: (props) => <div data-testid="conversation-sidebar">Sidebar</div>,
+  ConversationSidebar: (props) => (
+    <div data-testid="conversation-sidebar">
+      {(props.conversations || []).map((c) => (
+        <button key={c.conversation_id} onClick={() => props.onSelect(c)}>
+          {c.title}
+          {c.unread && <span data-testid="unread-dot" />}
+        </button>
+      ))}
+    </div>
+  ),
 }));
 
 let lastChatProps = null;
@@ -151,7 +161,7 @@ vi.mock('../copilot/ChatView.jsx', () => ({
 
 // ── Import under test ───────────────────────────────────────────────────────
 
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, act } from '@testing-library/react';
 import { CopilotWidget } from '../CopilotWidget.jsx';
 
 // ── Tests ───────────────────────────────────────────────────────────────────
@@ -217,42 +227,6 @@ describe('CopilotWidget', () => {
     mockIsOpen = true;
     render(<CopilotWidget />);
     expect(document.body.textContent).toContain('copilot');
-  });
-});
-
-describe('CopilotWidget — page help states', () => {
-  const pageHelp = (extra) => {
-    mockIsOpen = false;
-    mockPageHelpFlag = true;
-    Object.assign(mockState, { pageHelpSuggestion: '', pageHelpLoading: false, pageHelpError: '', ...extra });
-    mockActions.showPageHelp = vi.fn();
-    mockActions.requestPageHelp = vi.fn();
-  };
-  afterEach(() => {
-    mockPageHelpFlag = false;
-    for (const key of ['pageHelpSuggestion', 'pageHelpLoading', 'pageHelpError']) delete mockState[key];
-    delete mockActions.showPageHelp;
-    delete mockActions.requestPageHelp;
-  });
-
-  it('shows the error explicitly and a click retries the page help', () => {
-    pageHelp({ pageHelpError: 'copilotErrorTimeout' });
-    render(<CopilotWidget />);
-    const callout = screen.getByTestId('PageHelpCallout__bbc4ba');
-    expect(callout).toHaveTextContent('copilotPageHelpErrorTitle');
-    expect(callout).toHaveTextContent('copilotErrorTimeout');
-    expect(callout.disabled).toBe(false);
-    fireEvent.click(callout);
-    expect(mockActions.requestPageHelp).toHaveBeenCalledTimes(1);
-    expect(mockActions.showPageHelp).not.toHaveBeenCalled();
-  });
-
-  it('shows the loading state while it runs, disabled', () => {
-    pageHelp({ pageHelpLoading: true });
-    render(<CopilotWidget />);
-    const callout = screen.getByTestId('PageHelpCallout__bbc4ba');
-    expect(callout).toHaveTextContent('copilotPageHelpLoadingTitle');
-    expect(callout.disabled).toBe(true);
   });
 });
 
@@ -378,6 +352,175 @@ describe('CopilotWidget — unified support (Epic ETP-3504)', () => {
       mockState.conversationId = null;
       mockSupportConvs = [];
     }
+  });
+
+  describe('a linked case is only loaded (and marked read) while its chat is on screen', () => {
+    const chatId = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const caseId = '0F8FAD5BD9CB469FA16570867728950E';
+    const supportCase = (lastActivity, unread) => [{ id: caseId, subject: 'x', lastActivity, unread }];
+    const newReply = (view) => {
+      mockSupportConvs = supportCase('2026-12-23T10:05:00Z', true);
+      view.rerender(<CopilotWidget />);
+    };
+    const showList = () => fireEvent.click(screen.getByRole('button', { name: 'copilotConversations' }));
+    beforeEach(() => {
+      vi.clearAllMocks();
+      mockUnified = true;
+      mockIsOpen = true;
+      mockState.selectedAssistant = { app_id: 'etendo-go-ai', name: 'ValerIA' };
+      mockState.conversationId = chatId;
+      mockState.conversations = [{ conversation_id: chatId, title: 'Mi chat' }];
+      mockSupportConvs = supportCase('2026-12-23T10:00:00Z', false);
+    });
+    afterEach(() => {
+      mockUnified = false;
+      mockIsOpen = false;
+      mockState.selectedAssistant = null;
+      mockState.conversationId = null;
+      mockState.conversations = [];
+      mockSupportConvs = [];
+    });
+
+    it('small window on the list: a new reply is not loaded and the row shows the unread dot', () => {
+      const view = render(<CopilotWidget />);
+      showList();
+      expect(mockSupportSelect).toHaveBeenLastCalledWith(null);
+      mockSupportLoadMessages.mockClear();
+      newReply(view);
+      expect(mockSupportLoadMessages).not.toHaveBeenCalled();
+      expect(screen.getByTestId('unread-dot')).toBeTruthy();
+    });
+
+    it('selecting the already active conversation in the list loads it right away', () => {
+      const view = render(<CopilotWidget />);
+      showList();
+      newReply(view);
+      mockSupportLoadMessages.mockClear();
+      fireEvent.click(screen.getByRole('button', { name: 'Mi chat' }));
+      expect(mockSupportLoadMessages).toHaveBeenCalledWith(caseId, true);
+      expect(mockSupportSelect).toHaveBeenLastCalledWith(caseId);
+    });
+
+    it.each([
+      ['the chat on screen', () => {}],
+      ['the window maximized from the list', () => {
+        showList();
+        fireEvent.click(screen.getByRole('button', { name: 'copilotMaximize' }));
+      }],
+    ])('with %s a new reply is loaded', (_name, arrange) => {
+      const view = render(<CopilotWidget />);
+      arrange();
+      mockSupportLoadMessages.mockClear();
+      newReply(view);
+      expect(mockSupportLoadMessages).toHaveBeenCalledWith(caseId, true);
+    });
+
+    it('panel closed: nothing is loaded', () => {
+      mockIsOpen = false;
+      const view = render(<CopilotWidget />);
+      newReply(view);
+      expect(mockSupportLoadMessages).not.toHaveBeenCalled();
+    });
+  });
+
+  it('the chat gets a new conversation key each time the panel is reopened', () => {
+    mockState.selectedAssistant = { app_id: 'a1', name: 'Assistant' };
+    mockState.conversationId = 'conv-1';
+    mockIsOpen = true;
+    try {
+      const view = render(<CopilotWidget />);
+      const first = lastChatProps.conversationKey;
+      expect(first).toContain('conv-1');
+      mockIsOpen = false;
+      view.rerender(<CopilotWidget />);
+      expect(lastChatProps.conversationKey).toBe(first);
+      mockIsOpen = true;
+      view.rerender(<CopilotWidget />);
+      expect(lastChatProps.conversationKey).not.toBe(first);
+    } finally {
+      mockState.selectedAssistant = null;
+      mockState.conversationId = null;
+      mockIsOpen = false;
+    }
+  });
+
+  it('a new reply re-reads the linked case without selecting it again (the thread is not emptied)', () => {
+    mockUnified = true;
+    mockIsOpen = true;
+    mockState.selectedAssistant = { app_id: 'etendo-go-ai', name: 'ValerIA' };
+    mockState.conversationId = '0f8fad5b-d9cb-469f-a165-70867728950e';
+    const caseAt = (lastActivity) => [{ id: '0F8FAD5BD9CB469FA16570867728950E', subject: 'x', lastActivity }];
+    mockSupportConvs = caseAt('2026-12-23T10:00:00Z');
+    try {
+      const view = render(<CopilotWidget />);
+      mockSupportSelect.mockClear();
+      mockSupportLoadMessages.mockClear();
+      mockSupportConvs = caseAt('2026-12-23T10:05:00Z');
+      view.rerender(<CopilotWidget />);
+      expect(mockSupportLoadMessages).toHaveBeenCalledTimes(1);
+      expect(mockSupportSelect).not.toHaveBeenCalled();
+    } finally {
+      mockUnified = false;
+      mockIsOpen = false;
+      mockState.selectedAssistant = null;
+      mockState.conversationId = null;
+      mockSupportConvs = [];
+    }
+  });
+
+  describe('a background browser tab does not read the linked case', () => {
+    const caseId = '0F8FAD5BD9CB469FA16570867728950E';
+    const supportCase = (lastActivity, unread) => [{ id: caseId, subject: 'x', lastActivity, unread }];
+    const setTab = (visibility) => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => visibility });
+      act(() => { document.dispatchEvent(new Event('visibilitychange')); });
+    };
+    beforeEach(() => {
+      vi.clearAllMocks();
+      mockUnified = true;
+      mockIsOpen = true;
+      mockState.selectedAssistant = { app_id: 'etendo-go-ai', name: 'ValerIA' };
+      mockState.conversationId = '0f8fad5b-d9cb-469f-a165-70867728950e';
+      mockState.conversations = [{ conversation_id: mockState.conversationId, title: 'Mi chat' }];
+      mockSupportConvs = supportCase('2026-12-23T10:00:00Z', false);
+    });
+    afterEach(() => {
+      delete document.visibilityState;
+      mockUnified = false;
+      mockIsOpen = false;
+      mockState.selectedAssistant = null;
+      mockState.conversationId = null;
+      mockState.conversations = [];
+      mockSupportConvs = [];
+    });
+
+    it('hidden: a new reply is not loaded and stays unread; visible again: loaded once, never unselected', () => {
+      const view = render(<CopilotWidget />);
+      mockSupportLoadMessages.mockClear();
+      mockSupportSelect.mockClear();
+      setTab('hidden');
+      mockSupportConvs = supportCase('2026-12-23T10:05:00Z', true);
+      view.rerender(<CopilotWidget />);
+      expect(mockSupportLoadMessages).not.toHaveBeenCalled();
+      fireEvent.click(screen.getByRole('button', { name: 'copilotConversations' }));
+      expect(screen.getByTestId('unread-dot')).toBeTruthy();
+      fireEvent.click(screen.getByRole('button', { name: 'Mi chat' }));
+      expect(mockSupportLoadMessages).not.toHaveBeenCalled();
+      mockSupportSelect.mockClear();
+      setTab('visible');
+      expect(mockSupportLoadMessages).toHaveBeenCalledTimes(1);
+      expect(mockSupportLoadMessages).toHaveBeenCalledWith(caseId, true);
+      // Selecting again (or unselecting) empties the thread.
+      expect(mockSupportSelect).not.toHaveBeenCalled();
+    });
+
+    it('hiding and showing the tab does not unselect the case', () => {
+      render(<CopilotWidget />);
+      mockSupportSelect.mockClear();
+      setTab('hidden');
+      setTab('visible');
+      expect(mockSupportSelect).not.toHaveBeenCalled();
+    });
   });
 
   describe('header chips only while a conversation is displayed', () => {

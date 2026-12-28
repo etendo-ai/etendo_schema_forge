@@ -168,3 +168,181 @@ describe('useReportQuery', () => {
     expect(apiFetchMock).not.toHaveBeenCalled();
   });
 });
+
+const rowsOf = (n) => Array.from({ length: n }, (_, i) => i);
+const bodyOf = (call) => JSON.parse(call[1].body).params;
+
+describe('useReportQuery - kept answers (cache) and refresh', () => {
+  const at = (i) => ({ ...READY, productId: `P${i}` });
+  /** Each request answers one row naming its params, so the answer shown can be told apart. */
+  const answerByProduct = () => apiFetchMock.mockImplementation((url, init) => Promise.resolve(json({ rows: [JSON.parse(init.body).params.productId ?? 'all'] })));
+  const start = async (params, opts) => {
+    const hook = render(params, { cache: true, ...opts });
+    await flushDebounce();
+    const go = async (p) => {
+      hook.rerender({ p });
+      await flushDebounce();
+    };
+    return { ...hook, go };
+  };
+
+  it('going back to params already answered sends nothing and moves settled', async () => {
+    answerByProduct();
+    const { result, rerender, go } = await start(at(1));
+    const firstAsOf = result.current.asOf;
+    await go(at(2));
+    const { settled } = result.current;
+
+    rerender({ p: at(1) }); // no timer advanced: a hit answers in the effect
+    expect(result.current).toMatchObject({ data: { rows: ['P1'] }, asOf: firstAsOf, loading: false, settled: settled + 1 });
+    await flushDebounce();
+    expect(apiFetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('asOf is null before the first answer and the answer time after it', async () => {
+    answerByProduct();
+    vi.setSystemTime(1000000);
+    const { result } = render(READY, { cache: true });
+    expect(result.current.asOf).toBeNull();
+    await flushDebounce();
+    expect(result.current.asOf).toBe(1000000 + QUERY_DEBOUNCE_MS);
+  });
+
+  it('a cache hit aborts the request in flight, whose late answer is ignored', async () => {
+    answerByProduct();
+    const { result, go } = await start(at(1));
+    const settle = deferredRequest();
+    await go(at(2));
+    await go(at(1));
+    await settle(json({ rows: ['LATE'] }));
+    expect(apiFetchMock.mock.calls[1][1].signal.aborted).toBe(true);
+    expect(result.current).toMatchObject({ data: { rows: ['P1'] }, loading: false, error: null });
+  });
+
+  it('refresh sends the same params again, updates asOf and drops every kept answer', async () => {
+    answerByProduct();
+    const { result, go } = await start(at(1));
+    await go(at(2));
+    const before = result.current.asOf;
+    await act(async () => { result.current.refresh(); });
+    await flushDebounce();
+    expect(apiFetchMock).toHaveBeenCalledTimes(3);
+    expect(bodyOf(apiFetchMock.mock.calls[2])).toEqual(at(2));
+    expect(result.current.asOf).toBeGreaterThan(before);
+    expect(result.current.refreshes).toBe(1);
+    await go(at(1));
+    expect(apiFetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('refresh asks again after a failed request', async () => {
+    apiFetchMock.mockResolvedValueOnce(json({ error: 'boom' }, { ok: false, status: 500 }));
+    const { result } = await start(READY);
+    expect(result.current.errorCode).toBe('http_500');
+    answerByProduct();
+    await act(async () => { result.current.refresh(); });
+    await flushDebounce();
+    expect(apiFetchMock).toHaveBeenCalledTimes(2);
+    expect(result.current).toMatchObject({ data: { rows: ['all'] }, error: null, errorCode: null });
+  });
+
+  it('a failed answer is not kept', async () => {
+    answerByProduct();
+    const { go } = await start(at(1));
+    apiFetchMock.mockResolvedValueOnce(json({ error: 'boom' }, { ok: false, status: 500 }));
+    await go(at(2));
+    await go(at(1));
+    await go(at(2));
+    expect(apiFetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('keeps 10 answers and drops the least recently used one', async () => {
+    answerByProduct();
+    const { go } = await start(at(0));
+    for (let i = 1; i < 10; i += 1) await go(at(i));
+    await go(at(0)); // used again: now 1 is the oldest
+    await go(at(10));
+    expect(apiFetchMock).toHaveBeenCalledTimes(11);
+    await go(at(0));
+    await go(at(2));
+    expect(apiFetchMock).toHaveBeenCalledTimes(11);
+    await go(at(1));
+    expect(apiFetchMock).toHaveBeenCalledTimes(12);
+  });
+
+  it('keeps at most 40,000 rows, counting every top-level array', async () => {
+    apiFetchMock.mockResolvedValueOnce(json({ rows: rowsOf(30000) }))
+      .mockResolvedValueOnce(json({ rows: rowsOf(5000), openingRows: rowsOf(5000) }))
+      .mockResolvedValue(json({ rows: rowsOf(1) }));
+    const { go } = await start(at(1));
+    await go(at(2)); // exactly 40,000
+    await go(at(1));
+    await go(at(2));
+    expect(apiFetchMock).toHaveBeenCalledTimes(2);
+    await go(at(3)); // 40,001: the least recently used (1) leaves
+    await go(at(2));
+    expect(apiFetchMock).toHaveBeenCalledTimes(3);
+    await go(at(1));
+    expect(apiFetchMock).toHaveBeenCalledTimes(4);
+  });
+
+  it('the last answer used stays even when it alone is over 40,000 rows', async () => {
+    apiFetchMock.mockResolvedValue(json({ data: rowsOf(50000) }));
+    const { go } = await start(at(1));
+    await go({ ...at(1), dateTo: '' });
+    await go(at(1));
+    expect(apiFetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('without cache every change sends a request', async () => {
+    answerByProduct();
+    const { go } = await start(at(1), { cache: false });
+    await go(at(2));
+    await go(at(1));
+    expect(apiFetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  describe('narrow', () => {
+    /** Cuts a base that has no `only` down to the rows equal to it. */
+    const narrow = (data, base, next) => (!base.only && next.only ? { rows: [`${data.rows[0]}:${next.only}`] } : null);
+
+    it('cuts down the most recently used base that fits, sending nothing and keeping its asOf', async () => {
+      answerByProduct();
+      const { result, go } = await start(at(1), { narrow });
+      const asOf1 = result.current.asOf;
+      await go(at(2));
+      await go(at(1)); // 1 is now the most recently used
+      const { settled } = result.current;
+      await go({ ...at(9), only: 'x' });
+      expect(result.current).toMatchObject({ data: { rows: ['P1:x'] }, asOf: asOf1, loading: false, settled: settled + 1 });
+      expect(apiFetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('does not keep the cut answer: removing the filter goes back to the base with no request', async () => {
+      answerByProduct();
+      const spy = vi.fn(narrow);
+      const { result, go } = await start(at(1), { narrow: spy });
+      await go({ ...at(1), only: 'x' });
+      await go(at(1));
+      expect(result.current.data).toEqual({ rows: ['P1'] });
+      await go({ ...at(1), only: 'x' });
+      expect(spy).toHaveBeenCalledTimes(2); // cut again from the base
+      expect(apiFetchMock).toHaveBeenCalledTimes(1);
+    });
+
+    it('asks the server when no base fits', async () => {
+      answerByProduct();
+      const { go } = await start(at(1), { narrow: () => null });
+      await go({ ...at(1), only: 'x' });
+      expect(apiFetchMock).toHaveBeenCalledTimes(2);
+    });
+
+    it('never cuts an answer of another locale', async () => {
+      answerByProduct();
+      const hook = renderHook(({ p, locale }) => useReportQuery('profit-loss', p, { locale, cache: true, narrow }), { initialProps: { p: at(1), locale: 'es_ES' } });
+      await flushDebounce();
+      hook.rerender({ p: { ...at(1), only: 'x' }, locale: 'en_US' });
+      await flushDebounce();
+      expect(apiFetchMock).toHaveBeenCalledTimes(2);
+    });
+  });
+});

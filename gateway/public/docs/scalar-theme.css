@@ -1,0 +1,81 @@
+/* etendo.ai theme for Scalar, passed to it as `customCss`.
+   Mostly Scalar's documented --scalar-* variables. Two rules depend on Scalar's own markup
+   because there is no variable for them; check both when the Scalar version changes:
+   - .scalar-app and the elements inside it (h1-h3, button, input, pre, code,
+     [contenteditable]), for the heading tracking and the word spacing;
+   - button.app-exit-button, the close button of the Test Request dialog, which relies on
+     its place in the dialog's top bar. */
+:root {
+  --scalar-font: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  --scalar-font-code: "Space Mono", ui-monospace, monospace;
+  /* Regular and Bold are the only weights served. */
+  --scalar-semibold: 700;
+  --scalar-bold: 700;
+  --scalar-font-medium: 700;
+}
+.light-mode {
+  --scalar-background-1: #fff;
+  --scalar-background-2: #f5f5fa;
+  --scalar-background-3: #e7e7f0;
+  --scalar-background-accent: #f3f0ff;
+  --scalar-border-color: #e1e2ea;
+  --scalar-color-1: #1b1a1f;
+  --scalar-color-2: #55535e;
+  --scalar-color-3: #656370;
+  --scalar-color-accent: #325cff;
+  --scalar-link-color: #325cff;
+  --scalar-link-color-hover: #1b1a1f;
+  --scalar-button-1: #325cff;
+  --scalar-button-1-hover: #2145d6;
+  --scalar-button-1-color: #fff;
+  --scalar-color-blue: #325cff;
+  --scalar-color-green: #08714c;
+  --scalar-color-orange: #b03f00;
+  --scalar-color-red: #c4121a;
+  /* No yellow in the brand: Scalar's "yellow" role takes the deep lavender. */
+  --scalar-color-yellow: #6243d1;
+  --scalar-color-purple: #6243d1;
+  --scalar-color-query: #6243d1;
+  --scalar-focus-color: #325cff;
+  --scalar-sidebar-item-active-background: #f3f0ff;
+}
+.dark-mode {
+  --scalar-background-1: #1b1a1f;
+  --scalar-background-2: #26252c;
+  --scalar-background-3: #34333c;
+  --scalar-background-accent: #322d49;
+  --scalar-border-color: #3a3943;
+  --scalar-color-1: #fff;
+  --scalar-color-2: #c7c5d0;
+  --scalar-color-3: #a9a7b4;
+  /* Azul on Noche is below 4.5:1, so links use Lavanda and actions use Lima. */
+  --scalar-color-accent: #b3a1ff;
+  --scalar-link-color: #b3a1ff;
+  --scalar-link-color-hover: #b8fa50;
+  --scalar-button-1: #b8fa50;
+  --scalar-button-1-hover: #a5e43f;
+  --scalar-button-1-color: #1b1a1f;
+  --scalar-color-blue: #93abff;
+  --scalar-color-green: #b8fa50;
+  --scalar-color-orange: #ff9d66;
+  --scalar-color-red: #ff8585;
+  --scalar-color-yellow: #b3a1ff;
+  --scalar-color-purple: #b3a1ff;
+  --scalar-color-query: #b3a1ff;
+  --scalar-focus-color: #b3a1ff;
+  --scalar-sidebar-item-active-background: #322d49;
+}
+.scalar-app { word-spacing: .06em; }
+.scalar-app :is(button, input) { word-spacing: inherit; }
+.scalar-app :is(h1, h2, h3) { letter-spacing: -.02em; word-spacing: .1em; }
+.scalar-app :is(pre, code, [contenteditable]) { word-spacing: normal; }
+/* Scalar floats this button in the corner of the page. Static, it falls into the right-aligned
+   slot of the dialog's top bar, and it looks like the other icon buttons there. */
+.scalar-app button.app-exit-button {
+  background: transparent;
+  border-radius: var(--scalar-radius-lg);
+  color: var(--scalar-color-2);
+  padding: 6px;
+  position: static;
+}
+.scalar-app button.app-exit-button:hover { background: var(--scalar-background-3); color: var(--scalar-color-1); }

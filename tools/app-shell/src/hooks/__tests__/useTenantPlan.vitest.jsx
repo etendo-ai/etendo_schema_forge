@@ -73,6 +73,28 @@ describe('useTenantPlan', () => {
     expect(read()).toBe('productive|false');
   });
 
+  it('reports productive for a productive environment whose plan reads free', () => {
+    // An access pass opens the subscription canceled on purpose, so the plan reads "free" while
+    // the lifecycle type still says what the environment is.
+    setEnv({
+      environments: [
+        { clientId: PRODUCTIVE_CLIENT, plan: 'free', environmentType: 'PRODUCTIVE' },
+      ],
+      currentClientId: PRODUCTIVE_CLIENT,
+    });
+    expect(read()).toBe('productive|false');
+  });
+
+  it('reports free for a demo, also once it originated a productive environment', () => {
+    setEnv({
+      environments: [{
+        clientId: FREE_CLIENT, plan: 'free', environmentType: 'DEMO', associatedWithProductive: true,
+      }],
+      currentClientId: FREE_CLIENT,
+    });
+    expect(read()).toBe('free|false');
+  });
+
   describe('when it cannot know', () => {
     it('answers null while the environment list is still loading', () => {
       setEnv({ loading: true });

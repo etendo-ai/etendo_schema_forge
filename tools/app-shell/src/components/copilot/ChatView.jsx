@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { RobotIcon, PaperclipIcon, PaperPlaneRightIcon, XIcon } from '@phosphor-icons/react';
+import { ArrowDownIcon, RobotIcon, PaperclipIcon, PaperPlaneRightIcon, XIcon } from '@phosphor-icons/react';
 import { Button } from '@/components/ui/button.jsx';
 import { Badge } from '@/components/ui/badge.jsx';
 import { Separator } from '@/components/ui/separator.jsx';
@@ -14,7 +14,7 @@ import { EmojiPicker } from './EmojiPicker.jsx';
 
 // Same field look as the shadcn Input, as a multi-line box (the project has no Textarea primitive).
 const TEXTAREA_CLASS =
-  'flex w-full min-h-[4.5rem] max-h-44 resize-none overflow-y-auto rounded-t-xl border-0 bg-transparent px-3 py-2 text-sm leading-5 text-text-primary placeholder:text-text-secondary focus-visible:outline-none disabled:cursor-not-allowed disabled:text-text-disabled';
+  'flex w-full min-h-[3.5rem] max-h-[8.5rem] resize-none overflow-y-auto rounded-t-xl border-0 bg-transparent px-3 py-2 text-sm leading-5 text-text-primary placeholder:text-text-secondary focus-visible:outline-none disabled:cursor-not-allowed disabled:text-text-disabled';
 
 const IMAGE_EXTENSIONS = { 'image/jpeg': 'jpg', 'image/svg+xml': 'svg' };
 
@@ -58,6 +58,105 @@ function pastedImages(clipboardData, accept) {
   return images.map((file, index) => nameClipboardImage(file, index, images.length));
 }
 
+// Within this distance of the end the reader counts as being "at the bottom".
+const PINNED_DISTANCE = 48;
+
+// What a message says, to recognise it if its id changes when it is stored.
+const messageSignature = (m) => `${m.role}:${String(m.text ?? '').trim()}`;
+
+// Messages that draw a bubble (the closure marker and empty assistant turns do not).
+const isShownMessage = (m) =>
+  !m.closure && (m.role === 'user' || Boolean(String(m.text ?? '').trim()) || m.files?.length > 0);
+
+/**
+ * Scroll of the message area: it opens at the end and stays there while the reader is at the
+ * bottom. A reader who scrolled up is left in place, and `newCount` counts what arrived meanwhile.
+ * A change of `conversationKey` starts over, pinned to the bottom.
+ */
+function useStickToBottom(messages, isSending, conversationKey) {
+  const scrollRef = React.useRef(null);
+  const contentRef = React.useRef(null);
+  const pinned = React.useRef(true);
+  const lastTop = React.useRef(0);
+  const tracked = React.useRef({ key: conversationKey, seen: new Set(), previous: [] });
+  const [newCount, setNewCount] = React.useState(0);
+
+  const toBottom = React.useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    el.scrollTop = el.scrollHeight;
+    lastTop.current = el.scrollTop;
+  }, []);
+
+  const pin = React.useCallback(() => {
+    pinned.current = true;
+    setNewCount(0);
+    toBottom();
+  }, [toBottom]);
+
+  // Only an upward move unpins: our own scrolls and layout changes never do.
+  const onScroll = React.useCallback((e) => {
+    const el = e.currentTarget;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight <= PINNED_DISTANCE) {
+      pinned.current = true;
+      setNewCount(0);
+    } else if (el.scrollTop < lastTop.current) {
+      pinned.current = false;
+    }
+    lastTop.current = el.scrollTop;
+  }, []);
+
+  React.useLayoutEffect(() => {
+    if (tracked.current.key !== conversationKey) {
+      tracked.current = { key: conversationKey, seen: new Set(), previous: [] };
+      pinned.current = true;
+      setNewCount(0);
+    }
+    const track = tracked.current;
+    const shown = messages.filter(isShownMessage);
+    const ids = new Set(shown.map((m) => m.id));
+    const renamed = new Set(track.previous.filter((m) => !ids.has(m.id)).map(messageSignature));
+    const fresh = shown.filter((m) => !track.seen.has(m.id) && !renamed.has(messageSignature(m)));
+    const hadMessages = track.seen.size > 0;
+    shown.forEach((m) => track.seen.add(m.id));
+    track.previous = shown;
+    // The user's own new message (also one sent from outside this box) always goes to the end.
+    const last = shown[shown.length - 1];
+    if (last?.role === 'user' && fresh.includes(last)) pinned.current = true;
+    if (pinned.current) {
+      pin();
+    } else if (hadMessages) {
+      const arrived = fresh.filter((m) => m.role !== 'user').length;
+      if (arrived > 0) setNewCount((count) => count + arrived);
+    }
+  }, [messages, isSending, conversationKey, pin]);
+
+  // Content that grows without a new message (streaming, markdown, images) or an area that changes
+  // size (the text box growing) must not leave a pinned reader above the end.
+  React.useLayoutEffect(() => {
+    if (typeof ResizeObserver === 'undefined') return undefined;
+    const observer = new ResizeObserver(() => {
+      if (pinned.current) toBottom();
+    });
+    observer.observe(scrollRef.current);
+    observer.observe(contentRef.current);
+    return () => observer.disconnect();
+  }, [toBottom]);
+
+  // Asked for by the reader (the "new messages" pill): here a smooth scroll is welcome.
+  const jumpToBottom = React.useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    pinned.current = true;
+    setNewCount(0);
+    const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)')?.matches;
+    if (el.scrollTo) el.scrollTo({ top: el.scrollHeight, behavior: reduced ? 'auto' : 'smooth' });
+    else toBottom();
+  }, [toBottom]);
+
+  return { scrollRef, contentRef, newCount, onScroll, pin, jumpToBottom };
+}
+
 // Does this drag carry files (and not, say, a text selection)?
 const dragHasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Files');
 
@@ -66,6 +165,8 @@ const dragHasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Fi
  *
  * Props:
  *   messages          {Array}    [{ id, role, text, timestamp, files?, rateable?, rating? }]
+ *   conversationKey   {string}   changes when another conversation is opened (or this one reopened):
+ *                                the view starts again at the last message
  *   input             {string}
  *   onInputChange     {Function} called with new input string
  *   onSubmit          {Function} called when form is submitted
@@ -83,6 +184,7 @@ const dragHasFiles = (e) => Array.from(e.dataTransfer?.types || []).includes('Fi
  */
 export function ChatView({
   messages = [],
+  conversationKey,
   input = '',
   onInputChange,
   onSubmit,
@@ -108,12 +210,17 @@ export function ChatView({
   const keepInputFocus = useFeatureFlag(SAFE_SW_UPDATE);
   const inputRef = React.useRef(null);
   const fileInputRef = React.useRef(null);
-  const messagesEndRef = React.useRef(null);
+  // Grow with the text up to the CSS max-height (then it scrolls).
+  React.useLayoutEffect(() => {
+    const el = inputRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight + (el.offsetHeight - el.clientHeight)}px`;
+  }, [input]);
 
-  // Auto-scroll to the bottom when messages or sending state changes
-  React.useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-  }, [messages, isSending]);
+  // Declared after the auto-grow above, so the text box already has its height when we scroll.
+  const { scrollRef, contentRef, newCount, onScroll, pin, jumpToBottom } =
+    useStickToBottom(messages, isSending, conversationKey);
 
   // Auto-focus input when the component mounts or when isSending clears
   React.useEffect(() => {
@@ -126,9 +233,10 @@ export function ChatView({
     (e) => {
       e.preventDefault();
       if (keepInputFocus && isSending) return;
+      pin();
       onSubmit?.();
     },
-    [onSubmit, keepInputFocus, isSending],
+    [onSubmit, keepInputFocus, isSending, pin],
   );
 
   const handleFilePick = React.useCallback(() => {
@@ -138,19 +246,13 @@ export function ChatView({
 
   const canSend = !((!input.trim() && !(allowFileOnlySend && files.length > 0)) || isSending);
 
-  // Grow with the text up to the CSS max-height (then it scrolls).
-  React.useLayoutEffect(() => {
-    const el = inputRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight + (el.offsetHeight - el.clientHeight)}px`;
-  }, [input]);
-
-  // Caret bookkeeping. `lastCaret` is where the caret must be after an insertion (null = none pending).
+  // Caret bookkeeping. `lastCaret` is where the caret must be after an insertion (null = none pending);
+  // it only holds for the inserted value (`insertedValue`): typing, sending or replacing the text drops it.
   // `userCaret` is the last position/selection the user actually set (typing, click, arrows); null = never
   // (the auto-focus on mount does not count: its caret is the browser's default, often 0).
   const lastCaret = React.useRef(null);
   const userCaret = React.useRef(null);
+  const insertedValue = React.useRef(null);
   const rememberSelection = React.useCallback((e) => {
     const el = e.currentTarget;
     userCaret.current = { start: el.selectionStart, end: el.selectionEnd };
@@ -164,6 +266,7 @@ export function ChatView({
 
   // Once the controlled value has re-rendered, put the caret after the inserted text.
   React.useLayoutEffect(() => {
+    if (input !== insertedValue.current) lastCaret.current = null;
     applyCaret();
   }, [input, applyCaret]);
 
@@ -178,7 +281,8 @@ export function ChatView({
       const end = sel ? Math.min(sel.end, input.length) : input.length;
       lastCaret.current = start + text.length;
       userCaret.current = { start: lastCaret.current, end: lastCaret.current };
-      onInputChange?.(input.slice(0, start) + text + input.slice(end));
+      insertedValue.current = input.slice(0, start) + text + input.slice(end);
+      onInputChange?.(insertedValue.current);
     },
     [input, onInputChange],
   );
@@ -281,122 +385,140 @@ export function ChatView({
         </div>
       )}
       {/* Message area */}
-      <div className="flex flex-1 min-h-0 flex-col gap-3 overflow-y-auto p-4">
-        {error && (
-          <div
-            role="alert"
-            className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
-            data-testid="ChatError__61b427">
-            <p>{error}</p>
-            <div className="mt-2 flex gap-2">
-              {onRetry && (
-                <Button
-                  type="button"
-                  size="sm"
-                  onClick={onRetry}
-                  disabled={isSending}
-                  data-testid="Button__61b427">
-                  {ui('copilotRetry')}
-                </Button>
-              )}
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                onClick={onDismissError}
-                data-testid="Button__61b427">
-                {ui('copilotDismiss')}
-              </Button>
-            </div>
-          </div>
-        )}
-        {messages.length === 0 && (
-          <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
-            {welcomeMessage || ui('copilotWelcome')}
-          </div>
-        )}
+      <div className="relative flex min-h-0 flex-1 flex-col">
+        <div
+          ref={scrollRef}
+          onScroll={onScroll}
+          className="min-h-0 flex-1 overflow-y-auto"
+          data-testid="MessageScroll__61b427">
+          <div ref={contentRef} className="flex flex-col gap-3 p-4">
+            {error && (
+              <div
+                role="alert"
+                className="rounded-lg border border-destructive/30 bg-destructive/10 p-3 text-sm text-destructive"
+                data-testid="ChatError__61b427">
+                <p>{error}</p>
+                <div className="mt-2 flex gap-2">
+                  {onRetry && (
+                    <Button
+                      type="button"
+                      size="sm"
+                      onClick={onRetry}
+                      disabled={isSending}
+                      data-testid="Button__61b427">
+                      {ui('copilotRetry')}
+                    </Button>
+                  )}
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    onClick={onDismissError}
+                    data-testid="Button__61b427">
+                    {ui('copilotDismiss')}
+                  </Button>
+                </div>
+              </div>
+            )}
+            {messages.length === 0 && (
+              <div className="rounded-lg border border-dashed border-border p-4 text-sm text-muted-foreground">
+                {welcomeMessage || ui('copilotWelcome')}
+              </div>
+            )}
 
-        {messages.map((message) => {
-          if (message.closure) return <div key={message.id} data-testid="ChatView__closure">{message.closure}</div>;
-          // An assistant turn with nothing to show (e.g. a support hand-off) never draws an empty bubble.
-          const hasFiles = Array.isArray(message.files) && message.files.length > 0;
-          if (message.role !== 'user' && !String(message.text ?? '').trim() && !hasFiles) return null;
-          return (
-            <div
-              key={message.id}
-              className={cn(
-                'flex gap-2 max-w-[88%]',
-                message.role === 'user' ? 'ml-auto flex-row-reverse' : 'mr-auto',
-              )}
-            >
-              {message.role !== 'user' && (
-                message.fromSupport ? (
-                  // A person from the support team: the Etendo logo tile, as in the old support chat.
-                  <div className="shrink-0" data-testid="SupportAvatar">
-                    <ValerIATile size={28} radius={999} data-testid="ValerIATile__61b427" />
-                  </div>
-                ) : (
-                  <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
-                    <RobotIcon className="h-4 w-4 text-muted-foreground" data-testid="Bot__61b427" />
-                  </div>
-                )
-              )}
-              <div className="flex min-w-0 flex-col">
+            {messages.map((message) => {
+              if (message.closure) return <div key={message.id} data-testid="ChatView__closure">{message.closure}</div>;
+              // An assistant turn with nothing to show (e.g. a support hand-off) never draws an empty bubble.
+              const hasFiles = Array.isArray(message.files) && message.files.length > 0;
+              if (message.role !== 'user' && !String(message.text ?? '').trim() && !hasFiles) return null;
+              return (
                 <div
+                  key={message.id}
                   className={cn(
-                    'rounded-lg px-3 py-2 text-sm',
-                    message.role === 'user' && 'bg-primary text-primary-foreground',
-                    message.role === 'copilot' && 'bg-muted text-foreground',
-                    message.role === 'error' &&
-                      'bg-destructive/10 text-destructive',
+                    'flex gap-2 max-w-[88%]',
+                    message.role === 'user' ? 'ml-auto flex-row-reverse' : 'mr-auto',
                   )}
                 >
-                  <MarkdownContent data-testid="MarkdownContent__61b427">{message.text}</MarkdownContent>
-                  {Array.isArray(message.files) && message.files.length > 0 && (
-                    <div className="mt-2 flex flex-wrap gap-1">
-                      {message.files.map((file, index) => (
-                        <Badge
-                          key={`${file.name}-${index}`}
-                          variant="secondary"
-                          className="max-w-full truncate"
-                          data-testid="Badge__61b427">
-                          {file.name}
-                        </Badge>
-                      ))}
-                    </div>
+                  {message.role !== 'user' && (
+                    message.fromSupport ? (
+                      // A person from the support team: the Etendo logo tile, as in the old support chat.
+                      <div className="shrink-0" data-testid="SupportAvatar">
+                        <ValerIATile size={28} radius={999} data-testid="ValerIATile__61b427" />
+                      </div>
+                    ) : (
+                      <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
+                        <RobotIcon className="h-4 w-4 text-muted-foreground" data-testid="Bot__61b427" />
+                      </div>
+                    )
                   )}
+                  <div className="flex min-w-0 flex-col">
+                    <div
+                      className={cn(
+                        'rounded-lg px-3 py-2 text-sm',
+                        message.role === 'user' && 'bg-primary text-primary-foreground',
+                        message.role === 'copilot' && 'bg-muted text-foreground',
+                        message.role === 'error' &&
+                          'bg-destructive/10 text-destructive',
+                      )}
+                    >
+                      <MarkdownContent data-testid="MarkdownContent__61b427">{message.text}</MarkdownContent>
+                      {Array.isArray(message.files) && message.files.length > 0 && (
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          {message.files.map((file, index) => (
+                            <Badge
+                              key={`${file.name}-${index}`}
+                              variant="secondary"
+                              className="max-w-full truncate"
+                              data-testid="Badge__61b427">
+                              {file.name}
+                            </Badge>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                    {/* ETP-6557: thumbs under a stored reply of the agent, never under a support person's message. */}
+                    {message.role === 'copilot' && message.rateable && !message.fromSupport && onRateMessage && (
+                      <MessageRating
+                        messageId={message.id}
+                        rating={message.rating}
+                        onRate={onRateMessage}
+                        data-testid="MessageRating__61b427" />
+                    )}
+                  </div>
                 </div>
-                {/* ETP-6557: thumbs under a stored reply of the agent, never under a support person's message. */}
-                {message.role === 'copilot' && message.rateable && !message.fromSupport && onRateMessage && (
-                  <MessageRating
-                    messageId={message.id}
-                    rating={message.rating}
-                    onRate={onRateMessage}
-                    data-testid="MessageRating__61b427" />
-                )}
+              );
+            })}
+
+            {/* Typing indicator */}
+            {isSending && (
+              <div className="flex gap-2 mr-auto">
+                <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
+                  <RobotIcon className="h-4 w-4 text-muted-foreground" data-testid="Bot__61b427" />
+                </div>
+                <div className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
+                  <span className="inline-flex gap-1">
+                    <span className="animate-bounce [animation-delay:0ms]">.</span>
+                    <span className="animate-bounce [animation-delay:150ms]">.</span>
+                    <span className="animate-bounce [animation-delay:300ms]">.</span>
+                  </span>
+                </div>
               </div>
-            </div>
-          );
-        })}
-
-        {/* Typing indicator */}
-        {isSending && (
-          <div className="flex gap-2 mr-auto">
-            <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-full bg-muted">
-              <RobotIcon className="h-4 w-4 text-muted-foreground" data-testid="Bot__61b427" />
-            </div>
-            <div className="rounded-lg bg-muted px-3 py-2 text-sm text-muted-foreground">
-              <span className="inline-flex gap-1">
-                <span className="animate-bounce [animation-delay:0ms]">.</span>
-                <span className="animate-bounce [animation-delay:150ms]">.</span>
-                <span className="animate-bounce [animation-delay:300ms]">.</span>
-              </span>
-            </div>
+            )}
           </div>
-        )}
-
-        {/* Scroll anchor */}
-        <div ref={messagesEndRef} />
+        </div>
+        {/* Over the messages, taking no room. The live region stays mounted so it is announced. */}
+        <div className="pointer-events-none absolute inset-x-0 bottom-2 flex justify-center" aria-live="polite">
+          {newCount > 0 && (
+            <button
+              type="button"
+              onClick={jumpToBottom}
+              className="pointer-events-auto flex items-center gap-1 rounded-full border border-border bg-background px-3 py-1 text-xs font-medium text-foreground shadow-md hover:bg-muted"
+              data-testid="NewMessages__61b427">
+              {ui(newCount === 1 ? 'copilotNewMessagesOne' : 'copilotNewMessagesMany', { count: newCount })}
+              <ArrowDownIcon className="h-3 w-3" data-testid="ArrowDown__61b427" />
+            </button>
+          )}
+        </div>
       </div>
       {/* Attached record / list-view context chips */}
       {attachments.length > 0 && (
@@ -453,10 +575,11 @@ export function ChatView({
           data-testid="Composer__61b427">
           <textarea
             ref={inputRef}
-            rows={3}
+            rows={2}
             value={input}
             onChange={(e) => {
               rememberSelection(e);
+              lastCaret.current = null;
               onInputChange?.(e.target.value);
             }}
             onKeyDown={handleKeyDown}

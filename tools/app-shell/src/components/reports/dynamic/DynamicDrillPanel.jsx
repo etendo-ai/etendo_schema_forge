@@ -93,6 +93,11 @@ function Ledger({ params, sign, locale, dateText, onOpenEntry, session, allLines
   ].filter(([key]) => !capped || key === 'opening'); // the sums of a capped ledger would be wrong
   return (
     <div className="flex flex-col gap-3 min-h-0" data-testid="DynamicDrillPanel__ledger">
+      {params.dateFrom && params.dateTo && (
+        <p className="text-xs text-muted-foreground" data-testid="DynamicDrillPanel__period">
+          {ui('dynamicReportPeriodChip')}: <span className="font-semibold text-foreground">{dateText(params.dateFrom)} – {dateText(params.dateTo)}</span>
+        </p>
+      )}
       {canOpenFullLedger && <FullLedgerLink params={params} data-testid="FullLedgerLink__7ed12e" />}
       {data && (
         <dl className="grid grid-cols-5 gap-2 text-xs">

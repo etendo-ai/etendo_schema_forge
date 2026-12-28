@@ -1,20 +1,15 @@
 import 'reflect-metadata';
-import { readFileSync } from 'node:fs';
 import { NestFactory } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { PUBLIC_API_SCHEMA, type PublicApiSchema } from '@etendo-ai/api-gateway-core';
 import { AppModule } from './app.module.ts';
+import { registerDocsRoutes } from './docs/docs-page.ts';
 import { buildPerEntityOpenApiPaths } from './openapi/build-per-entity-paths.ts';
 import { registerOpenApiRoutes } from './openapi/register-openapi-routes.ts';
 import { configureJsonApiBodyParser } from './public-api/json-api-http.ts';
 import { JsonLogger } from './logging/json-logger.ts';
 import { requestLoggingMiddleware } from './logging/request-logging.middleware.ts';
-
-// The docs page shares the app's origin, so its renderer is pinned and checked by
-// hash: a new or tampered CDN release cannot run there. Upgrade both together.
-const SCALAR_SCRIPT_URL = 'https://cdn.jsdelivr.net/npm/@scalar/api-reference@1.74.0/dist/browser/standalone.js';
-const SCALAR_SCRIPT_INTEGRITY = 'sha384-VXnKAz61Xwc3tbw1P+KKrUP7YbcsSl1Ik4is5UnogJyw9XEYZ5Ay/T1i0zPYtSZH';
 
 const gettingStartedDescription = `
 ## Getting started
@@ -44,7 +39,7 @@ API keys are scoped to the tenant, organization, role, and operations assigned t
 
 ### 2. Authorize Scalar
 
-Open \`/api\` or \`/docs\`, select **Authorize**, and enter the credential as:
+Open \`/api\`, select **Authorize**, and enter the credential as:
 
 \`\`\`text
 <clientId>:<clientSecret>
@@ -74,7 +69,7 @@ Each resource corresponds to a business window in Etendo. The resource page expl
 
 Use \`POST\` on a collection to create a record. Use \`PUT\` or \`PATCH\` on \`/resource/{id}\` to update one. Use \`DELETE\` on \`/resource/{id}\` to remove one; it answers \`204 No Content\` without a body. Request fields must be writable in this document; unknown or read-only fields are rejected before the request reaches Etendo.
 
-Send bodies as JSON:API: \`{"data": {"type": "<resource>", "attributes": {...}, "relationships": {"<name>": {"data": {"type": "<related-resource>", "id": "<id>"}}}}}\`. \`attributes\` and \`relationships\` are each optional, so a body may carry only relationships. A foreign key is always a relationship, never an attribute; \`{"data": null}\` clears it. A \`type\` or \`id\` that does not match the URL is refused with \`409\`. The \`Content-Type\` is \`application/vnd.api+json\` (or \`application/json\`); responses are \`application/vnd.api+json\`. A single-record response carries one resource object in \`data\`; a collection carries an array.
+Send bodies as JSON:API: \`{"data": {"type": "<resource>", "attributes": {...}, "relationships": {"<name>": {"data": {"type": "<related-resource>", "id": "<id>"}}}}}\`. \`attributes\` and \`relationships\` are each optional, so a body may carry only relationships. A foreign key is always a relationship, never an attribute; \`{"data": null}\` clears it. The \`type\` of a child resource is its parent and its path segment: \`contacts-location-address\` for \`/contacts/{id}/location-address\`. A \`type\` or \`id\` that does not match the URL is refused with \`409\`; for a wrong \`type\`, \`detail\` names the expected one. The \`Content-Type\` is \`application/vnd.api+json\` (or \`application/json\`); responses are \`application/vnd.api+json\`. A single-record response carries one resource object in \`data\`; a collection carries an array.
 
 Updates use optimistic concurrency with standard HTTP preconditions. Reading, creating or updating a single record returns its version in the \`ETag\` header; every resource also carries it as \`meta.etag\`, including the items of a list. Send that value back in the \`If-Match\` header of \`PUT\` or \`PATCH\` (\`If-Match: *\` is not accepted): without it the request is refused with \`428 Precondition Required\`; if the record changed since it was read, it is refused with \`412 Precondition Failed\` and nothing is saved. Read the record again, reapply the change and retry. Successful writes return the new \`ETag\`.
 
@@ -186,43 +181,7 @@ async function bootstrap() {
     };
   }).filter((tag) => usedTags.has(tag.name));
   registerOpenApiRoutes(app.getHttpAdapter(), document);
-
-  const docsPage = (_req: unknown, res: { type: (contentType: string) => { send: (body: string) => void } }) => {
-    const logoDataUri = `data:image/png;base64,${readFileSync(new URL('../public/logo-etendo.png', import.meta.url)).toString('base64')}`;
-    res.type('html').send(`<!doctype html>
-<html lang="en"><head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Etendo Public API · Beta</title>
-  <style>
-    :root { color-scheme: light; font-family: Inter, ui-sans-serif, system-ui, sans-serif; }
-    body { margin: 0; background: #f7f8fa; color: #20232a; }
-    .etendo-shell { position: static; }
-    .etendo-header { align-items: center; background: #fff; border-bottom: 1px solid #e5e7eb; display: flex; gap: 18px; min-height: 68px; padding: 0 32px; }
-    .etendo-header img { height: 32px; width: auto; }
-    .etendo-title { border-left: 1px solid #d9dde3; font-size: 16px; font-weight: 600; padding-left: 18px; }
-    .etendo-beta { background: #fff3cd; border: 1px solid #f0c36d; border-radius: 999px; color: #7a4b00; font-size: 11px; font-weight: 700; letter-spacing: .08em; padding: 4px 9px; }
-    .etendo-notice { background: #eef6ff; border-bottom: 1px solid #cfe3f8; color: #244767; font-size: 14px; padding: 11px 32px; }
-    @media (max-width: 640px) { .etendo-header { padding: 0 18px; } .etendo-title { font-size: 14px; } .etendo-notice { padding: 11px 18px; } }
-  </style>
-</head><body>
-  <div class="etendo-shell">
-    <header class="etendo-header">
-      <img src="${logoDataUri}" alt="Etendo">
-      <span class="etendo-title">Go Public API</span>
-      <span class="etendo-beta">BETA</span>
-    </header>
-    <div class="etendo-notice">This API is in beta. The contract and limits may change while the public API is being validated.</div>
-  </div>
-  <script id="api-reference" data-url="/api/openapi.json" data-configuration='{"theme":"default","darkMode":false}'></script>
-  <script src="${SCALAR_SCRIPT_URL}" integrity="${SCALAR_SCRIPT_INTEGRITY}" crossorigin="anonymous"></script>
-</body></html>`);
-  };
-  // /api is the public production documentation entrypoint. It intentionally
-  // has no app-session guard; data operations under /api/v1 still require an
-  // API key through PublicApiKeyGuard.
-  app.getHttpAdapter().get('/api', docsPage);
-  app.getHttpAdapter().get('/docs', docsPage);
+  registerDocsRoutes(app.getHttpAdapter());
   app.getHttpAdapter().get('/healthz', (_req, res) => res.json({ status: 'ok' }));
 
   await app.listen(process.env.GATEWAY_PORT ?? 4300);

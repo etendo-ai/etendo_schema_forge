@@ -4,8 +4,9 @@
  * and any spec that needs a brand-new, fully provisioned tenant of its own (custom-fields isolation, for one).
  * Moved verbatim from onboarding-register.integration.spec.js.
  */
-import { expect } from '@playwright/test';
-import { waitForEmail, verificationTokenFromEmail } from './email-sink.js';
+import { expect, request as apiRequest } from '@playwright/test';
+import { apiAuthHeaders } from './auth.js';
+import { waitForEmail, loginTokenFromEmail } from './email-sink.js';
 
 const SLOW_MS = Number(process.env.E2E_SLOW_MS || 0);
 
@@ -23,20 +24,6 @@ export async function goToRegister(page) {
 
 const EMAIL_SINK_URL = process.env.E2E_EMAIL_SINK_URL || 'http://127.0.0.1:8025';
 
-/**
- * ETP-4798 — clears the confirm-your-email wall that now sits between registration and step 1.
- *
- * Waits for whichever screen actually appears, because BOTH are correct depending on the
- * environment. The backend only leaves a confirmation pending when the welcome mail was accepted
- * for delivery; with no email sink (or no provider) it drops the token and leaves the account
- * ungated, and registration lands on the profile step exactly as it did before this feature. So
- * the wall is asserted when it is there and skipped when it is not — this mirrors the backend's
- * own fail-open rather than papering over it.
- *
- * When the wall IS shown, this confirms the address the way a user would: it reads the link out of
- * the real welcome mail in the sink and follows it. That keeps the gate under test instead of
- * disabling it for the E2E run.
- */
 export async function emailSinkIsReachable(request) {
   try {
     const response = await request.get(`${EMAIL_SINK_URL}/health`, { timeout: 2_000 });
@@ -59,9 +46,19 @@ export async function registrationStoppedAtWall(page) {
   return (await wall.isVisible()) || (await checkEmail.isVisible());
 }
 
+/**
+ * ETP-4798 — gets from registration to step 1 by confirming the address the way a user would: it
+ * reads the link out of the real welcome mail in the sink, opens it and clicks to sign in. Since
+ * ETP-6782 registering opens no session, so against the real backend this is the only way in and
+ * the sink is required. It does nothing when registration went straight to the profile step.
+ *
+ * Resolves to true when an address was confirmed here. ETP-6778: the first confirmation revokes
+ * every earlier session of the account and drops the password set at registration; the login link
+ * opens a new session, a caller that needs the password has to set it again.
+ */
 export async function passEmailConfirmationWall(page, request, email) {
   if (!(await registrationStoppedAtWall(page))) {
-    return;
+    return false;
   }
 
   if (!(await emailSinkIsReachable(request))) {
@@ -79,13 +76,40 @@ export async function passEmailConfirmationWall(page, request, email) {
     template: 'custom',
     baseURL: EMAIL_SINK_URL,
   });
-  // Straight to the app's own route with the token: the flow reads it off the query string,
-  // confirms it, strips it from the address bar and drops into onboarding. ETP-6782: it is the
-  // one-time login link, because registering opens no session and this link is what signs in.
-  await page.goto(`/onboarding?loginToken=${encodeURIComponent(verificationTokenFromEmail(message))}`);
-  // The link screen spends the token only on a click (ETP-5847), never on load.
-  await expect(page.getByTestId('login-link-step')).toBeVisible({ timeout: 15_000 });
+  // Straight to the app's own route with the token. The login-link step waits for a click before
+  // spending it (mail scanners open URLs); the click confirms the address, signs in and drops
+  // into onboarding.
+  await page.goto(`/onboarding?loginToken=${encodeURIComponent(loginTokenFromEmail(message))}`);
   await page.getByTestId('login-link-enter').click();
+  return true;
+}
+
+/**
+ * ETP-6778 — confirming the address dropped the password set at registration, and downstream specs
+ * sign in with it. Sets it again (the account has none, so no currentPassword is asked) and proves
+ * it signs in, from an anonymous context so the page's cookies are left alone.
+ *
+ * Call it once provisioning is over: change-password rotates the session, so the SPA on `page` is
+ * left holding a stale CSRF token until it is reloaded.
+ */
+async function restorePassword(page, { userEmail, userPassword }) {
+  const changed = await page.request.post('/sws/go/change-password', {
+    data: { newPassword: userPassword },
+    headers: await apiAuthHeaders(page),
+  });
+  if (!changed.ok()) {
+    throw new Error(`Setting the password again failed: HTTP ${changed.status()} ${await changed.text()}`);
+  }
+
+  const anonymous = await apiRequest.newContext({ baseURL: new URL(page.url()).origin });
+  try {
+    const signIn = await anonymous.post('/sws/go/login', { data: { email: userEmail, password: userPassword } });
+    if (!signIn.ok()) {
+      throw new Error(`Sign-in with the restored password failed: HTTP ${signIn.status()} ${await signIn.text()}`);
+    }
+  } finally {
+    await anonymous.dispose();
+  }
 }
 
 /**
@@ -98,9 +122,8 @@ export async function registerTenantThroughOnboarding(page, request, { userName,
   // ═══════════════════════════════════════════════════════════════════════
 
   // ETP-6081: the form asks for no password, but the integration specs downstream sign in with
-  // the credentials written below. The register API still takes an optional password, so it is
-  // added to the request the form sends: the account is created through the real UI and backend,
-  // and keeps a password to sign in with.
+  // these credentials. It is still added to the request, to cover a client that sends one: the
+  // backend validates it and never stores it (ETP-6782), so it is set again after provisioning.
   // follow-up: Move the mocked onboarding e2e flows to the check-your-inbox register contract
   // (the onboarding*.mocked.spec.js flows still mock the register answer of before ETP-6782).
   await page.unroute('**/sws/go/session/register');
@@ -129,7 +152,7 @@ export async function registerTenantThroughOnboarding(page, request, { userName,
   // STEP 2b: Confirm the email address (ETP-4798), when the wall is shown
   // ═══════════════════════════════════════════════════════════════════════
 
-  await passEmailConfirmationWall(page, request, userEmail);
+  const confirmedByLink = await passEmailConfirmationWall(page, request, userEmail);
 
   // ═══════════════════════════════════════════════════════════════════════
   // STEP 3: Profile step — verify greeting contains the user name
@@ -228,4 +251,6 @@ export async function registerTenantThroughOnboarding(page, request, { userName,
 
   await page.waitForURL('**/dashboard', { timeout: 60_000 });
   await expect(page).toHaveURL(/dashboard/);
+
+  if (confirmedByLink) await restorePassword(page, { userEmail, userPassword });
 }

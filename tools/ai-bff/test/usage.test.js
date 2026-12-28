@@ -77,7 +77,7 @@ test('buildAgentMessageEvent builds the exact ai.agent.message envelope', () => 
     outcome: 'ok',
     durationMs: 250,
     sessionKey: 'sess-1',
-    target: 'page-help',
+    target: 'agent-chat',
     model: 'kimi-k2.6',
     usage: { inputTokens: 100, outputTokens: 20, inputTokenDetails: { cacheReadTokens: 40 } },
     steps: [{ toolCalls: [{}, {}] }, { toolCalls: [{}] }, {}],
@@ -86,7 +86,7 @@ test('buildAgentMessageEvent builds the exact ai.agent.message envelope', () => 
   assert.deepEqual(event, {
     eventType: 'ai.agent.message',
     source: 'ai-bff',
-    target: 'page-help',
+    target: 'agent-chat',
     action: 'reply',
     outcome: 'ok',
     durationMs: 250,

@@ -271,6 +271,14 @@ describe('buildCompletedLineFieldUpdateHandler — backend failure', () => {
     expect(args.extractErrorMessage).not.toHaveBeenCalled();
   });
 
+  it('marks the first cell of a missing-field refusal and keeps the extracted message (ETP-6929)', async () => {
+    const body = { error: { code: 'MISSING_REQUIRED_FIELDS', message: 'Missing required fields', fields: ['project'] } };
+    mockApiFetch.mockResolvedValue({ ok: false, status: 400, json: async () => body, clone() { return { json: async () => body }; } });
+    const handler = buildCompletedLineFieldUpdateHandler(makeArgs());
+    await expect(handler(ROW, 'project', '', {})).rejects.toMatchObject({ message: 'backend said no', invalidField: 'project' });
+    expect(toast.error).toHaveBeenCalledWith('backend said no');
+  });
+
   it('falls back to the networkError key when the backend message is empty', async () => {
     mockApiFetch.mockResolvedValue(errResponse(500));
     const handler = buildCompletedLineFieldUpdateHandler(makeArgs({ extractErrorMessage: vi.fn().mockResolvedValue('') }));

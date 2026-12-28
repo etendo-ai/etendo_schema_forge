@@ -54,7 +54,7 @@ export async function fetchUserRoleAssignments(userId) {
 
 /**
  * Persists the FULL desired set of template roles for a user via
- * `GET /sws/neo/assignuserroles?UserId=<id>&TemplateRoleIds=<id1,id2,...>` (ETP-4852 —
+ * `POST /sws/neo/assignuserroles?UserId=<id>&TemplateRoleIds=<id1,id2,...>` (ETP-4852 —
  * `SFAssignUserRoles.java`, unmodified by this task). This is a set-reconciliation call,
  * not additive: pass the complete desired `templateRoleIds`, not a delta — the backend
  * diffs it against the user's current composed roles and reports how many were
@@ -87,7 +87,7 @@ export async function saveUserRoleAssignments(userId, templateRoleIds) {
   params.set('UserId', userId);
   params.set('TemplateRoleIds', (templateRoleIds ?? []).join(','));
   const url = `${NEO_BASE}/assignuserroles?${params.toString()}`;
-  const result = await fetchNeoWebhookJson(url, 'SFAssignUserRoles', assignmentsFallback);
+  const result = await fetchNeoWebhookJson(url, 'SFAssignUserRoles', assignmentsFallback, { method: 'POST' });
   if (result.success === false) {
     const error = new Error(result.message || 'SFAssignUserRoles rejected the request');
     // ETP-5278 — machine-readable failure reason (e.g. ROLE_WRITE_CONFLICT_CODE) so callers can

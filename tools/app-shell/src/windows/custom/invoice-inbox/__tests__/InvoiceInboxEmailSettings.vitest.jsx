@@ -1,10 +1,12 @@
 // @covers tools/app-shell/src/windows/custom/invoice-inbox/InvoiceInboxEmailSettings.jsx
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { toast } from 'sonner';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import InvoiceInboxEmailSettings, { InvoiceMailHistoryPage } from '../InvoiceInboxEmailSettings.jsx';
 
 const { apiFetch } = vi.hoisted(() => ({ apiFetch: vi.fn() }));
+vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => apiFetch }));
 vi.mock('@/components/layout/PageMetaContext', () => ({ useSetPageMeta: vi.fn() }));
 vi.mock('@/i18n', () => ({ useLocaleSwitch: () => ({ locale: 'es_ES' }), useMenuLabel: () => (key) => key, useUI: () => (key) => key }));
@@ -27,14 +29,29 @@ function result(body) {
   return { ok: true, json: async () => body };
 }
 
+async function finishWrite(pending, outcome) {
+  await act(async () => {
+    if (outcome === 'success') pending.resolve();
+    else pending.reject(new Error('denied'));
+  });
+}
+
 afterEach(() => {
   cleanup();
   apiFetch.mockReset();
+  vi.restoreAllMocks();
+  vi.clearAllMocks();
 });
 
 describe('organization email settings', () => {
   it('copies only the saved address and keeps the organization name in the dialog', async () => {
     const user = userEvent.setup();
+    const pending = Promise.withResolvers();
+    const writeText = navigator.clipboard.writeText.bind(navigator.clipboard);
+    vi.spyOn(navigator.clipboard, 'writeText').mockImplementationOnce(async (value) => {
+      await pending.promise;
+      return writeText(value);
+    });
     apiFetch.mockResolvedValueOnce(result(settings));
     render(<InvoiceInboxEmailSettings />);
 
@@ -43,11 +60,70 @@ describe('organization email settings', () => {
     expect(card.queryByText(settings.orgName)).toBeNull();
     expect(card.queryByRole('alert')).toBeNull();
     await user.click(card.getByRole('button', { name: 'copy' }));
+    expect(toast.success).not.toHaveBeenCalled();
+    pending.resolve();
+    await waitFor(() => expect(toast.success).toHaveBeenCalledTimes(1));
     expect(await navigator.clipboard.readText()).toBe(settings.address);
-    expect(card.getByRole('status')).toHaveTextContent('invoiceMailCopied');
+    expect(toast.success).toHaveBeenCalledWith('invoiceMailCopied',
+      expect.objectContaining({ duration: 6000, closeButton: true }));
+    expect(toast.error).not.toHaveBeenCalled();
+    expect(card.queryByText('invoiceMailCopied')).toBeNull();
 
     await user.click(card.getByRole('button', { name: 'invoiceMailConfigure' }));
     expect(within(screen.getByRole('dialog')).getByText(settings.orgName)).toBeVisible();
+  });
+
+  it('shows only an error toast when the clipboard rejects the write', async () => {
+    const user = userEvent.setup();
+    vi.spyOn(navigator.clipboard, 'writeText').mockRejectedValueOnce(new Error('denied'));
+    apiFetch.mockResolvedValueOnce(result(settings));
+    render(<InvoiceInboxEmailSettings />);
+    const card = within(screen.getByTestId('invoice-inbox-email-card'));
+    await user.click(await card.findByRole('button', { name: 'copy' }));
+
+    await waitFor(() => expect(toast.error).toHaveBeenCalledTimes(1));
+    expect(toast.error).toHaveBeenCalledWith('invoiceMailCopyError',
+      expect.objectContaining({ duration: 10000, closeButton: true }));
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(card.queryByText('invoiceMailCopied')).toBeNull();
+    expect(card.queryByText('invoiceMailCopyError')).toBeNull();
+  });
+
+  it.each([
+    ['success', 'error'],
+    ['error', 'success'],
+  ])('keeps the latest copy %s when an earlier write finishes with %s', async (latest, stale) => {
+    const user = userEvent.setup();
+    const first = Promise.withResolvers();
+    const second = Promise.withResolvers();
+    const write = vi.spyOn(navigator.clipboard, 'writeText')
+      .mockReturnValueOnce(first.promise).mockReturnValueOnce(second.promise);
+    apiFetch.mockResolvedValueOnce(result(settings));
+    render(<InvoiceInboxEmailSettings />);
+    const copy = await screen.findByRole('button', { name: 'copy' });
+    await user.click(copy);
+    await user.click(copy);
+    expect(write).toHaveBeenCalledTimes(2);
+
+    await finishWrite(second, latest);
+    expect(toast[latest]).toHaveBeenCalledTimes(1);
+    await finishWrite(first, stale);
+    expect(toast[stale]).not.toHaveBeenCalled();
+    expect(toast[latest]).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(['success', 'error'])('skips copy feedback after unmount on a late %s', async (outcome) => {
+    const user = userEvent.setup();
+    const pending = Promise.withResolvers();
+    const write = vi.spyOn(navigator.clipboard, 'writeText').mockReturnValueOnce(pending.promise);
+    apiFetch.mockResolvedValueOnce(result(settings));
+    const view = render(<InvoiceInboxEmailSettings />);
+    await user.click(await screen.findByRole('button', { name: 'copy' }));
+    expect(write).toHaveBeenCalledWith(settings.address);
+    view.unmount();
+    await finishWrite(pending, outcome);
+    expect(toast.success).not.toHaveBeenCalled();
+    expect(toast.error).not.toHaveBeenCalled();
   });
 
   it('lets an enabled organization recheck a missing delivery identity without changing the alias', async () => {

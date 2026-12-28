@@ -255,16 +255,16 @@ export function installSupportActionCapture(doc = globalThis.document) {
 // ---------------------------------------------------------------------------------------------
 // Global capture of failed server calls + request id (ValerIA capas 1 y 2).
 //
-// Done on the browser's `fetch`, not in the app's useApiFetch hook: ~27 modules (PDFs via
-// jsreport, email send, batch delete, imports, fiscal models...) call the core `apiFetch`
+// Done on the browser's `fetch`, not in the app's useApiFetch hook: ~27 modules (printables,
+// email send, batch delete, imports, fiscal models...) call the core `apiFetch`
 // directly and their failures never reached ValerIA (seen live 11-19: "No se pudo generar el
 // PDF", jsreport 500, empty context). The core's apiFetch and the hook both end in `fetch`.
 //
-// Only OUR backend is touched: same origin and an API path (/sws, /webhooks, /jsreport, also
+// Only OUR backend is touched: same origin and an API path (/sws, /webhooks, /api/reports, also
 // under a context prefix like /etendo/sws). Third parties (Mixpanel, Datadog, Stripe...) and
 // static files pass through untouched. The response is returned as is; bookkeeping never throws.
 
-const API_PATH = /(?:^|\/)(?:sws|webhooks|jsreport)\//;
+const API_PATH = /(?:^|\/)(?:sws|webhooks|api\/reports)\//;
 const HEALTH_CHECK = /\/(?:ping|health)\/?$/;
 const WRAPPED = Symbol.for('etendo.supportFetchCapture');
 
@@ -280,11 +280,12 @@ function requestUrl(input, base) {
 async function rememberFailedResponse(method, url, res, requestId) {
   try {
     if (res.ok || res.status === 401) return; // 401 = session expiring, handled by auto-logout
-    // Health checks the app runs on its own (e.g. /jsreport/api/ping) are not something the user did.
+    // Health checks the app runs on its own (e.g. /sws/neo/ping) are not something the user did.
     if (HEALTH_CHECK.test(url.pathname)) return;
     let message = '';
     try {
-      const text = await res.clone().text();
+      // A renderer error may contain document data. Keep only status and correlation ID.
+      const text = url.pathname.includes('/api/reports/') ? '' : await res.clone().text();
       try {
         message = extractErrorMessage(JSON.parse(text));
       } catch {

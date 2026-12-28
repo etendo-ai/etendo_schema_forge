@@ -96,6 +96,35 @@ describe('BillingPreferencesForm', () => {
     });
   });
 
+  // The server keeps on create every billing field the request carries, so the form must not post the
+  // ones /defaults pre-filled: nobody chose them.
+  describe('billing values pre-filled by /defaults on create', () => {
+    const PREFILLED = {
+      priceList: 'PL-1', priceList$_identifier: 'Sales list',
+      paymentTerms: 'PT-1', paymentTerms$_identifier: '30 days',
+      paymentMethod: 'PM-1', paymentMethod$_identifier: 'Transfer',
+    };
+
+    afterEach(() => {
+      vi.unstubAllGlobals();
+    });
+
+    it('clears every pre-filled value and identifier before the first save, and nothing else', () => {
+      const onChange = vi.fn();
+      render(<BillingPreferencesForm data={{ name: 'ACME', ...PREFILLED }} onChange={onChange} />);
+      expect(onChange.mock.calls).toEqual(expect.arrayContaining(Object.keys(PREFILLED).map((key) => [key, null])));
+      expect(onChange).toHaveBeenCalledTimes(Object.keys(PREFILLED).length);
+    });
+
+    it('keeps the values of an existing contact', () => {
+      // The discount requests of a saved contact stay pending: they are not under test.
+      vi.stubGlobal('fetch', vi.fn(() => new Promise(() => {})));
+      const onChange = vi.fn();
+      render(<BillingPreferencesForm data={{ id: 'BP1', ...PREFILLED }} apiBaseUrl="/api" onChange={onChange} />);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  });
+
   // ETP-5519: each side's Financiero controls live in ONE EntityForm grid; the Bloquear switch
   // is that grid's `trailing` cell, right after the payment-terms field.
   describe('financial grid per side (payment terms + Bloquear in one EntityForm)', () => {

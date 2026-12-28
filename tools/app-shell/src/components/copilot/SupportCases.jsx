@@ -18,7 +18,7 @@ import '@/components/support/support-chat.css';
  * The thread of one support case (ValerIA and, after an escalation, the person from support),
  * shown with the Copilot's own ChatView: one chat, one header (the Copilot's), one composer.
  */
-export function SupportCaseView({ caseId }) {
+export function SupportCaseView({ caseId, openSeq = 0 }) {
   const { state, actions } = useSupportChatSafe();
   const conversation = (state?.conversations || []).find((c) => c.id === caseId) || null;
 
@@ -52,6 +52,7 @@ export function SupportCaseView({ caseId }) {
     <div className="flex min-h-0 flex-1 flex-col" data-testid="SupportCaseView">
       <ChatView
         messages={messages}
+        conversationKey={`${openSeq}:${caseId}`}
         input={state.input || ''}
         onInputChange={actions.setInput}
         onSubmit={handleSubmit}

@@ -33,7 +33,6 @@ import { buildJsreportHelpersString } from '../../../../../../templates/reports/
 //                          in the header meta block only when resolved; see
 //                          resolveDocumentCurrencyCode() in documentPdf.js
 export const DOCUMENT_CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 :root {
   --gray-100:#E8E8ED; --gray-400:#8A8AA3; --gray-500:#6C6C89; --gray-700:#3F3F50; --gray-900:#121217;
@@ -340,7 +339,6 @@ export const JSREPORT_CHROME_A4 = Object.freeze({
 // Shared PDF CSS (A4 document layout — used by all delivery-note hooks)
 // ---------------------------------------------------------------------------
 export const COMMON_PDF_CSS = `
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
 
 :root {
   --gray-50:#F8F8FA; --gray-100:#E8E8ED; --gray-400:#8A8AA3; --gray-500:#6C6C89; --gray-700:#3F3F50; --gray-900:#121217;

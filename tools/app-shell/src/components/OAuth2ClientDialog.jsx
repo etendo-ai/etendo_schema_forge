@@ -391,6 +391,7 @@ export function ConfirmDialog({
   cancelLabel,
   variant = 'default',
   loading = false,
+  confirmDisabled = false,
   onConfirm,
   children = null,
 }) {
@@ -419,7 +420,7 @@ export function ConfirmDialog({
             variant={variant === 'destructive' ? 'danger' : 'primary'}
             labelOnly={!loading}
             onClick={onConfirm}
-            disabled={loading}
+            disabled={loading || confirmDisabled}
             data-testid="Button__4aea7f">
             {loading && <CircleNotchIcon className="h-4 w-4 animate-spin" data-testid="Loader2__4aea7f" />}
             {confirmLabel ?? ui('confirm')}

@@ -50,7 +50,7 @@ describe('sales quotation with lines', () => {
   it('adds a line through its master and reads the amounts the server computes', async () => {
     const created = await createQuotationLine(quotation.id, productId, { ordered_quantity: 2, list_price: 25, discount: 0 });
     line = {
-      collection: `sales-quotation/${quotation.id}/quotation-line`, type: 'sales-quotation-quotationLine', id: created.id,
+      collection: `sales-quotation/${quotation.id}/quotation-line`, type: 'sales-quotation-quotation-line', id: created.id,
       firstPatch: { ordered_quantity: 3 }, secondPatch: { description: 'stale write must not land' },
     };
     assert.equal(created.data.relationships?.product?.data?.id, productId);
@@ -61,7 +61,7 @@ describe('sales quotation with lines', () => {
   });
 
   it('a quotation line is reachable only through its master', async () => {
-    expectErrorDocument(await api('GET', 'sales-quotation-quotationLine'), 404);
+    expectErrorDocument(await api('GET', 'sales-quotation-quotation-line'), 404);
     expectErrorDocument(await api('GET', 'sales-quotation-lines'), 404);
   });
 

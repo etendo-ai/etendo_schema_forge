@@ -584,3 +584,36 @@ test('the custom-fields definition paths are documented only when a top-level re
   assert.equal(plain['/api/v1/custom-fields'], undefined);
   assert.equal(plain['/api/v1/custom-fields/{id}'], undefined);
 });
+
+// The API reference renders a tag's operations in document order (paths, then methods of each path).
+test('each tag lists basic operations first, then actions, child resources and lookups', () => {
+  const { product, businessPartner } = (structuredClone(schema) as any).entities;
+  const writes = ['GET', 'LIST', 'POST', 'PUT', 'PATCH', 'DELETE'];
+  const lookupField = { publicApi: true, direction: 'inout', internalPath: 'category', reference: 'Category', lookup: { selector: 'category', type: 'category', context: {} } };
+  for (const entity of [product, businessPartner]) {
+    entity.operations = writes;
+    entity.fields.category = lookupField;
+  }
+  product.processes = [{ action: 'complete', method: 'POST', path: '/header/:id/action/documentAction' }];
+  const productLines = {
+    publicApi: true, publicName: 'product-lines', specName: 'product', entityName: 'lines', operations: writes,
+    parent: { resource: 'product', pathSegment: 'lines', foreignKey: 'product' }, fields: {},
+    functional: { functionalName: 'Products — Lines' },
+  };
+  const paths = buildPerEntityOpenApiPaths({ ...schema, entities: { product, productLines, businessPartner } } as any);
+
+  const byTag: Record<string, string[]> = {};
+  for (const [path, item] of Object.entries(paths)) {
+    for (const [method, operation] of Object.entries(item)) (byTag[operation.tags![0]] ??= []).push(`${method} ${path}`);
+  }
+  const basics = (base: string) => [`get ${base}`, `post ${base}`, `get ${base}/{id}`, `put ${base}/{id}`, `patch ${base}/{id}`, `delete ${base}/{id}`];
+  assert.deepEqual(byTag, {
+    Products: [
+      ...basics('/api/v1/product'),
+      'post /api/v1/product/{id}/actions/complete',
+      ...basics('/api/v1/product/{parentId}/lines'),
+      'get /api/v1/product/lookups/category',
+    ],
+    Contacts: [...basics('/api/v1/businessPartner'), 'get /api/v1/businessPartner/lookups/category'],
+  });
+});

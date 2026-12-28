@@ -1,7 +1,7 @@
 /**
  * @covers tools/app-shell/src/components/copilot/ChatView.jsx
  */
-import { render, screen, waitFor } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
 vi.mock('@/i18n', () => ({
@@ -274,11 +274,4 @@ describe('ChatView', () => {
     expect(screen.getByLabelText('send')).toBeDisabled();
   });
 
-  it('auto-scrolls to the bottom anchor on mount and when messages change', async () => {
-    const { rerender } = render(<ChatView messages={[]} />);
-    await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
-    Element.prototype.scrollIntoView.mockClear();
-    rerender(<ChatView messages={[{ id: '1', role: 'user', text: 'new' }]} />);
-    await waitFor(() => expect(Element.prototype.scrollIntoView).toHaveBeenCalled());
-  });
 });

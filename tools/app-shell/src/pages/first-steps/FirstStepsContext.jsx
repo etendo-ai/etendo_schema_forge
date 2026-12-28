@@ -49,8 +49,7 @@ export function FirstStepsProvider({ children }) {
   // it knows nothing about plans, and a tenant that goes productive must be able to save the
   // two toggleable steps that just appeared. Demo transfer uses its own server state.
   const firstSteps = useFirstSteps({ allowedIds: toggleableStepIds(plan) });
-  // Flag `demo-data-transfer` (ETP-5443) is evaluated by the backend only; `available` is its
-  // answer, and `demoDataTransfer` is the one value every catalogue helper below is handed.
+  // `demoDataTransfer` is the one value every catalogue helper below is handed.
   const dataTransfer = useDemoDataTransfer();
   const demoDataTransfer = demoDataTransferStepState(dataTransfer);
   // ETP-5577: per-tenant, server-derived; `calendarReviewStep` is handed to every helper below.

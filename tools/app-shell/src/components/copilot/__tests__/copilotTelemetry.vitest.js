@@ -27,13 +27,9 @@ describe('trackCopilotEvent', () => {
     expect(track).toHaveBeenCalledWith(name, { target: 'agent-chat', conversationId: 'c0a8-1' });
   });
 
-  it('sends page-help as a target and drops any other value', () => {
-    trackCopilotEvent(COPILOT_EVENTS.PANEL_OPENED, { target: 'page-help', conversationId: 'c1' });
+  it('drops a target outside the closed list', () => {
     trackCopilotEvent(COPILOT_EVENTS.PANEL_OPENED, { target: 'somewhere', conversationId: 'c1' });
-    expect(vi.mocked(track).mock.calls).toEqual([
-      ['copilot_panel_opened', { target: 'page-help', conversationId: 'c1' }],
-      ['copilot_panel_opened', { conversationId: 'c1' }],
-    ]);
+    expect(vi.mocked(track).mock.calls).toEqual([['copilot_panel_opened', { conversationId: 'c1' }]]);
   });
 
   it('never sends message text, even if a caller passes it', () => {

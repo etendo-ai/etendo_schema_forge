@@ -16,12 +16,13 @@ import DynamicReportPanel from './DynamicReportPanel.jsx';
 import DynamicDrillPanel from './DynamicDrillPanel.jsx';
 import DynamicReportLayout from './DynamicReportLayout.jsx';
 import { LEDGER_REPORT_ID } from './drillDown.js';
+import { narrowLedger } from './narrowReport.js';
 import { useReportQuery } from './useReportQuery.js';
 import { useReportLayout } from './useReportLayout.js';
 import { useReportState } from './useReportState.js';
 import { REPORT_EVENTS, filterTypeOf, useReportTelemetry } from './reportTelemetry.js';
 import { urlStateSpec } from './reportUrlState.js';
-import { ERROR_KEYS, ExportButtons, ListTableHead, REPORT_TABLE, ReportChips, ReportError, ReportToolbar, baseChips, downloadRender, listPanelProps, pick, queryErrorText } from './reportChrome.jsx';
+import { ERROR_KEYS, ExportButtons, ListTableHead, REPORT_TABLE, ReportChips, ReportError, ReportFreshness, ReportToolbar, baseChips, downloadRender, listPanelProps, pick, queryErrorText } from './reportChrome.jsx';
 import ReportSelect from './ReportSelect.jsx';
 
 /** Lines rendered at first and per "Mostrar más": a year of the biggest client is ~1,300 lines (ETP-6512 §3). */
@@ -236,7 +237,7 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
   // A drill-down's link ("Abrir mayor completo") may carry the Trial Balance's `openingEntryAmount`, a hidden param the
   // view has no control for: kept as the link set it, so the opening matches the row clicked (and stays on reload).
   const [openingEntryAmount] = useState(() => (new URLSearchParams(search ?? window.location.search).get('openingEntryAmount') === 'true' ? 'true' : ''));
-  // ETP-6065: same for a Balance Sheet drill's `balanceAtDate` (the R/C of the end date stay out).
+  // ETP-6065: same for a Balance Sheet drill's `balanceAtDate` (the R/C/D of the end date stay out).
   const [balanceAtDate] = useState(() => (new URLSearchParams(search ?? window.location.search).get('balanceAtDate') === 'true' ? 'true' : ''));
   const fmt = useCallback((d) => (d ? formatCalendarDate(d, locale.replace('_', '-')) : ''), [locale]);
   const hasRange = Boolean(state.dateFrom && state.dateTo && state.dateFrom <= state.dateTo);
@@ -256,7 +257,7 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
   }), [defaults.acctSchemaId, state.orgId, state.dateFrom, state.dateTo, hasRange, filterValues, openingEntryAmount, balanceAtDate]);
 
   // ETP-6510: every control commits explicitly (pick, Enter, click), nothing sends per keystroke, so there is nothing to wait for.
-  const { data: queried, loading, error, errorCode, settled } = useReportQuery(report.id, queryParams, { locale, debounceMs: 0 });
+  const { data: queried, loading, error, errorCode, settled, asOf, refresh } = useReportQuery(report.id, queryParams, { locale, cache: true, narrow: narrowLedger, debounceMs: 0 });
   const reversed = Boolean(state.dateFrom && state.dateTo && state.dateFrom > state.dateTo);
   const data = reversed ? null : queried;
   const telemetry = useReportTelemetry(report.id, { source, paramsKey: JSON.stringify(queryParams), settled, errorCode });
@@ -365,6 +366,7 @@ export default function DynamicLedgerView({ report, onBack, selectedOrgId, roleO
       <div className="flex items-center gap-2">
         <h2 className="text-base font-semibold" data-testid="DynamicReportView__title">{title}</h2>
         {loading && <CircleNotchIcon className="w-4 h-4 animate-spin text-muted-foreground" data-testid="DynamicReportView__loading" />}
+        <ReportFreshness data={data} asOf={asOf} onRefresh={refresh} data-testid="ReportFreshness__ledger" />
       </div>
       <ReportChips chips={chips} ui={ui} onClear={userChange} enabled={layout.chips} data-testid="ReportChips__ledger" />
       {shownError && <ReportError

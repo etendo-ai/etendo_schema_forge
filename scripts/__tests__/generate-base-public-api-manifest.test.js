@@ -7,6 +7,7 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  addResource,
   assertNoFieldMapping,
   buildEntity,
   customFieldsEnabled,
@@ -509,6 +510,38 @@ describe('publicFunctionalText', () => {
 });
 
 describe('buildEntity — public names', () => {
+  it('names a child resource after its parent and its URL segment, so type and URL agree', () => {
+    const childOf = (specName, resource, entityName) => {
+      const contract = contractFor(specName, formFields, { entityName });
+      contract.frontendContract.window.primaryEntity = 'header';
+      return buildEntity({
+        specName, entityName, contract, functional, rawEntity: null,
+        parent: { resource, entityName: 'header', foreignKey: 'parentLink' },
+      });
+    };
+    for (const [specName, resource, entityName, segment] of [
+      ['contacts', 'contacts', 'locationAddress', 'location-address'],
+      ['sales-quotation', 'sales-quotation', 'quotationLine', 'quotation-line'],
+      ['sales-order', 'sales-order', 'lines', 'lines'],
+      ['business-partner-category', 'contact-category', 'basicDiscount', 'basic-discount'],
+    ]) {
+      const child = childOf(specName, resource, entityName);
+      assert.equal(child.parent.pathSegment, segment);
+      assert.equal(child.publicName, `${resource}-${segment}`);
+      assert.equal(child.entityName, entityName, 'the NEO entity keeps its own name');
+    }
+  });
+
+  it('fails the generation when two resources get the same public name', () => {
+    const entities = {};
+    addResource(entities, { publicName: 'product-category', specName: 'product-category', entityName: 'productCategory' });
+    assert.throws(
+      () => addResource(entities, { publicName: 'product-category', specName: 'product', entityName: 'category' }),
+      /Public resource name collision: "product-category" comes from both product-category\/productCategory and product\/category/
+    );
+    assert.equal(entities['product-category'].specName, 'product-category');
+  });
+
   it('fails the generation on a public name collision among derived fields', () => {
     assert.throws(
       () => build('sales-order', [
@@ -815,7 +848,7 @@ describe('generateManifest — child tabs and functional texts', () => {
 
   it('does not publish the bank account tab nor a tab under a child tab, but keeps the other linked children', async () => {
     const manifest = await generateManifest({ artifactsRoot: root, functionalDocsRoot: join(root, 'docs') });
-    assert.deepEqual(Object.keys(manifest.entities).sort(), ['contacts', 'contacts-locationAddress']);
+    assert.deepEqual(Object.keys(manifest.entities).sort(), ['contacts', 'contacts-location-address']);
     assert.ok(manifest.policy.excludedChildTabs.includes('^bank account$'));
   });
 
@@ -1076,18 +1109,18 @@ describe('validate-base-public-api-manifest — lookup, enum and description sha
 });
 
 describe('committed manifest — queryable flags', () => {
-  it('flags exactly the decisions.json input fields of contacts-locationAddress', () => {
+  it('flags exactly the decisions.json input fields of contacts-location-address', () => {
     const root = new URL('../../', import.meta.url);
     const decisions = JSON.parse(readFileSync(new URL('artifacts/contacts/decisions.json', root), 'utf8'));
     const manifest = JSON.parse(readFileSync(new URL('public-api/base.v1.json', root), 'utf8'));
-    const flagged = Object.entries(manifest.entities['contacts-locationAddress'].fields)
+    const flagged = Object.entries(manifest.entities['contacts-location-address'].fields)
       .filter(([, field]) => field.queryable === false).map(([name]) => name).sort();
     const expected = inputFieldsOf(decisions, 'locationAddress').map((input) => input.name).sort();
     assert.deepEqual(flagged, expected);
     assert.equal(expected.length, 10);
     // Elsewhere only the custom fields container (ETP-6584) is flagged: the gateway owns its filters.
     for (const [entityName, entity] of Object.entries(manifest.entities)) {
-      if (entityName === 'contacts-locationAddress') continue;
+      if (entityName === 'contacts-location-address') continue;
       const others = Object.entries(entity.fields)
         .filter(([name, field]) => field.queryable === false && !(name === 'custom_fields' && field.dataType?.customFields === true));
       assert.deepEqual(others, [], entityName);

@@ -121,9 +121,19 @@ export function paymentGraceWarningDismissKey(clientId, graceEndsAt) {
   return `etendo:billing-warning-dismissed:${clientId || ''}:${graceEndsAt || ''}`;
 }
 
+/**
+ * ETP-6878 — whether this IS a productive environment, paying or not. `isProductiveEnvironment`
+ * asks the plan, which reads "free" for a canceled subscription and for an environment created
+ * with an access pass (its subscription is opened canceled on purpose, ETP-6515). Use this one to
+ * decide what the environment is, and that one to decide what was paid.
+ */
+export function isProductiveTenant(environment) {
+  return isProductiveEnvironment(environment) || hasProductiveType(environment);
+}
+
 /** A canceled productive environment keeps its "Productive" badge although its plan reads free. */
 export function environmentPlanLabelKey(environment) {
-  return isProductiveEnvironment(environment) || hasProductiveType(environment)
+  return isProductiveTenant(environment)
     ? 'environmentProductive'
     : 'environmentDemo';
 }

@@ -14,9 +14,6 @@
 // a Stripe checkout the backend did not honour and paying accounts got a demo environment. Do not
 // reintroduce a client-only gate over a capability the backend charges for.
 
-/** Enables proactive DOM-based page-help suggestions next to the Copilot. */
-export const PAGE_HELP_SUGGESTIONS = 'page-help-suggestions';
-
 /**
  * Safe service-worker updates. On: a new app version never reloads the page by itself; it is
  * marked pending and loaded with a full navigation on the user's next screen change, and never
@@ -28,15 +25,6 @@ export const SAFE_SW_UPDATE = 'safe-sw-update';
 
 /** Enables the admin-only public API key management entry point (ETP-5345). */
 export const PUBLIC_API_KEYS = 'public-api-keys';
-
-/**
- * NUMERIC flag (ETP-5676): rows per `/batch` request in the generic import, overriding every
- * window's `window.import.limit.batchSize`. `0` (the default), unset, negative or non-numeric means
- * "no override" — the window's decisions value applies, else 1; the engine clamps to 1..50. One
- * global flag by design, with no per-window variants. Read with `useNumberFlag`, resolved by
- * `resolveImportBatchSize` (`lib/importBatchSize.js`).
- */
-export const IMPORT_BATCH_SIZE = 'import-batch-size';
 
 /** Enables personal column views on supported business grids (ETP-5835). */
 export const GRID_COLUMN_VIEWS = 'grid-column-views';
@@ -105,6 +93,16 @@ export const DYNAMIC_STOCK_REPORT = 'dynamic-stock-report';
 export const PSD2_STATEMENT_IMPORT_SETTINGS = 'psd2-statement-import-settings';
 
 /**
+ * ETP-6733 — answering invitations and acting on a company from the app. On: "Mis empresas" offers
+ * Accept / Decline on a pending invitation, Rename on an owned company and Leave on a company the
+ * account was invited to; the Users window offers "Revoke invitation" and lets a revoked invitation
+ * be resent once the user is active again. Off: the invitation is accepted from its email link and
+ * none of those actions is shown. Visual gating only: com.etendoerp.go evaluates the same key per
+ * account (`CompanyActionsFlag`) and refuses the endpoints with 403 `feature_disabled`.
+ */
+export const COMPANY_ACTIONS = 'company-actions';
+
+/**
  * Telemetry kill switches (ETP-4578, D2). They are "kill" flags: `true` STOPS telemetry, so the
  * safe default is `false` (today's shipped behaviour: providers run as configured). They are
  * read by `observability/killSwitch.js`, never rendered by the UI, and are excluded from flag
@@ -126,10 +124,8 @@ export const NO_EXPOSURE_FLAGS = Object.freeze(
 );
 
 export const FLAG_DEFAULTS = Object.freeze({
-  [PAGE_HELP_SUGGESTIONS]: false,
   [SAFE_SW_UPDATE]: false,
   [PUBLIC_API_KEYS]: false,
-  [IMPORT_BATCH_SIZE]: 0,
   [GRID_COLUMN_VIEWS]: false,
   [CONTACT_CATEGORY_TYPE]: false,
   [DOC_TEMPLATE_SELECTION]: false,
@@ -138,6 +134,7 @@ export const FLAG_DEFAULTS = Object.freeze({
   [TREASURY_AGING_REPORTS]: false,
   [DYNAMIC_STOCK_REPORT]: false,
   [PSD2_STATEMENT_IMPORT_SETTINGS]: false,
+  [COMPANY_ACTIONS]: false,
   [TELEMETRY_KILL_ALL]: false,
   ...Object.fromEntries(Object.values(TELEMETRY_KILL_PROVIDER_FLAGS).map((key) => [key, false])),
 });

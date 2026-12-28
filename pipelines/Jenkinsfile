@@ -12,7 +12,7 @@ pipeline {
         // --- Credentials ---
         NEXUS_USER          = credentials('nexus-admin-user')
         NEXUS_PASSWORD      = credentials('nexus-admin-passwd')
-        GITHUB_USER         = 'etendobot'
+        GITHUB_USER         = 'EtendoAI-bot'
         GITHUB_TOKEN        = credentials('github-read-package-token')
         ACCESS_TOKEN        = credentials('access_token_github')
         EMAIL_ADDRESS       = credentials('email_builds')

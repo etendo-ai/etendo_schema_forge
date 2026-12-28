@@ -258,7 +258,8 @@ describe('userRoleAssignmentsApi', () => {
 
       await saveUserRoleAssignments('user-1', ['role-fin', 'role-sales']);
 
-      const [url] = globalThis.fetch.mock.calls[0];
+      const [url, options] = globalThis.fetch.mock.calls[0];
+      expect(options.method).toBe('POST');
       expect(url).toContain('/sws/neo/assignuserroles?');
       expect(url).toContain('UserId=user-1');
       expect(url).toContain('TemplateRoleIds=role-fin%2Crole-sales');

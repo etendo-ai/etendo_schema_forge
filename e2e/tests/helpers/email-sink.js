@@ -42,24 +42,22 @@ export function invitationLinkFromEmail(message) {
 }
 
 /**
- * ETP-4798 — pulls the email-confirmation token out of the `new-account` welcome mail.
+ * ETP-4798 — pulls the one-time login token out of the `new-account` welcome mail. Its link
+ * (`?loginToken=`, ETP-6081) confirms the address and signs in.
  *
  * Returns the raw token rather than the absolute link on purpose. The link is built server-side
  * from `etendo.go.app.baseUrl`, which does not have to match the E2E `BASE_URL` (the backend may
  * be told about a public host while the test drives localhost). Navigating to the token on the
  * app under test sidesteps that mismatch entirely.
  */
-export function verificationTokenFromEmail(message) {
+export function loginTokenFromEmail(message) {
   const link = message?.data?.link;
   if (typeof link !== 'string') {
     throw new Error('welcome email did not contain a data.link');
   }
-  // ETP-6081: the welcome now mails the one-time login link (?loginToken=). Its token is stored as
-  // the confirmation token too, so either parameter confirms the address.
-  const params = new URL(link).searchParams;
-  const token = params.get('loginToken') || params.get('verifyToken');
+  const token = new URL(link).searchParams.get('loginToken');
   if (!token) {
-    throw new Error(`welcome email link carried no loginToken or verifyToken: ${link}`);
+    throw new Error(`welcome email link carried no loginToken: ${link}`);
   }
   return token;
 }

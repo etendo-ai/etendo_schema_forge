@@ -158,7 +158,7 @@ router/hook/write) had **no** branch on the treasury pairs. Findings sat in edge
 
 Same kind of violation outside treasury (allowlisted in `scripts/extension-guardrails-allowlist.json`
 `specLiterals`, fix when that area migrates):
-- `NeoCrudHandler` — `"contacts"` / `businessPartner` billing-default strip. Still there after the pair migrated (ETP-6148): it is keyed on the spec literal, not on the qualifier, so the migration did not touch it. Moving it is not a pure refactor: it strips the fields after the defaults pass on every channel, while the handler's own pre-hook strip keeps an MCP agent's explicit value, and `createUnsetFields()` is the obvious generic replacement only if that difference is resolved first.
+- ~~`NeoCrudHandler` — `"contacts"` / `businessPartner` billing-default strip.~~ **Done (ETP-6822)**: moved to `BusinessPartnerHandler#completeFilteredWrite`; the pre-hook records the billing keys the caller sent and the hook clears the rest after the defaults pass, so every channel keeps an explicit value. Allowlist entry removed.
 - `NeoBuiltInEndpointHandler` — `"amortization"` (and fiscal specs through constants).
 - `McpSchemaFieldBuilder` — `"physical-inventory"` (found by the guardrail script, not the scout).
 - `McpConstants` — `"dashboard"` (the widget tool is dashboard-specific by design).

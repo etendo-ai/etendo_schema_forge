@@ -77,7 +77,7 @@ const RATINGS = ['up', 'down'];
  * an empty one is sent as null. Re-rating replaces the previous rating.
  *
  * @param {{conversationId: string, messageId: string, rating: 'up'|'down', comment?: string|null,
- *   target?: 'agent-chat'|'page-help'}} args
+ *   target?: 'agent-chat'}} args
  * @returns {Promise<{rating: 'up'|'down'}>}
  * @throws {RangeError} for an unknown rating or a comment over {@link RATING_COMMENT_MAX} characters
  */
