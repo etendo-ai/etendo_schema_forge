@@ -700,6 +700,17 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
       OBSERVABILITY_PROPERTY_KEYS.STATUS,
     ],
   }),
+  // ETP-6782: the email sign-up form was accepted and the answer is "check your inbox". It is its
+  // own event, not onboarding_auth_succeeded: no session was opened, so counting it there would
+  // inflate the auth-success numbers (and the backend answers the same for a taken address).
+  ONBOARDING_REGISTER_CHECK_EMAIL: defineEvent('onboarding_register_check_email', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACTION,
+      OBSERVABILITY_PROPERTY_KEYS.PROVIDER,
+      OBSERVABILITY_PROPERTY_KEYS.STATUS,
+    ],
+  }),
   ONBOARDING_AUTH_FAILED: defineEvent('onboarding_auth_failed', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [

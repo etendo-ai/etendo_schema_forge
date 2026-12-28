@@ -33,27 +33,24 @@ export async function emailSinkIsReachable(request) {
   }
 }
 
-/** Resolves to true when registration stopped at the wall, false when it went straight to step 1. */
+/**
+ * Resolves to true when registration stopped at the wall or at "check your inbox", false when it
+ * went straight to step 1. ETP-6782: registering opens no session any more, so the real backend
+ * answers "check your inbox" and the way in is the link of the welcome mail.
+ */
 export async function registrationStoppedAtWall(page) {
   const wall = page.getByTestId('verify-email-step');
+  const checkEmail = page.getByTestId('register-check-email');
   const profile = page.getByText(/vamos a dejar todo listo/i);
-  await expect(wall.or(profile).first()).toBeVisible({ timeout: 15_000 });
-  return wall.isVisible();
+  await expect(wall.or(checkEmail).or(profile).first()).toBeVisible({ timeout: 15_000 });
+  return (await wall.isVisible()) || (await checkEmail.isVisible());
 }
 
 /**
- * ETP-4798 — clears the confirm-your-email wall that now sits between registration and step 1.
- *
- * Waits for whichever screen actually appears, because BOTH are correct depending on the
- * environment. The backend only leaves a confirmation pending when the welcome mail was accepted
- * for delivery; with no email sink (or no provider) it drops the token and leaves the account
- * ungated, and registration lands on the profile step exactly as it did before this feature. So
- * the wall is asserted when it is there and skipped when it is not — this mirrors the backend's
- * own fail-open rather than papering over it.
- *
- * When the wall IS shown, this confirms the address the way a user would: it reads the link out of
- * the real welcome mail in the sink, opens it and clicks to sign in. That keeps the gate under
- * test instead of disabling it for the E2E run.
+ * ETP-4798 — gets from registration to step 1 by confirming the address the way a user would: it
+ * reads the link out of the real welcome mail in the sink, opens it and clicks to sign in. Since
+ * ETP-6782 registering opens no session, so against the real backend this is the only way in and
+ * the sink is required. It does nothing when registration went straight to the profile step.
  *
  * Resolves to true when an address was confirmed here. ETP-6778: the first confirmation revokes
  * every earlier session of the account and drops the password set at registration; the login link
@@ -66,12 +63,10 @@ export async function passEmailConfirmationWall(page, request, email) {
 
   if (!(await emailSinkIsReachable(request))) {
     throw new Error(
-      'Registration stopped at the ETP-4798 confirm-your-email wall, and there is no email sink at '
-      + `${EMAIL_SINK_URL} to read the confirmation link from. This environment needs one of:\n`
-      + '  - point etendo.go.email.provider.baseUrl at the local sink and run with '
-      + 'E2E_EMAIL_SINK=1 (keeps the gate under test), or\n'
-      + '  - set etendo.go.email.provider.enabled=false, so the backend cannot deliver the mail, '
-      + 'drops the token and leaves the account ungated (skips the gate).\n'
+      'Registration stopped at "check your inbox", and there is no email sink at '
+      + `${EMAIL_SINK_URL} to read the login link from. Since ETP-6782 registering opens no session, `
+      + 'so the real-backend flow needs the sink: point etendo.go.email.provider.baseUrl at the local '
+      + 'sink and run with E2E_EMAIL_SINK=1.\n'
       + 'See docs/e2e-testing-guide.md.',
     );
   }
@@ -127,9 +122,10 @@ export async function registerTenantThroughOnboarding(page, request, { userName,
   // ═══════════════════════════════════════════════════════════════════════
 
   // ETP-6081: the form asks for no password, but the integration specs downstream sign in with
-  // these credentials. The register API still takes an optional password, so it is added to the
-  // request the form sends. The account keeps it only when no confirmation wall is shown;
-  // otherwise confirming drops it (ETP-6778) and it is set again after provisioning.
+  // these credentials. It is still added to the request, to cover a client that sends one: the
+  // backend validates it and never stores it (ETP-6782), so it is set again after provisioning.
+  // follow-up: Move the mocked onboarding e2e flows to the check-your-inbox register contract
+  // (the onboarding*.mocked.spec.js flows still mock the register answer of before ETP-6782).
   await page.unroute('**/sws/go/session/register');
   await page.route('**/sws/go/session/register', async (route) => {
     const sent = JSON.parse(route.request().postData() || '{}');
