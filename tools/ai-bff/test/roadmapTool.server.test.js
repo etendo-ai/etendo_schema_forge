@@ -5,6 +5,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { scriptedModel } from './scriptedModel.js';
 
 // Flag `support-roadmap-tool` end to end with doubles for the core (capabilities, diagnostics, roadmap,
 // escalation, MCP) and a scripted model: the tool exists only with the flag, the turn asks the core to skip the
@@ -53,35 +54,9 @@ test.after(() => coreServer.close());
 const text = content => ({ text: content });
 const call = (name, args) => ({ toolCall: { name, args } });
 
-/** Model double: answers each request with the next scripted step (a text or one tool call) and keeps what it was sent. */
-async function scriptedModel(script) {
-  const requests = [];
-  const server = http.createServer((req, res) => {
-    let raw = '';
-    req.on('data', chunk => { raw += chunk; });
-    req.on('end', () => {
-      const body = JSON.parse(raw);
-      requests.push(body);
-      const step = script[requests.length - 1] || text('ok');
-      const chunk = data => `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 0, model: body.model, ...data })}\n\n`;
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      if (step.toolCall) {
-        res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: `call_${requests.length}`, type: 'function', function: { name: step.toolCall.name, arguments: JSON.stringify(step.toolCall.args) } }] } }] }));
-        res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }));
-      } else {
-        res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: step.text } }] }));
-        res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }));
-      }
-      res.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  return { server, requests, baseURL: `http://127.0.0.1:${server.address().port}/v1` };
-}
-
-async function withTurn({ roadmap, native = true, script, user, answer, history = [], question = '¿se está desarrollando que las cuentas financieras se puedan crear en todas las monedas activas (ARS)?' }, run) {
+async function withTurn({ roadmap, native = true, script, user, answer, history = [], verdict, question = '¿se está desarrollando que las cuentas financieras se puedan crear en todas las monedas activas (ARS)?' }, run) {
   Object.assign(core, { roadmap, native, requests: [], answer: answer || { status: 'not_found', items: [], issues: [] } });
-  const model = await scriptedModel(script);
+  const model = await scriptedModel(script, verdict);
   const bff = createServer();
   await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
   const names = ['OPENCODE_API_KEY', 'OPENCODE_BASE_URL', 'AI_BFF_TRACE'];
