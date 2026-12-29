@@ -22434,6 +22434,7 @@
     "contactCategoryNotVendor": "La categoría \"{category}\" no es de proveedor ni de acreedor. Elige una que lo sea para crear un contacto desde una compra.",
     "contactCategoryNotCustomer": "La categoría \"{category}\" no es de cliente. Elige una que lo sea para crear un contacto desde una venta.",
     "importErrorContactCategoryNotFound": "La categoría de contacto \"{category}\" no existe. Créala primero en Categoría de contacto o usa una existente.",
+    "importErrorContactCategoryInactive": "La categoría de contacto \"{category}\" ya existe pero está inactiva. Reactívala en Categoría de contacto o usa otra.",
     "taxIdTypeField": "Clave NIF país residencia",
     "contactPersonSubtable": "Persona de contacto",
     "bankAccountSubtable": "Cuenta bancaria del contacto",

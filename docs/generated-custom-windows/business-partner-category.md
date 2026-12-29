@@ -326,3 +326,12 @@ In the window the backend's translated sentence shows in the toast and the save 
 categoría de contacto con esa clave de búsqueda.", or the variant saying the existing one is
 inactive), and the Search Key input is marked inline. The inline mark is generic: the save-error
 handler of `useEntity` marks every field of any `duplicate_key` refusal that names `fields`.
+
+In this window (`autoSaveOnBlur`) a refused autosave of an existing record restores the saved value
+(ETP-4670). Reselecting a record drops its inline errors, so no mark stays under the restored value;
+the toast still explains the refusal. A refused create keeps the typed value and its mark. An inline
+error appearing or clearing does not remount the input, so focus and typing are not lost.
+
+In the Contacts CSV import with `contact-category-type` off, a create refused this way reuses the
+existing category when it is active (not counted as created) and fails the row, naming the category,
+when it is inactive (`importErrorContactCategoryInactive`). See `contacts.md`.

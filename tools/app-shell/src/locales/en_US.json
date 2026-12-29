@@ -22198,6 +22198,7 @@
     "contactCategoryNotVendor": "The category \"{category}\" is not a vendor or creditor category. Choose one that is to create a contact from a purchase.",
     "contactCategoryNotCustomer": "The category \"{category}\" is not a customer category. Choose one that is to create a contact from a sale.",
     "importErrorContactCategoryNotFound": "The contact category \"{category}\" does not exist. Create it first in Contact Category or use an existing one.",
+    "importErrorContactCategoryInactive": "The contact category \"{category}\" already exists but is inactive. Reactivate it in Contact Category or use another one.",
     "taxIdTypeField": "Tax ID country type",
     "contactPersonSubtable": "Contact person",
     "bankAccountSubtable": "Contact bank account",

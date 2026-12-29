@@ -2321,6 +2321,9 @@ export function useEntity(entity, childEntity, {
         setBlockingCondition(null);
         setSelected(row);
         setEditing(row ? { ...row } : null);
+        // ETP-6921: inline errors describe the values being replaced here (another record, or the
+        // autosave-on-blur revert of ETP-4670), so none may stay under the incoming ones.
+        setFieldErrors({});
         // `force` defaults to false — every pre-existing caller reselects a record to LOAD it
         // (mount, a list row click, a parent switching secondary tabs) and reusing a fresh cached
         // child list there is correct, not stale. A caller passes `force: true` when it just

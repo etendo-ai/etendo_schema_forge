@@ -606,6 +606,26 @@ function requiredAsteriskIfEditable(f, isReadOnly) {
   return (f.required || f.requiredVisual) && !isReadOnly ? <span className="text-destructive ml-0.5">*</span> : null;
 }
 
+/**
+ * Appends the help and the inline error to a field's wrapper element.
+ *
+ * ETP-6921: both slots are ALWAYS passed, as trailing positional children, so the shape of the
+ * element's children never changes when an error appears or clears. Adding them only when present
+ * nested the original children array, and React remounted the input, losing the focus and whatever
+ * was being typed.
+ */
+function appendFieldExtras(node, f, err, ui) {
+  const help = f.help
+    ? <FieldHelp key="__help" field={f} ui={ui} data-testid="FieldHelp__a8d626" />
+    : null;
+  const error = err
+    ? <p key="__err" id={`error-${f.key}-msg`} role="alert" className="text-xs text-destructive mt-0.5" data-testid={`error-${f.key}`}>{err}</p>
+    : null;
+  const { children } = node.props;
+  const existing = Array.isArray(children) ? children : [children];
+  return React.cloneElement(node, undefined, ...existing, help, error);
+}
+
 function getInputStateClass(isReadOnly) {
   return isReadOnly ? 'bg-muted/50' : 'bg-card focus:ring-2 focus:ring-focus-ring focus:outline-none';
 }
@@ -1929,31 +1949,7 @@ export function EntityForm({ entity, windowName, fields = [], data, onChange, ca
     let node = renderField(f);
     const err = fieldErrors?.[f.key];
 
-    // Append the field help text (if any) inside the field wrapper, below the input.
-    // Done centrally here so every field branch gets help support without per-branch edits.
-    if (f.help && React.isValidElement(node)) {
-      const existing = node.props.children;
-      node = React.cloneElement(
-        node,
-        { className: `${node.props.className ?? ''}`.trim() },
-        existing,
-        <FieldHelp key="__help" field={f} ui={ui} data-testid="FieldHelp__a8d626" />,
-      );
-    }
-
-    if (err && React.isValidElement(node)) {
-      const existing = node.props.children;
-      node = React.cloneElement(
-        node,
-        { className: `${node.props.className ?? ''}`.trim() },
-        existing,
-        React.createElement(
-          'p',
-          { key: '__err', id: `error-${f.key}-msg`, role: 'alert', className: 'text-xs text-destructive mt-0.5', 'data-testid': `error-${f.key}` },
-          err
-        )
-      );
-    }
+    if (React.isValidElement(node)) node = appendFieldExtras(node, f, err, ui);
 
     if (spanClass && React.isValidElement(node)) {
       return React.cloneElement(node, { className: `${node.props.className ?? ''} ${spanClass}`.trim() });

@@ -2,7 +2,7 @@ import { registerImportDescriptor } from '@etendo-ai/app-shell-core/lib/import/b
 import { registerImportRowValidator } from '@etendo-ai/app-shell-core/lib/import/rowValidators.js';
 import { registerImportRunReset } from '@etendo-ai/app-shell-core/lib/import/importRunState.js';
 import { getFkResolver } from '@etendo-ai/app-shell-core/lib/import/fkResolvers.js';
-import { resolveOrAutoCreateDependentEntity, getResolutionCache } from '@etendo-ai/app-shell-core/lib/import/resolveDependentEntity.js';
+import { resolveOrAutoCreateDependentEntity, getResolutionCache, normalizeText } from '@etendo-ai/app-shell-core/lib/import/resolveDependentEntity.js';
 import { fetchNeoList } from '@etendo-ai/app-shell-core/lib/import/fetchNeoList.js';
 import {
   getCachedCategories,
@@ -350,6 +350,57 @@ function resolveCategoryId(row, config) {
 }
 
 /**
+ * ETP-6921 — the create was refused because another category holds the search key (the cached
+ * catalogue was stale). An active one is cached and thrown back as `existingCategoryId`: returning
+ * it would make the dependency resolver count it as created in the run summary. An inactive one
+ * fails the row, naming it.
+ */
+function reuseExistingCategoryError(existing, requestedName, { row, categories, config }) {
+  const { categoryId: id, categoryName: name, categorySearchKey: searchKey } = existing;
+  if (existing.categoryActive === false) {
+    return new Error(translatedWithParams(
+      'importErrorContactCategoryInactive',
+      { category: name },
+      `The contact category "${name}" already exists but is inactive. Reactivate it in Contact Category or use another one.`,
+      config.translate,
+    ));
+  }
+  categories.push({ id, searchKey, name });
+  // Later rows spell it as this one did; alias it, or they would miss the match and create again.
+  if (normalizeText(requestedName) !== normalizeText(name)) categories.push({ id, name: requestedName });
+  return Object.assign(new Error(`Contact category already exists: ${row.category}`), { existingCategoryId: id });
+}
+
+async function createBusinessPartnerCategory({ searchKey, name }, context) {
+  const { row, categories, config } = context;
+  const url = `${detectEtendoBase()}/sws/neo/business-partner-category/businessPartnerCategory`;
+  // ETP-5424 — part of an import run: a category create cut off by the default timeout
+  // could still commit, and the retry would then create a duplicate.
+  const res = await apiFetch(url, {
+    method: 'POST',
+    baseUrl: '',
+    token: config.token,
+    body: JSON.stringify({ searchKey, name }),
+    // No client deadline: the previous plain fetch had none, and aborting a write
+    // mid-flight would leave the backend state unknown.
+    timeout: 0,
+  });
+  if (!res.ok) {
+    const errJson = await res.json().catch(() => null);
+    const error = errJson?.error;
+    if (error?.code === 'duplicate_key' && error.messageParams?.categoryId) {
+      throw reuseExistingCategoryError(error.messageParams, name, context);
+    }
+    throw categoryCreateFailedError(error?.message || errJson?.message || '', row.category, config);
+  }
+  const json = await res.json().catch(() => null);
+  const record = json?.response?.data?.[0] ?? json?.data?.[0] ?? json;
+  const createdId = record?.id ?? record?.cBpGroupId ?? record?.C_BP_Group_ID;
+  if (createdId) categories.push({ id: createdId, searchKey, name });
+  return { id: createdId, searchKey, name };
+}
+
+/**
  * Flag OFF (pre-ETP-5791) — resolves the row's category, auto-creating an unknown one.
  */
 async function resolveOrCreateCategoryId(row, config) {
@@ -361,39 +412,27 @@ async function resolveOrCreateCategoryId(row, config) {
     throw new Error(categoryLookupFailedMessage(row.category, config));
   }
   const runCache = getResolutionCache(config.token || 'contacts-import');
-  const createFn = config.createCategoryFn || (async ({ searchKey, name }) => {
-    const base = detectEtendoBase();
-    const url = `${base}/sws/neo/business-partner-category/businessPartnerCategory`;
-    // ETP-5424 — part of an import run: a category create cut off by the default timeout
-    // could still commit, and the retry would then create a duplicate.
-    const res = await apiFetch(url, {
-      method: 'POST',
-      baseUrl: '',
-      token: config.token,
-      body: JSON.stringify({ searchKey, name }),
-      timeout: 0,
+  const createFn = config.createCategoryFn
+    || ((created) => createBusinessPartnerCategory(created, { row, categories, config }));
+
+  let categoryResolution;
+  try {
+    categoryResolution = await resolveOrAutoCreateDependentEntity({
+      // ETP-4995: categoryCode/categoryName/category were three separate columns for one
+      // concept. `category` is now the only declared column, so the cell is probed against
+      // the existing codes first and only then treated as a name (see asDependentEntityInput).
+      ...asDependentEntityInput(row.category, categories),
+      existingRecords: categories,
+      allowCreate: true,
+      createFn,
+      cache: runCache,
+      translate: config.translate,
     });
-    if (!res.ok) {
-      const errJson = await res.json().catch(() => null);
-      throw categoryCreateFailedError(errJson?.error?.message || errJson?.message || '', row.category, config);
-    }
-    const json = await res.json().catch(() => null);
-    const record = json?.response?.data?.[0] ?? json?.data?.[0] ?? json;
-    const createdId = record?.id ?? record?.cBpGroupId ?? record?.C_BP_Group_ID;
-    if (createdId) categories.push({ id: createdId, searchKey, name });
-    return { id: createdId, searchKey, name };
-  });
-  const categoryResolution = await resolveOrAutoCreateDependentEntity({
-    // ETP-4995: categoryCode/categoryName/category were three separate columns for one
-    // concept. `category` is now the only declared column, so the cell is probed against
-    // the existing codes first and only then treated as a name (see asDependentEntityInput).
-    ...asDependentEntityInput(row.category, categories),
-    existingRecords: categories,
-    allowCreate: true,
-    createFn,
-    cache: runCache,
-    translate: config.translate,
-  });
+  } catch (error) {
+    // An existing category reused on a refused create (ETP-6921): not a failure of this row.
+    if (error.existingCategoryId) return error.existingCategoryId;
+    throw error;
+  }
   if (categoryResolution.status === 'error' || categoryResolution.status === 'unresolved') {
     throw categoryResolution.error || new Error('Contact category could not be resolved');
   }
