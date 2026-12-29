@@ -435,7 +435,7 @@ export function CopilotWidget({ hideTrigger = false }) {
     return inCase ? personMessagesAsUi(supportState.messages, teamLabel, liveNoticesRef.current.seen) : [];
   }, [linkedCaseId, state.conversationId, supportState.activeConversationId, supportState.messages, teamLabel]);
 
-  // Flag `support-human-turns`: the user's messages that went to the person are marked, from the case's own.
+  // Human turns: the user's messages that went to the person are marked, from the case's own.
   const humanTurns = useSupportHumanTurns(Boolean(open && linkedCaseId));
   const chatMessages = humanTurns && supportState.activeConversationId === linkedCaseId
     ? markSentToTeam(state.messages, supportState.messages)

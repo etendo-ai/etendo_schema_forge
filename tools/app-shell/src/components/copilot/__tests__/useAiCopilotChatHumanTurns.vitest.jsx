@@ -1,6 +1,6 @@
 /**
  * @covers tools/app-shell/src/components/copilot/useAiCopilotChat.js
- * Flag `support-human-turns`: a message that goes to the person from support gets a silent answer with a
+ * Human turns: a message that goes to the person from support gets a silent answer with a
  * transient mark. The real `useChat` reads it: nothing stays "typing", no assistant bubble, the message is marked.
  */
 import { act, renderHook, waitFor } from '@testing-library/react';

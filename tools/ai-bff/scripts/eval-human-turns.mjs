@@ -1,5 +1,5 @@
 /**
- * Accuracy check of the `support-human-turns` classifier (src/humanTurns.js) against the REAL base model, over the
+ * Accuracy check of the human-turns classifier (src/humanTurns.js) against the REAL base model, over the
  * labelled conversations of test/fixtures/humanTurns.labelled.json. It costs model calls: run it by hand, it is not
  * part of the test suite.
  *

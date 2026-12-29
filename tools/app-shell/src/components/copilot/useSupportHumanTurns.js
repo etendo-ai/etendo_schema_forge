@@ -3,7 +3,7 @@ import { apiFetch } from '@etendo-ai/app-shell-core/auth/api';
 import { detectBaseUrl } from './copilotApi.js';
 
 /**
- * Backend flag `support-human-turns` for this account, read from the support capabilities once `enabled`.
+ * The `supportHumanTurns` capability of this account, read from the support capabilities once `enabled`.
  * With it, the user's messages that went to the support person are marked in the chat. Fails closed.
  */
 export function useSupportHumanTurns(enabled) {
@@ -17,7 +17,7 @@ export function useSupportHumanTurns(enabled) {
         const data = response.ok ? await response.json() : null;
         if (!cancelled) setOn(data?.supportHumanTurns === true);
       } catch {
-        // Not readable: no mark, as with the flag off.
+        // Not readable: no mark, as without the capability.
       }
     })();
     return () => { cancelled = true; };
