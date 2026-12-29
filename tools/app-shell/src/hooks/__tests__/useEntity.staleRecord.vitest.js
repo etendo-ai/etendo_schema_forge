@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/hooks/useEntity.js
 // ETP-5073 / DOC-04 — the client half of the P0.
 //
 // The server now refuses an update whose `updated` no longer matches the stored row, answering
@@ -182,6 +183,42 @@ describe('handleSaveErrorResponse — concurrency conflict (ETP-5073)', () => {
       ui, vi.fn(), setSaveError, vi.fn(),
     );
     expect(setSaveError).not.toHaveBeenCalledWith('saveConflictRecordChanged');
+  });
+
+  const DUPLICATE_MESSAGE = 'A contact category with this search key already exists.';
+
+  it('marks the fields a duplicate_key refusal names, keeping the backend message', async () => {
+    const setFieldErrors = vi.fn();
+    const setSaveError = vi.fn();
+    await handleSaveErrorResponse(
+      jsonResponse({
+        error: {
+          code: 'duplicate_key',
+          message: DUPLICATE_MESSAGE,
+          fields: ['searchKey'],
+          messageKeys: ['ETGO_BPGroupSearchKeyDuplicate'],
+        },
+      }),
+      ui, setFieldErrors, setSaveError, vi.fn(),
+    );
+    expect(setFieldErrors).toHaveBeenCalledWith({ searchKey: 'fieldDuplicateValue' });
+    expect(setSaveError).toHaveBeenCalledWith(DUPLICATE_MESSAGE);
+    expect(toast.error.mock.calls[0][0]).toBe(DUPLICATE_MESSAGE);
+  });
+
+  it.each([
+    ['no fields', {}],
+    ['an empty list', { fields: [] }],
+  ])('marks nothing on a duplicate_key refusal with %s, and still shows its message', async (_, extra) => {
+    const setFieldErrors = vi.fn();
+    const setSaveError = vi.fn();
+    await handleSaveErrorResponse(
+      jsonResponse({ error: { code: 'duplicate_key', message: DUPLICATE_MESSAGE, ...extra } }),
+      ui, setFieldErrors, setSaveError, vi.fn(),
+    );
+    expect(setFieldErrors).not.toHaveBeenCalled();
+    expect(setSaveError).toHaveBeenCalledWith(DUPLICATE_MESSAGE);
+    expect(toast.error.mock.calls[0][0]).toBe(DUPLICATE_MESSAGE);
   });
 
   it('leaves the existing MISSING_REQUIRED_FIELDS branch intact', async () => {
