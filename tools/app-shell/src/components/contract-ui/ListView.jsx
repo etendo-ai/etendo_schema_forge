@@ -199,6 +199,21 @@ function ListFilterBarSection(props) {
 
 const useNoListingFilter = () => null;
 
+function isToolbarPrintShown(printHidden, selectedRows) {
+  return selectedRows.length === 0 && !printHidden;
+}
+
+/**
+ * ETP-6745 — Export shows only its icon when the row is too narrow, and always on a phone (nothing to measure there).
+ * A selection hides Print: the fit is frozen so the tabs do not move under the pointer.
+ */
+function useListToolbarFit({ hasTabs, listBarHidden, isMobile, hasSelection }) {
+  return useListToolbarTabsFit(hasTabs && !listBarHidden, {
+    compactable: !listBarHidden && !isMobile,
+    frozen: hasSelection,
+  });
+}
+
 /**
  * The list's table region, in either of its two wrappers.
  *
@@ -1391,7 +1406,7 @@ export function ListView({
   // One flag for Print and Export, in the toolbar and in the selection bar. A selection also hides the
   // toolbar's Print; its Export stays and always exports the whole list (ETP-6745).
   const printHidden = listViewOptions?.hidePrint ?? hidePrint;
-  const showToolbarPrint = selectedRows.length === 0 && !printHidden;
+  const showToolbarPrint = isToolbarPrintShown(printHidden, selectedRows);
   const [viewMode, setViewMode] = useState(() =>
     localStorage.getItem(`viewMode:${entity}`) || 'list'
   );
@@ -1455,11 +1470,8 @@ export function ListView({
   // ETP-5509 — the tab group shares the main row while it fits and wraps to a row of its own
   // only when it does not; the decision is measured, never a breakpoint.
   const hasTabs = hasListToolbarTabs(subsetFilters);
-  // ETP-6745 — Export shows only its icon when the row is too narrow, and always on a phone (nothing to measure there).
-  // A selection hides Print: the fit is frozen so the tabs do not move under the pointer.
-  const toolbarFit = useListToolbarTabsFit(hasTabs && !listBarHidden, {
-    compactable: !listBarHidden && !isMobile,
-    frozen: selectedRows.length > 0,
+  const toolbarFit = useListToolbarFit({
+    hasTabs, listBarHidden, isMobile, hasSelection: selectedRows.length > 0,
   });
   const toolbarTabsPlacement = listToolbarTabsPlacement(hasTabs, toolbarFit.tabsInline);
 
