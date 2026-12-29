@@ -555,6 +555,18 @@ describe('NewAccountModal', () => {
       expect(body).toEqual({ searchKey: '43006108', name: 'Customer', accountType: 'A', parentAccountId });
     });
 
+    it('sends the id of the heading the option shows, not the level-C heading the leaf hangs from', async () => {
+      const underLevelC = [{
+        id: 'acc-43001000', searchKey: '43001000', name: 'Leaf A', summaryLevel: 'N', accountType: 'A', parentId: 'c-430A',
+        insertionChildren: [
+          { id: 'bd-A', value: '4300A', name: 'Heading A', elementLevel: 'D' },
+          { id: 'bd-4304', value: '4304A', name: 'Heading 4304', elementLevel: 'D' },
+        ],
+      }];
+      const body = await createUnder(userEvent.setup(), underLevelC, '4300A - Heading A');
+      expect(body.parentAccountId).toBe('bd-A');
+    });
+
     it('omits parentAccountId when the rows carry no tree data', async () => {
       const body = await createUnder(userEvent.setup(), ACCOUNTS, '5000 - Purchases');
       expect(body).toEqual({ searchKey: '50006108', name: 'Customer', accountType: 'L' });
@@ -654,7 +666,7 @@ describe('NewAccountModal', () => {
         expect.objectContaining({
           method: 'POST',
           headers: { 'Accept-Language': 'es_ES', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ searchKey: '43001000', name: 'Customer provision', accountType: 'A' }),
+          body: JSON.stringify({ searchKey: '43001000', name: 'Customer provision', accountType: 'A', parentAccountId: 'group-4300A' }),
         }),
       ));
       expect(onSaved).toHaveBeenCalled();

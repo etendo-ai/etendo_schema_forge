@@ -191,7 +191,7 @@ export default function NewAccountModal({
       const name = resolved ? (resolved.name ?? code) : (account.parentCode4Name ?? code);
       byCode.set(code, {
         id: `group-${code}`,
-        accountId: account.parentId,
+        accountId: resolved?.id ?? account.parentId,
         searchKey: code,
         name,
         summaryLevel: 'Y',
