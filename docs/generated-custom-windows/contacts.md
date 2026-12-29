@@ -269,10 +269,10 @@ When no category matches, the descriptor creates one through the `business-partn
 
 **ETP-6921 (flag off).** The search key decides which category a row gets:
 
-- Rows of one run that derive the same key share one create. If it fails, nothing is remembered and a later row or a retry tries again.
-- A name whose derived key is already held by a catalogue category reuses that category, with no request. An explicit code match still wins, and two categories sharing a name stay ambiguous.
+- Rows of one run that derive the same key share one create. If it fails, each waiting row reports the failure under its own spelling, nothing is remembered and a later row or a retry tries again. A new run does not wait on the previous one.
+- A name whose derived key is already held by a catalogue category reuses that category (an active holder first), with no request. An explicit code match still wins, and two categories sharing a name stay ambiguous.
 - A create refused with `409 duplicate_key` uses the holder named in `error.messageParams` (`categoryId`, `categoryName`, `categorySearchKey`, `categoryActive`). Without those params (another session won the race) the categories are read again once; if the key is still not there, the row keeps the generic category error.
-- The catalogue includes inactive categories (`active: false`). A row that lands on one, by key, name or code, fails with `importErrorContactCategoryInactive`.
+- The catalogue includes inactive categories (`active: false`). A row that lands on one, by key, name or code, fails with `importErrorContactCategoryInactive` and drops the cached list, so after the category is reactivated the next row or retry succeeds. The cost is one more catalogue read per group of rows built together that hits an inactive category.
 - A reused category is not counted as created.
 
 **Accepted limitation:** different names deriving the same key (for example `C` and `C++`, both `C`) end up in the same category.
