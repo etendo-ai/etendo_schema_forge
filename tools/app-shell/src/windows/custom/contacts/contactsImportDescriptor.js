@@ -93,11 +93,11 @@ const HAS_ADDRESS = (row) => Boolean(
   || String(row.streetName ?? '').trim() || String(row.buildingNumber ?? '').trim(),
 );
 const businessPartnerCategoriesCache = new Map();
+/** Category creations in flight, by token and search key. Settled ones are forgotten. */
+const pendingCategoryCreations = new Map();
 
 // ETP-5676: keyed by token, so a second file in the same tab would be answered from the first
 // file's snapshot. A new file starts a new run (see `importRunState`).
-/** Category creations in flight, by token and search key. Settled ones are forgotten. */
-const pendingCategoryCreations = new Map();
 registerImportRunReset(() => {
   businessPartnerCategoriesCache.clear();
   pendingCategoryCreations.clear();
@@ -378,7 +378,7 @@ function assertActiveCategory(category, config) {
   const error = new Error(translatedWithParams(
     'importErrorContactCategoryInactive',
     { category: name },
-    `The contact category "${name}" already exists but is inactive. Reactivate it in Contact Category or use another one.`,
+    `The contact category "${name}" already exists but is inactive. Use another category.`,
     config.translate,
   ));
   error.inactiveCategory = true;
