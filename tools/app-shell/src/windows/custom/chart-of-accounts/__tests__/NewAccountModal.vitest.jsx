@@ -296,7 +296,8 @@ describe('NewAccountModal', () => {
     expect(globalThis.fetch).toHaveBeenCalledWith(`${BASE_URL}/elementValue`, expect.objectContaining({
       method: 'POST',
       headers: { 'Accept-Language': 'es_ES', 'Content-Type': 'application/json' },
-      body: JSON.stringify({ searchKey: '40001234', name: 'US Sales', accountType: 'E' }),
+      // An explicit summary row is its own parent.
+      body: JSON.stringify({ searchKey: '40001234', name: 'US Sales', accountType: 'E', parentAccountId: 'acc-4000' }),
     }));
     expect(toast.success).toHaveBeenCalledWith('newSubAccountSuccess');
     expect(onSaved).toHaveBeenCalled();
@@ -460,7 +461,7 @@ describe('NewAccountModal', () => {
     });
 
     const [, init] = globalThis.fetch.mock.calls.at(-1);
-    expect(JSON.parse(init.body)).toEqual({ searchKey: '40000001', name: 'Capital social 2', accountType: 'L' });
+    expect(JSON.parse(init.body)).toEqual({ searchKey: '40000001', name: 'Capital social 2', accountType: 'L', parentAccountId: 'acc-4000' });
   });
 
   it('keeps a user-picked Account Type when the parent is changed afterwards', async () => {
@@ -516,6 +517,60 @@ describe('NewAccountModal', () => {
   it('uses the wider dialog so long parent names are not cut off', () => {
     render(<NewAccountModal {...baseProps()} />);
     expect(screen.getByTestId('new-account-modal').className).toContain('max-w-xl');
+  });
+
+  // ── The chosen heading's real id is sent as parentAccountId ───────────────
+
+  describe('parentAccountId in the POST body', () => {
+    // Two headings that share the numeric prefix 4300; each leaf's parentId is the
+    // real C_ElementValue id of the heading it hangs from.
+    const sharedPrefixAccounts = [
+      {
+        id: 'acc-43001000', searchKey: '43001000', name: 'Leaf A', summaryLevel: 'N', accountType: 'A', parentId: 'bd-A',
+        insertionChildren: [{ id: 'bd-A', value: '4300A', name: 'Heading A', elementLevel: 'D' }],
+      },
+      {
+        id: 'acc-43000000', searchKey: '43000000', name: 'Leaf B', summaryLevel: 'N', accountType: 'A', parentId: 'bd-B',
+        insertionChildren: [{ id: 'bd-B', value: '4300B', name: 'Heading B', elementLevel: 'D' }],
+      },
+    ];
+
+    async function createUnder(user, accounts, parentLabel) {
+      globalThis.fetch = vi.fn(() => Promise.resolve({ ok: true, json: async () => ({}) }));
+      render(<NewAccountModal {...baseProps({ allAccounts: accounts })} />);
+      await openParent(user);
+      await pickParent(user, parentLabel);
+      await user.type(screen.getByTestId('new-account-modal-name'), 'Customer');
+      await user.type(screen.getByTestId('account-code-suffix-input'), '6108');
+      await user.click(screen.getByTestId('new-account-modal-save'));
+      await waitFor(() => expect(globalThis.fetch).toHaveBeenCalled());
+      return JSON.parse(globalThis.fetch.mock.calls.at(-1)[1].body);
+    }
+
+    it.each([
+      ['4300A - Heading A', 'bd-A'],
+      ['4300B - Heading B', 'bd-B'],
+    ])('sends the parentId behind "%s" when two headings share the 4 digits', async (label, parentAccountId) => {
+      const body = await createUnder(userEvent.setup(), sharedPrefixAccounts, label);
+      expect(body).toEqual({ searchKey: '43006108', name: 'Customer', accountType: 'A', parentAccountId });
+    });
+
+    it('sends the id of the heading the option shows, not the level-C heading the leaf hangs from', async () => {
+      const underLevelC = [{
+        id: 'acc-43001000', searchKey: '43001000', name: 'Leaf A', summaryLevel: 'N', accountType: 'A', parentId: 'c-430A',
+        insertionChildren: [
+          { id: 'bd-A', value: '4300A', name: 'Heading A', elementLevel: 'D' },
+          { id: 'bd-4304', value: '4304A', name: 'Heading 4304', elementLevel: 'D' },
+        ],
+      }];
+      const body = await createUnder(userEvent.setup(), underLevelC, '4300A - Heading A');
+      expect(body.parentAccountId).toBe('bd-A');
+    });
+
+    it('omits parentAccountId when the rows carry no tree data', async () => {
+      const body = await createUnder(userEvent.setup(), ACCOUNTS, '5000 - Purchases');
+      expect(body).toEqual({ searchKey: '50006108', name: 'Customer', accountType: 'L' });
+    });
   });
 
   // ── ElementLevel-based structural resolution (ETP-5399) ────────────────────
@@ -611,7 +666,7 @@ describe('NewAccountModal', () => {
         expect.objectContaining({
           method: 'POST',
           headers: { 'Accept-Language': 'es_ES', 'Content-Type': 'application/json' },
-          body: JSON.stringify({ searchKey: '43001000', name: 'Customer provision', accountType: 'A' }),
+          body: JSON.stringify({ searchKey: '43001000', name: 'Customer provision', accountType: 'A', parentAccountId: 'group-4300A' }),
         }),
       ));
       expect(onSaved).toHaveBeenCalled();
