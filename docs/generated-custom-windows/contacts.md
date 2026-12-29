@@ -267,6 +267,13 @@ The Contacts CSV import supports the same dependent-category behavior as the Pro
 
 When no category matches, the descriptor creates one through the `business-partner-category` endpoint using a deterministic uppercase code derived from the category name. The resolver cache stores in-flight promises per import token, so concurrent rows with the same new category create one record and reuse its ID. Ambiguous normalized names fail the individual row without guessing; category-creation failures also remain row-level errors, while valid rows in the same file continue. Files without any category column preserve legacy behavior and let the backend defaults apply.
 
+**ETP-6921.** The cached catalogue can be stale, so the create may be refused with `409 duplicate_key`
+naming the category that already holds the key (`error.messageParams`: `categoryId`, `categoryName`,
+`categorySearchKey`, `categoryActive`). Active: the row uses it, it is added to the cached list (also
+under the name typed in the file) and it is not counted as created. Inactive: the row fails with
+`importErrorContactCategoryInactive`. A `duplicate_key` without those params (concurrent insert caught
+by the database constraint) keeps the generic category error.
+
 The import mapping exposes aliases for Spanish compact and spaced headers: `codigocategoria`, `nombrecategoria`, and `categoria` (plus accented/spaced variants). The complete functional and visual evidence is in [`artifacts/delivery-evidence/ETP-4905/README.md`](../../artifacts/delivery-evidence/ETP-4905/README.md), including the happy path, category reuse, ambiguous-category error, and category-creation failure.
 
 **Company data and partial files.** The import also accepts company email, phone, website, tax-ID type, CIF/NIF, contact-person fields, and street/number/city/postal/country/region (the address columns, see ETP-6206). Address-bearing rows create the location operation only after country resolution. First name, last name, and tax-ID type are optional at import level, so a file containing only legal name plus optional email is valid; the descriptor applies the technical tax-ID-type default and leaves absent person fields empty. The E2E evidence opens the saved Contact detail and verifies the imported header fields and location instead of relying only on the list grid.
