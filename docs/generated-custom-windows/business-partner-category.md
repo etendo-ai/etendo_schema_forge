@@ -312,3 +312,16 @@ key `ETGO_BPGroupNameRequired`) before any SQL runs. It holds with the `contact-
 or off, on REST, batch and MCP. An update that does not carry the keys is not judged. Both columns
 are `NOT NULL`, so this only turns the database failure (logged as an ERROR by Hibernate) into an
 early 400. The form already marks both fields required, so the UI does not change.
+
+## A repeated search key is refused before the database — ETP-6921
+
+`BusinessPartnerCategoryHandler` refuses a create, or an update that really changes `searchKey`, when
+another category of the same client and organization already has exactly that key (case-sensitive,
+inactive ones included, as in the `C_BP_GROUP_VALUE` constraint). The answer is `409 duplicate_key`
+with `error.fields: ["searchKey"]`, on REST, batch, MCP and the public API, whatever the
+`contact-category-type` flag. An update without the key, or resending the record's own key, passes.
+
+In the window the backend's translated sentence shows in the toast and the save error ("Ya existe una
+categoría de contacto con esa clave de búsqueda.", or the variant saying the existing one is
+inactive), and the Search Key input is marked inline. The inline mark is generic: the save-error
+handler of `useEntity` marks every field of any `duplicate_key` refusal that names `fields`.

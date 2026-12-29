@@ -21644,6 +21644,7 @@
     "fieldMinLengthError": "Minimum length is {minLength} characters",
     "fieldMaxValueError": "Value must be at most {max}",
     "fieldInvalidValue": "The value is not valid",
+    "fieldDuplicateValue": "This value is already in use",
     "backendGenericError": "The operation could not be completed. Please try again.",
     "fieldInvalidCharacters": "This field contains invalid characters",
     "sqOrderConfirmedInvoiceError": "Quotation confirmed, but invoice could not be created. ",
