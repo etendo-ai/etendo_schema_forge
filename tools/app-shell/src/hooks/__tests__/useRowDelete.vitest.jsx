@@ -1,5 +1,6 @@
+// @covers tools/app-shell/src/hooks/useRowDelete.jsx
 import { renderHook, act } from '@testing-library/react';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { useRowDelete } from '../useRowDelete';
 
@@ -275,5 +276,71 @@ describe('useRowDelete', () => {
 
     expect(screen.queryByText('Confirm Delete')).not.toBeInTheDocument();
     expect(defaultOpts.onSuccess).toHaveBeenCalled();
+  });
+
+  describe('onDeleted', () => {
+    const A = { id: 'a' };
+    const B = { id: 'b' };
+    const onDeleted = { a: vi.fn(), b: vi.fn() };
+
+    function Host({ deleteFn }) {
+      const { requestDelete, deleteDialog } = useRowDelete({ ...defaultOpts, deleteFn });
+      return (
+        <>
+          {[A, B].map((row) => (
+            <button key={row.id} onClick={() => requestDelete(row, { onDeleted: onDeleted[row.id] })}>{`Del ${row.id}`}</button>
+          ))}
+          {deleteDialog}
+        </>
+      );
+    }
+    const confirm = (user) => user.click(screen.getByTestId('row-quick-action-delete-confirm'));
+
+    it.each([
+      ['the plain DELETE', undefined],
+      ['deleteFn', async () => {}],
+    ])('runs once with the row after %s, just before onSuccess, which gets no arguments', async (_label, deleteFn) => {
+      const user = userEvent.setup();
+      globalThis.fetch.mockResolvedValue({ ok: true });
+      render(<Host deleteFn={deleteFn} />);
+
+      await user.click(screen.getByText('Del a'));
+      expect(onDeleted.a).not.toHaveBeenCalled();
+      await confirm(user);
+
+      await waitFor(() => expect(defaultOpts.onSuccess.mock.calls).toEqual([[]]));
+      expect(onDeleted.a.mock.calls).toEqual([[A]]);
+      expect(onDeleted.a.mock.invocationCallOrder[0]).toBeLessThan(defaultOpts.onSuccess.mock.invocationCallOrder[0]);
+    });
+
+    it.each([
+      ['the plain DELETE', undefined],
+      ['deleteFn', async () => { throw new Error('boom'); }],
+    ])('never runs when %s fails', async (_label, deleteFn) => {
+      const { toast } = await import('sonner');
+      const user = userEvent.setup();
+      globalThis.fetch.mockResolvedValue({ ok: false, status: 409, json: async () => ({ message: 'boom' }) });
+      render(<Host deleteFn={deleteFn} />);
+
+      await user.click(screen.getByText('Del a'));
+      await confirm(user);
+
+      await waitFor(() => expect(toast.error).toHaveBeenCalledWith('boom'));
+      expect(onDeleted.a).not.toHaveBeenCalled();
+    });
+
+    it('after cancelling one row and deleting another, runs only for the deleted one', async () => {
+      const user = userEvent.setup();
+      globalThis.fetch.mockResolvedValue({ ok: true });
+      render(<Host />);
+
+      await user.click(screen.getByText('Del a'));
+      await user.click(screen.getByText('Cancel'));
+      await user.click(screen.getByText('Del b'));
+      await confirm(user);
+
+      await waitFor(() => expect(onDeleted.b.mock.calls).toEqual([[B]]));
+      expect(onDeleted.a).not.toHaveBeenCalled();
+    });
   });
 });

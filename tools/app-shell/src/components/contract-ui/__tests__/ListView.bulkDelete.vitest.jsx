@@ -22,6 +22,9 @@
  *     clearSelection / setSelectedRows / deselectTrigger+deselectRowIds and
  *     triggers hook.refresh() for all three outcomes.
  *
+ * It also covers the single-row delete, which unselects only the deleted row (ETP-6745), with the real
+ * `useRowDelete` for the default delete.
+ *
  * Harness mirrors ListView.vitest.jsx (same Table-mock and useEntity-mock style).
  */
 import { render, screen, fireEvent, act, within } from '@testing-library/react';
@@ -38,6 +41,9 @@ vi.mock('@/i18n', () => ({
   useUI: () => (key) => key,
   useLocaleSwitch: () => ({ locale: 'en_US', setLocale: vi.fn() }),
 }));
+
+const apiFetchMock = vi.hoisted(() => vi.fn());
+vi.mock('@/auth/useApiFetch.js', () => ({ useApiFetch: () => apiFetchMock }));
 
 const refreshMock = vi.fn();
 vi.mock('@/hooks/useEntity', () => ({
@@ -78,6 +84,7 @@ vi.mock('@/components/layout/FavoritesContext', () => ({
   useFavorites: () => ({ favorites: [], toggleFavorite: vi.fn(), isFavorite: () => false }),
 }));
 
+vi.mock('../ListDownloadMenu.jsx', () => ({ default: () => null }));
 vi.mock('../ReportDrawer.jsx', () => ({ default: () => null }));
 vi.mock('../DocumentPrintDrawer.jsx', () => ({ default: () => null, printDocuments: vi.fn() }));
 vi.mock('../ListFilterBar.jsx', () => ({ ListFilterBar: () => <div data-testid="list-filter-bar" /> }));
@@ -118,7 +125,9 @@ function ParameterizedSelectionTable({ onSelectionChange }) {
 // surfaces deselectTrigger/deselectRowIds so tests can assert what ListView
 // forwards to the grid after a partial/full bulk-delete outcome.
 let capturedDeselect = { trigger: 0, ids: [] };
-function SelectableCapturingTable({ data, onSelectionChange, deselectTrigger, deselectRowIds }) {
+let capturedRowQuickActions = null;
+function SelectableCapturingTable({ data, onSelectionChange, deselectTrigger, deselectRowIds, rowQuickActions }) {
+  capturedRowQuickActions = rowQuickActions;
   capturedDeselect = { trigger: deselectTrigger, ids: deselectRowIds };
   return (
     <table data-testid="mock-table">
@@ -322,6 +331,68 @@ describe('ListView — bulk delete wiring (ETP-4656)', () => {
       // No deselect bump — deselectTrigger stays at its initial value.
       expect(capturedDeselect.trigger).toBe(0);
     });
+  });
+});
+
+describe('ListView — a successful row delete unselects only that row', () => {
+  const A = { id: 'r1' };
+  const B = { id: 'r2' };
+  let hostOptions;
+  const hostDelete = vi.fn((_row, options) => { hostOptions = options; });
+
+  // Each way ends with the row really deleted; `start` only asks for it.
+  const HOST = {
+    rowQuickActions: { onDelete: hostDelete },
+    start: (row) => act(() => { capturedRowQuickActions.onDelete(row); }),
+    finish: async (row) => act(async () => { hostOptions.onDeleted(row); }),
+  };
+  const DEFAULT = {
+    rowQuickActions: {},
+    start: HOST.start,
+    finish: async () => act(async () => { fireEvent.click(screen.getByTestId('row-quick-action-delete-confirm')); }),
+  };
+
+  beforeEach(() => {
+    capturedDeselect = { trigger: 0, ids: [] };
+    capturedRowQuickActions = null;
+    vi.clearAllMocks();
+    apiFetchMock.mockResolvedValue({ ok: true });
+  });
+
+  it.each([
+    ['the host onDelete', HOST],
+    ['the default delete', DEFAULT],
+  ])('with %s', async (_label, { rowQuickActions, start, finish }) => {
+    render(
+      <ListView
+        entity="testEntity"
+        Table={SelectableCapturingTable}
+        entityLabel="Test Entity"
+        windowName="test-entity"
+        token="fake-token"
+        apiBaseUrl="http://localhost/api"
+        rowQuickActions={rowQuickActions}
+      />
+    );
+    const selectedNow = () => {
+      requestBulkDeleteMock.mockClear();
+      fireEvent.click(screen.getByTestId('bulk-delete-selected'));
+      return requestBulkDeleteMock.mock.calls[0][0];
+    };
+    fireEvent.click(screen.getByTestId('trigger-select'));
+
+    start(A);
+    expect(selectedNow()).toEqual([A, B]);
+    expect(capturedDeselect.trigger).toBe(0);
+
+    await finish(A);
+    expect(selectedNow()).toEqual([B]);
+    expect(capturedDeselect).toEqual({ trigger: 1, ids: ['r1'] });
+
+    start(B);
+    await finish(B);
+    expect(screen.queryByTestId('SelectionToolbar__620cbc')).not.toBeInTheDocument();
+    expect(capturedDeselect).toEqual({ trigger: 2, ids: ['r2'] });
   });
 });
 

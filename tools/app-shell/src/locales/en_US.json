@@ -18933,6 +18933,8 @@
     "deleteDocument": "Delete document",
     "pdfPreviewPlaceholder": "The PDF will appear here once document templates are configured",
     "downloadPdf": "Download PDF",
+    "downloadExcel": "Export to Excel",
+    "downloadCsv": "Export to CSV",
     "downloading": "Downloading...",
     "download": "Download",
     "documentPreview": "Document preview",

@@ -4,7 +4,8 @@
  * gaps fit the row, and move to a line of their own otherwise. The hook is
  * covered against stubbed element widths and computed styles: `display: contents`
  * recursion, gaps, late filter controls (MutationObserver), the deferred resize
- * re-measure, unmount cleanup and the restored inline style.
+ * re-measure, unmount cleanup, the restored inline style, the row padding and the
+ * compact-actions decision (`compactable`).
  */
 // @covers tools/app-shell/src/components/contract-ui/useListToolbarTabsFit.js
 import { act, renderHook } from '@testing-library/react';
@@ -75,8 +76,8 @@ describe('useListToolbarTabsFit', () => {
     return { rowEl, tabsEl, leftEl, actionsEl };
   };
 
-  const mount = (els) => {
-    const hook = renderHook(() => useListToolbarTabsFit(true));
+  const mount = (els, { enabled = true, ...options } = {}) => {
+    const hook = renderHook(() => useListToolbarTabsFit(enabled, options));
     act(() => {
       hook.result.current.rowRef(els.rowEl);
       hook.result.current.leftRef(els.leftEl);
@@ -92,13 +93,17 @@ describe('useListToolbarTabsFit', () => {
     rectCalls = [];
     vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function stubRect() {
       rectCalls.push({ el: this, width: this.style.width, maxWidth: this.style.maxWidth, flex: this.style.flex });
-      const width = Number(this.dataset?.w ?? 0);
+      // `data-wc` is the width while an action inside carries the compact attribute.
+      const compact = this.dataset?.wc !== undefined && this.querySelector('[data-toolbar-compact]');
+      const width = Number((compact ? this.dataset.wc : this.dataset?.w) ?? 0);
       return { width, height: 0, top: 0, left: 0, right: width, bottom: 0, x: 0, y: 0, toJSON: () => ({}) };
     });
     vi.stubGlobal('getComputedStyle', (node) => ({
       display: node.dataset?.display ?? 'block',
       columnGap: node.dataset?.gap ?? 'normal',
       marginLeft: node.dataset?.ml ?? '0px',
+      paddingLeft: node.dataset?.px ?? '0px',
+      paddingRight: node.dataset?.px ?? '0px',
     }));
   });
 
@@ -268,6 +273,118 @@ describe('useListToolbarTabsFit', () => {
       // The scheduled measure never runs.
       await nextFrame();
       expect(rectCalls.length).toBe(callsBeforeUnmount);
+    });
+  });
+
+  describe('row padding', () => {
+    // The widths add up to 700; 8px of padding per side is not usable by the items.
+    it.each([
+      [716, true],
+      [715, false],
+    ])('in a %ipx row with 8px side padding, tabs inline is %s', (w, inline) => {
+      const els = buildToolbar({
+        row: { w, px: '8px' }, tabs: { w: 300 }, actions: { w: 400 },
+      });
+      expect(mount(els).result.current.tabsInline).toBe(inline);
+    });
+  });
+
+  describe('compact actions', () => {
+    let notifyResize;
+
+    beforeEach(() => {
+      const live = new Set();
+      notifyResize = () => live.forEach((observer) => observer.callback([]));
+      // A disconnected observer delivers nothing, as the real one.
+      vi.stubGlobal('ResizeObserver', class {
+        constructor(callback) { this.callback = callback; }
+        observe() { live.add(this); }
+        disconnect() { live.delete(this); }
+      });
+    });
+
+    // Filters 200 + actions 400 in full (300 compact) = 600 on one line.
+    const compactToolbar = (rowWidth, { tabs = 0 } = {}) => {
+      const els = buildToolbar({
+        row: { w: rowWidth }, tabs: { w: tabs }, actions: { w: 400, wc: 300 }, leftChildren: [el({ w: 200 })],
+      });
+      const button = el();
+      els.actionsEl.appendChild(button);
+      return { ...els, button };
+    };
+
+    const resizeTo = async (els, width) => {
+      els.rowEl.dataset.w = String(width);
+      await act(async () => {
+        notifyResize();
+        await nextFrame();
+      });
+    };
+
+    it.each([
+      [600, false],
+      [599, true],
+    ])('without tabs, a %ipx row gives compactActions %s', (width, compact) => {
+      const { result } = mount(compactToolbar(width), { enabled: false, compactable: true });
+      expect(result.current.compactActions).toBe(compact);
+    });
+
+    it('brings the label back only past the margin, deciding with the full width while compact', async () => {
+      const els = compactToolbar(500);
+      const { result } = mount(els, { enabled: false, compactable: true });
+      expect(result.current.compactActions).toBe(true);
+      // What the component renders once compact.
+      els.button.setAttribute('data-toolbar-compact', 'true');
+
+      // 550 holds the compact actions (500) but not the full ones: repeated measures do not toggle.
+      for (const width of [550, 550, 600 + LIST_TOOLBAR_TABS_HYSTERESIS_PX - 1]) {
+        await resizeTo(els, width);
+        expect(result.current.compactActions).toBe(true);
+        // Taken off only while measuring.
+        expect(els.button).toHaveAttribute('data-toolbar-compact', 'true');
+      }
+
+      await resizeTo(els, 600 + LIST_TOOLBAR_TABS_HYSTERESIS_PX);
+      expect(result.current.compactActions).toBe(false);
+    });
+
+    it.each([
+      ['everything fits', 900, true, false],
+      ['only the tabs do not fit', 700, false, false],
+      ['the row overflows even without the tabs', 550, false, true],
+    ])('with tabs, when %s', (_case, width, tabsInline, compactActions) => {
+      const { result } = mount(compactToolbar(width, { tabs: 300 }), { compactable: true });
+      expect(result.current).toMatchObject({ tabsInline, compactActions });
+    });
+
+    it('keeps the last decision through a resize while frozen and measures again on unfreeze', async () => {
+      const els = compactToolbar(900, { tabs: 300 });
+      const { result, rerender } = renderHook(
+        (frozen) => useListToolbarTabsFit(true, { compactable: true, frozen }),
+        { initialProps: false },
+      );
+      act(() => {
+        result.current.rowRef(els.rowEl);
+        result.current.leftRef(els.leftEl);
+        result.current.actionsRef(els.actionsEl);
+        result.current.tabsRef(els.tabsEl);
+      });
+      expect(result.current).toMatchObject({ tabsInline: true, compactActions: false });
+
+      rerender(true);
+      await resizeTo(els, 550);
+      expect(result.current).toMatchObject({ tabsInline: true, compactActions: false });
+
+      rerender(false);
+      expect(result.current).toMatchObject({ tabsInline: false, compactActions: true });
+    });
+
+    it.each([
+      ['with tabs', true],
+      ['without tabs', false],
+    ])('never compacts without compactable, %s', (_case, enabled) => {
+      const { result } = mount(compactToolbar(100, { tabs: 300 }), { enabled });
+      expect(result.current.compactActions).toBe(false);
     });
   });
 

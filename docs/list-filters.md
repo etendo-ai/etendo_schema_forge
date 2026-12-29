@@ -6,9 +6,9 @@ The toolbar can show up to four filter surfaces. It is **one row**, in the same 
 ETP-5509; the subset tabs move to a line of their own only when the row does not fit:
 
 ```
-       ┌──────────────────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──┐ ┌───────┐          ┌──┐ ┌──┐ ┌──┐ ┌─────────┐
-       │ Subset | Subset  │ │Quick │ │Status│ │Date  │ │▽ │ │ ▤ | ▦ │  ≥ 16px  │⇅ │ │⟳ │ │… │ │ + New … │
-       │ (segmented)      │ │(pill)│ │      │ │range │ │  │ │       │          └──┘ └──┘ └──┘ └─────────┘
+       ┌──────────────────┐ ┌──────┐ ┌──────┐ ┌──────┐ ┌──┐ ┌───────┐          ┌──┐ ┌──┐ ┌──┐ ┌──────────┐ ┌─────────┐
+       │ Subset | Subset  │ │Quick │ │Status│ │Date  │ │▽ │ │ ▤ | ▦ │  ≥ 16px  │⇅ │ │⟳ │ │… │ │⤒ Export ▾│ │ + New … │
+       │ (segmented)      │ │(pill)│ │      │ │range │ │  │ │       │          └──┘ └──┘ └──┘ └──────────┘ └─────────┘
        └──────────────────┘ └──────┘ └──────┘ └──────┘ └──┘ └───────┘          main actions (sort, refresh,
           ^                    ^         ^        ^      ^      ^              import/export, print, create)
           1. Subset filters    2. Quick  3. Document-type    4. Advanced  list / gallery
@@ -17,7 +17,7 @@ ETP-5509; the subset tabs move to a line of their own only when the row does not
 
 when the whole row does not fit, the subset tabs alone move below it:
 
-line 1  [Quick] [Status] [Date] [▽] [▤|▦]                          [⇅] [⟳] [Print] [+ New …]
+line 1  [Quick] [Status] [Date] [▽] [▤|▦]                          [⇅] [⟳] [Print] [⤒ Export ▾] [+ New …]
 line 2  [ Subset | Subset | Subset ]
 ```
 
@@ -40,7 +40,7 @@ Its children, in this order:
   list/gallery view toggle (Product). This is the pre-ETP-5509 order: the toggle is not part of
   the tab group and never moves.
 - **Actions cluster (`list-toolbar-actions`)** — the main actions (link, sort, refresh,
-  import/export, print, "New …"). The link button (`list-share-link`) copies the current page
+  import/export, print, the **Export** download menu, toolbar links, "New …"). The link button (`list-share-link`) copies the current page
   URL, query string included (ETP-5593; it had no handler before).
 - **Vertical alignment** — the main row uses `items-start`: when the filters cluster wraps onto several
   lines, the tab group and the actions cluster stay on the first line instead of being centered on the
@@ -74,9 +74,22 @@ tab), the tabs stay inline. Measured live at 1280×720 with the rail expanded (e
 Invoice and Contacts fit in one row; Sales Invoice — which also has Print — moves its tabs; all of
 them fit in one row at 1920×1080.
 
+**Export button and its compact step (ETP-6745).** Right after Print, `ListDownloadMenu` (Download PDF /
+Export to Excel / Export to CSV) shows an upward arrow (`UploadSimpleIcon`, as in `ListExportButton`), the "Export" label and a caret. When the filters and the FULL actions do not fit on one line, the button
+shows only the icon, in a 40px square like Print (same accessible name, plus a tooltip). `useListToolbarTabsFit` decides
+it with its `compactable` option, so it also measures windows without subset tabs. Tabs move first;
+compact applies only if the row still overflows without them. The button gets
+`data-toolbar-compact`, and its compact look (square, label and caret hidden) comes only from that
+attribute; the hook takes it off while measuring, so the decision always uses the full width and does not
+oscillate. Coming back needs the same 8px of slack. On a phone (below 768px) the button is always compact,
+without measuring. While rows
+are selected (Print is hidden, Export stays) the hook is `frozen`: tabs and button keep their last state
+and are measured again on deselect.
+
 **Gap and what yields.** The row's `gap-x-2` plus the actions cluster's `ml-2` keep a hard 16px
 minimum between the filters and the actions at every width. The actions cluster never shrinks.
-When space runs out the filters yield: first the subset tabs move to their own line, then the
+When space runs out: first the subset tabs move to their own line, then the Export button is
+reduced to its icon, then the
 filter controls wrap onto extra lines inside the cluster (`ListFilterBar` renders with
 `flowInParent`, so its status / date / "Filtros" buttons are items of the wrapping cluster instead
 of a nowrap row of their own). Only when the widest single filter control and the actions cannot
