@@ -101,6 +101,36 @@ describe('EntityForm — shared core validator (ETP-4557)', () => {
     expect(screen.getByTestId('field-code')).not.toHaveAttribute('aria-invalid');
   });
 
+  // ETP-6921: adding the error used to nest the wrapper's children, so React remounted the input
+  // and the focus (and whatever was being typed) was lost.
+  it.each([
+    ['a text input', { key: 'code', label: 'Code', type: 'text' }],
+    ['a text input with help', { key: 'code', label: 'Code', type: 'text', help: 'Short code' }],
+    ['a textarea', { key: 'code', label: 'Code', type: 'textarea' }],
+    ['a single-child wrapper', {
+      key: 'code', label: 'Code', type: 'text',
+      customRenderer: Object.assign(() => <input data-testid="field-code" />, { ownsLabel: true }),
+    }],
+  ])('keeps the DOM node and focus of %s when its error appears and clears', (_label, field) => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const form = (fieldErrors) => <EntityForm fields={[field]} data={{}} onChange={vi.fn()} fieldErrors={fieldErrors} />;
+    const { rerender } = render(form({}));
+    const input = screen.getByTestId('field-code');
+    input.focus();
+
+    rerender(form({ code: 'Already used' }));
+    expect(screen.getByTestId('error-code')).toHaveTextContent('Already used');
+    expect(screen.getByTestId('field-code')).toBe(input);
+    expect(input).toHaveFocus();
+
+    rerender(form({}));
+    expect(screen.queryByTestId('error-code')).not.toBeInTheDocument();
+    expect(screen.getByTestId('field-code')).toBe(input);
+    expect(input).toHaveFocus();
+    expect(consoleError).not.toHaveBeenCalled();
+    consoleError.mockRestore();
+  });
+
   it('blur replaces a typed phone with the normalised value that will be stored', () => {
     const phone = { key: 'etgoPhone', label: 'Phone', type: 'text', column: 'EM_Etgo_Phone', validation: { maxLength: 15 } };
     const Harness = () => {
