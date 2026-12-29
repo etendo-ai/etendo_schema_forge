@@ -58,6 +58,8 @@ Consequences to preserve:
 - A caller whose session **is** the System context has no single company to scope to, so the trigger is **refused** (`systemClientNotScopable`) rather than silently widened. The automatic cadence already covers System; there is nothing safe for the button to do there.
 - The UI says so in the hint below the button — `acctProcessManualRunHint`: *"Running it now processes only this company's pending accounting, and is in addition to the automatic schedule, which is not changed."* If the scope ever changes, that string changes with it.
 
+Because the cadence runs as System, whose readable clients are only `{"0"}`, a DAL query on tenant data anywhere in the posting path must call `setFilterOnReadableClients(false)` (and normally restrict by the document's own ids or organization), or the scheduled run behaves differently from the button (ETP-6971: standard cost lookup and goods movement confirmation).
+
 Source of truth: `SFAcctProcessMonitor#triggerManualRun` javadoc (`§Why the caller's own client`), and `flags-registry.json` → `acct-process-monitor` → `$scopeChangeComment`.
 
 ---
