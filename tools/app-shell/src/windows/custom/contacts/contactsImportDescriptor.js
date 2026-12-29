@@ -2,7 +2,7 @@ import { registerImportDescriptor } from '@etendo-ai/app-shell-core/lib/import/b
 import { registerImportRowValidator } from '@etendo-ai/app-shell-core/lib/import/rowValidators.js';
 import { registerImportRunReset } from '@etendo-ai/app-shell-core/lib/import/importRunState.js';
 import { getFkResolver } from '@etendo-ai/app-shell-core/lib/import/fkResolvers.js';
-import { resolveOrAutoCreateDependentEntity, getResolutionCache, normalizeText } from '@etendo-ai/app-shell-core/lib/import/resolveDependentEntity.js';
+import { resolveOrAutoCreateDependentEntity, getResolutionCache, deriveCodeFromName } from '@etendo-ai/app-shell-core/lib/import/resolveDependentEntity.js';
 import { fetchNeoList } from '@etendo-ai/app-shell-core/lib/import/fetchNeoList.js';
 import {
   getCachedCategories,
@@ -93,10 +93,15 @@ const HAS_ADDRESS = (row) => Boolean(
   || String(row.streetName ?? '').trim() || String(row.buildingNumber ?? '').trim(),
 );
 const businessPartnerCategoriesCache = new Map();
+/** Category creations in flight, by token and search key. Settled ones are forgotten. */
+const pendingCategoryCreations = new Map();
 
 // ETP-5676: keyed by token, so a second file in the same tab would be answered from the first
 // file's snapshot. A new file starts a new run (see `importRunState`).
-registerImportRunReset(() => businessPartnerCategoriesCache.clear());
+registerImportRunReset(() => {
+  businessPartnerCategoriesCache.clear();
+  pendingCategoryCreations.clear();
+});
 
 function detectEtendoBase() {
   if (typeof window !== 'undefined' && window.location) {
@@ -350,36 +355,92 @@ function resolveCategoryId(row, config) {
 }
 
 /**
- * Adds a record to the cached catalogue unless that id is already there under that name. The
- * resolver counts matching records, not distinct ids, so a second copy would make the name
- * ambiguous. Different categories sharing a name stay ambiguous.
+ * Forgets the cached list a row was resolved against, unless a newer read already replaced it, so
+ * rows built together cause one new read between them.
  */
-function cacheCategory(categories, record) {
-  const name = normalizeText(record.name);
-  const known = categories.some((c) => c.id === record.id && normalizeText(c.name) === name);
-  if (!known) categories.push(record);
+function dropBusinessPartnerCategories(token, read) {
+  const key = token || 'default';
+  if (businessPartnerCategoriesCache.get(key) === read) businessPartnerCategoriesCache.delete(key);
 }
 
 /**
- * ETP-6921 — the create was refused because another category holds the search key (the cached
- * catalogue was stale). An active one is cached and thrown back as `existingCategoryId`: returning
- * it would make the dependency resolver count it as created in the run summary. An inactive one
- * fails the row, naming it.
+ * ETP-6921 — the row's category already exists. Thrown from `createFn` rather than returned,
+ * because the dependency resolver counts anything returned as created in the run summary.
  */
-function reuseExistingCategoryError(existing, requestedName, { row, categories, config }) {
-  const { categoryId: id, categoryName: name, categorySearchKey: searchKey } = existing;
-  if (existing.categoryActive === false) {
-    return new Error(translatedWithParams(
-      'importErrorContactCategoryInactive',
-      { category: name },
-      `The contact category "${name}" already exists but is inactive. Reactivate it in Contact Category or use another one.`,
-      config.translate,
-    ));
+function reusedCategory(id) {
+  return Object.assign(new Error('Contact category already exists'), { existingCategoryId: id });
+}
+
+/** The catalogue lists inactive categories too; a contact cannot point at one. */
+function assertActiveCategory(category, config) {
+  if (category?.active !== false) return;
+  const { name } = category;
+  const error = new Error(translatedWithParams(
+    'importErrorContactCategoryInactive',
+    { category: name },
+    `The contact category "${name}" already exists but is inactive. Use another category.`,
+    config.translate,
+  ));
+  error.inactiveCategory = true;
+  throw error;
+}
+
+/**
+ * The category holding `key`, compared ignoring case as the resolver does. An active one wins over
+ * an inactive one; then the exact key.
+ */
+function findCategoryByKey(categories, key) {
+  const keyOf = (category) => String(category.searchKey ?? category.value ?? '').trim();
+  const holders = categories.filter((category) => keyOf(category).toUpperCase() === key.toUpperCase());
+  const active = holders.filter((category) => category.active !== false);
+  const candidates = active.length > 0 ? active : holders;
+  return candidates.find((category) => keyOf(category) === key) ?? candidates[0];
+}
+
+/** A row waiting on another row's create: it reuses that category, or fails under its own spelling. */
+function joinCategoryCreation(leader, { row, config }) {
+  return leader.then(
+    ({ id }) => {
+      throw id ? reusedCategory(id) : categoryCreateFailedError('', row.category, config);
+    },
+    (error) => {
+      // Only a create-failed error carries `raw` and names a spelling.
+      throw error.raw === undefined ? error : categoryCreateFailedError(error.raw, row.category, config);
+    },
+  );
+}
+
+/** Rows deriving one search key share one create; the waiting ones reuse its category. */
+function createCategoryOnce(flightKey, create, context) {
+  const leader = pendingCategoryCreations.get(flightKey);
+  if (leader) return joinCategoryCreation(leader, context);
+  const creation = create().finally(() => {
+    if (pendingCategoryCreations.get(flightKey) === creation) pendingCategoryCreations.delete(flightKey);
+  });
+  pendingCategoryCreations.set(flightKey, creation);
+  return creation;
+}
+
+/** Caches the category that made a create be refused and reuses it; an inactive one only fails. */
+function reuseRefusedCategory(category, { categories, config }) {
+  assertActiveCategory(category, config);
+  categories.push(category);
+  throw reusedCategory(category.id);
+}
+
+/**
+ * The create was refused as a duplicate (the cached catalogue was stale, or another session won
+ * the race). The server usually names the holder; if not, the catalogue is read again, once.
+ * Returns when no holder is found, so the caller keeps its error.
+ */
+async function reuseDuplicateCategory(params, searchKey, context) {
+  if (params?.categoryId) {
+    const { categoryId: id, categoryName: name, categorySearchKey, categoryActive: active } = params;
+    reuseRefusedCategory({ id, name, searchKey: categorySearchKey, active }, context);
   }
-  cacheCategory(categories, { id, searchKey, name });
-  // Later rows spell it as this one did; alias it, or they would miss the match and create again.
-  cacheCategory(categories, { id, name: requestedName });
-  return Object.assign(new Error(`Contact category already exists: ${row.category}`), { existingCategoryId: id });
+  const fresh = await fetchBusinessPartnerCategories(context.config.token).catch(() => []);
+  const holder = findCategoryByKey(fresh, searchKey);
+  if (holder) reuseRefusedCategory(holder, context);
 }
 
 async function createBusinessPartnerCategory({ searchKey, name }, context) {
@@ -399,16 +460,30 @@ async function createBusinessPartnerCategory({ searchKey, name }, context) {
   if (!res.ok) {
     const errJson = await res.json().catch(() => null);
     const error = errJson?.error;
-    if (error?.code === 'duplicate_key' && error.messageParams?.categoryId) {
-      throw reuseExistingCategoryError(error.messageParams, name, context);
-    }
+    if (error?.code === 'duplicate_key') await reuseDuplicateCategory(error.messageParams, searchKey, context);
     throw categoryCreateFailedError(error?.message || errJson?.message || '', row.category, config);
   }
   const json = await res.json().catch(() => null);
   const record = json?.response?.data?.[0] ?? json?.data?.[0] ?? json;
   const createdId = record?.id ?? record?.cBpGroupId ?? record?.C_BP_Group_ID;
-  if (createdId) cacheCategory(categories, { id: createdId, searchKey, name });
+  if (createdId) categories.push({ id: createdId, searchKey, name });
   return { id: createdId, searchKey, name };
+}
+
+/** The id a flag-OFF resolution stands for, reusing the holder of a taken search key. */
+function categoryIdFromResolution(resolution, { row, categories, config }) {
+  if (resolution.error?.code === 'KEY_CONFLICT') {
+    const holder = findCategoryByKey(categories, deriveCodeFromName(row.category));
+    if (holder) {
+      assertActiveCategory(holder, config);
+      return holder.id;
+    }
+  }
+  if (resolution.status === 'error' || resolution.status === 'unresolved') {
+    throw resolution.error || new Error('Contact category could not be resolved');
+  }
+  assertActiveCategory(categories.find((category) => category.id === resolution.id), config);
+  return resolution.id ?? null;
 }
 
 /**
@@ -417,18 +492,23 @@ async function createBusinessPartnerCategory({ searchKey, name }, context) {
 async function resolveOrCreateCategoryId(row, config) {
   if (!row.category) return null;
   let categories;
+  const read = getExistingBusinessPartnerCategories(config.token, config.existingCategories);
   try {
-    categories = await getExistingBusinessPartnerCategories(config.token, config.existingCategories);
+    categories = await read;
   } catch (error) {
     throw new Error(categoryLookupFailedMessage(row.category, config));
   }
   const runCache = getResolutionCache(config.token || 'contacts-import');
-  const createFn = config.createCategoryFn
+  const create = config.createCategoryFn
     || ((created) => createBusinessPartnerCategory(created, { row, categories, config }));
+  const createFn = (created) => createCategoryOnce(
+    `${config.token}:::${created.searchKey.toUpperCase()}`,
+    async () => create(created),
+    { row, config },
+  );
 
-  let categoryResolution;
   try {
-    categoryResolution = await resolveOrAutoCreateDependentEntity({
+    const categoryResolution = await resolveOrAutoCreateDependentEntity({
       // ETP-4995: categoryCode/categoryName/category were three separate columns for one
       // concept. `category` is now the only declared column, so the cell is probed against
       // the existing codes first and only then treated as a name (see asDependentEntityInput).
@@ -439,15 +519,14 @@ async function resolveOrCreateCategoryId(row, config) {
       cache: runCache,
       translate: config.translate,
     });
+    return categoryIdFromResolution(categoryResolution, { row, categories, config });
   } catch (error) {
     // An existing category reused on a refused create (ETP-6921): not a failure of this row.
     if (error.existingCategoryId) return error.existingCategoryId;
+    // It may be reactivated before the next row or retry, which must read the list again.
+    if (error.inactiveCategory) dropBusinessPartnerCategories(config.token, read);
     throw error;
   }
-  if (categoryResolution.status === 'error' || categoryResolution.status === 'unresolved') {
-    throw categoryResolution.error || new Error('Contact category could not be resolved');
-  }
-  return categoryResolution.id ?? null;
 }
 
 /**
