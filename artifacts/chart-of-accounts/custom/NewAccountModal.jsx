@@ -34,7 +34,9 @@ import { PopupButton, PopupCloseButton } from '@/components/contract-ui/PopupBut
  *   - A single candidate is selected; ambiguous candidates require a manual choice.
  *   - Legacy records without structural data retain the numeric 4-digit heuristic.
  *
- * POST body: { searchKey: <8-digit code>, name, accountType }
+ * POST body: { searchKey: <8-digit code>, name, accountType, parentAccountId }
+ *   parentAccountId — id of the chosen heading; two headings can share the 4-digit
+ *   prefix (4300A / 4300B), so the code alone does not say which one was picked.
  *   accountType — required (C_ElementValue.AccountType is mandatory in AD),
  *   defaults to "E" (Expense), matching the AD column's default value.
  */
@@ -189,6 +191,7 @@ export default function NewAccountModal({
       const name = resolved ? (resolved.name ?? code) : (account.parentCode4Name ?? code);
       byCode.set(code, {
         id: `group-${code}`,
+        accountId: account.parentId,
         searchKey: code,
         name,
         summaryLevel: 'Y',
@@ -334,6 +337,7 @@ export default function NewAccountModal({
 
   const handleSave = useCallback(async () => {
     if (!validate()) return;
+    const parent = parentOptions.find((p) => p.id === form.parentAccountId);
 
     setSaving(true);
     try {
@@ -343,6 +347,7 @@ export default function NewAccountModal({
           searchKey: form.searchKey,
           name: form.name.trim(),
           accountType: form.accountType,
+          parentAccountId: parent?.isVirtual ? parent.accountId : parent?.id,
         }),
       });
 
@@ -360,7 +365,7 @@ export default function NewAccountModal({
     } finally {
       setSaving(false);
     }
-  }, [form, validate, apiFetch, onSaved, ui]);
+  }, [form, parentOptions, validate, apiFetch, onSaved, ui]);
 
   const handleOpenChange = useCallback(
     (open) => {
