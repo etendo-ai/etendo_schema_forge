@@ -633,6 +633,44 @@ describe('contacts import descriptor — flag OFF (Cliente/Proveedor columns, ca
       assert.equal(getCreatedEntityCount(), 0);
     });
 
+    // Two spellings deriving one code POST concurrently: one creates it, the other is refused. The
+    // id must end up cached once per name, or every later row would be "ambiguous".
+    it.each([
+      ['the create answers first', ['Retail Shop', 'Retail-Shop']],
+      ['the refusal answers first', ['Retail-Shop', 'Retail Shop']],
+      ['both are refused against a stale list', ['Retail Shop', 'Retail-Shop'], true],
+    ])('caches one category for two spellings of a code when %s', async (_label, order, allRefused) => {
+      const pending = new Map();
+      vi.stubGlobal('fetch', vi.fn((url, options) => new Promise((resolve) => {
+        pending.set(JSON.parse(options.body).name, resolve);
+      })));
+      const created = { ok: true, status: 201, json: async () => ({ response: { data: [{ id: 'BPG-SHOP' }] } }) };
+      const refused = {
+        ok: false,
+        status: 409,
+        json: async () => ({ error: { code: 'duplicate_key', messageParams: {
+          categoryId: 'BPG-SHOP', categoryName: 'Retail Shop', categorySearchKey: 'RETAIL_SHOP', categoryActive: true,
+        } } }),
+      };
+      const categories = [];
+      const token = `contacts-off-spellings-${order[0]}-${Boolean(allRefused)}`;
+      const run = (category, suffix = '') => buildOperations(
+        { name: 'Acme Corp', category }, config(token + suffix, { existingCategories: categories }),
+      );
+
+      const rows = [run('Retail Shop'), run('Retail-Shop')];
+      await vi.waitFor(() => assert.equal(pending.size, 2));
+      for (const name of order) {
+        pending.get(name)(name === 'Retail Shop' && !allRefused ? created : refused);
+        await new Promise((r) => setTimeout(r, 0));
+      }
+      // Another token means an empty resolution cache, so the later rows really search the catalogue.
+      const results = [...await Promise.all(rows), await run('Retail Shop', '-later'), await run('Retail-Shop', '-later')];
+
+      for (const [bp] of results) assert.equal(bp.body.businessPartnerCategory, 'BPG-SHOP');
+      assert.equal(pending.size, 2);
+    });
+
     it('fails the row of an inactive category, naming it', async () => {
       stubRefusal({ ...existing, categoryActive: false });
       const translate = (key, params) => `ES:${key}:${params?.category}`;

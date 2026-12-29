@@ -350,6 +350,17 @@ function resolveCategoryId(row, config) {
 }
 
 /**
+ * Adds a record to the cached catalogue unless that id is already there under that name. The
+ * resolver counts matching records, not distinct ids, so a second copy would make the name
+ * ambiguous. Different categories sharing a name stay ambiguous.
+ */
+function cacheCategory(categories, record) {
+  const name = normalizeText(record.name);
+  const known = categories.some((c) => c.id === record.id && normalizeText(c.name) === name);
+  if (!known) categories.push(record);
+}
+
+/**
  * ETP-6921 — the create was refused because another category holds the search key (the cached
  * catalogue was stale). An active one is cached and thrown back as `existingCategoryId`: returning
  * it would make the dependency resolver count it as created in the run summary. An inactive one
@@ -365,9 +376,9 @@ function reuseExistingCategoryError(existing, requestedName, { row, categories, 
       config.translate,
     ));
   }
-  categories.push({ id, searchKey, name });
+  cacheCategory(categories, { id, searchKey, name });
   // Later rows spell it as this one did; alias it, or they would miss the match and create again.
-  if (normalizeText(requestedName) !== normalizeText(name)) categories.push({ id, name: requestedName });
+  cacheCategory(categories, { id, name: requestedName });
   return Object.assign(new Error(`Contact category already exists: ${row.category}`), { existingCategoryId: id });
 }
 
@@ -396,7 +407,7 @@ async function createBusinessPartnerCategory({ searchKey, name }, context) {
   const json = await res.json().catch(() => null);
   const record = json?.response?.data?.[0] ?? json?.data?.[0] ?? json;
   const createdId = record?.id ?? record?.cBpGroupId ?? record?.C_BP_Group_ID;
-  if (createdId) categories.push({ id: createdId, searchKey, name });
+  if (createdId) cacheCategory(categories, { id: createdId, searchKey, name });
   return { id: createdId, searchKey, name };
 }
 
