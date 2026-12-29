@@ -318,8 +318,9 @@ early 400. The form already marks both fields required, so the UI does not chang
 `BusinessPartnerCategoryHandler` refuses a create, or an update that really changes `searchKey`, when
 another category of the same client and organization already has exactly that key (case-sensitive,
 inactive ones included, as in the `C_BP_GROUP_VALUE` constraint). The answer is `409 duplicate_key`
-with `error.fields: ["searchKey"]`, on REST, batch, MCP and the public API, whatever the
-`contact-category-type` flag. An update without the key, or resending the record's own key, passes.
+whatever the `contact-category-type` flag. REST, batch and MCP carry `error.fields: ["searchKey"]`;
+the public API answers `409 duplicate_key` with the message, without `fields` (the gateway drops
+them). An update without the key, or resending the record's own key, passes.
 
 In the window the backend's translated sentence shows in the toast and the save error ("Ya existe una
 categoría de contacto con esa clave de búsqueda.", or the variant saying the existing one is
