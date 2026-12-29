@@ -4043,6 +4043,34 @@
           }
         ]
       }
+    },
+    {
+      "id": "stripe-tax-checkout",
+      "description": "Charging the VAT with Stripe Tax at the checkout (ETP-6322). On, a new Stripe Checkout Session adds the VAT to the net plan price and asks the buyer for a billing address and a tax id, which become the fiscal data of the payment the ERP invoices. Off (the default), the checkout is the one of before: no VAT charged and no Stripe Tax configuration needed. It exists because live Stripe Tax is configured by people without access to deploy, and the code must be mergeable before that.",
+      "owner": "fran-roig",
+      "jira": "ETP-6322",
+      "created": "2026-12-29",
+      "flag": {
+        "key": "stripe-tax-checkout",
+        "scope": "backend",
+        "defaultValue": false,
+        "ttl": "2027-03-31",
+        "ttlNote": "PLACEHOLDER, not a commitment: end of Q1 2027. Retire it soon after it is on for every account: while it exists, a failure of the flag layer sells without VAT. Retirement (ship it): in com.etendoerp.go make HostedCheckoutService.createProviderSession always call addStripeTax, drop stripeTaxIdempotencyKey, delete StripeTaxCheckoutFlag and FLAG_STRIPE_TAX_CHECKOUT and the docs section. Keep the automatic_tax check of StripeInvoicePayment while any subscription sold without Stripe Tax renews.",
+        "symbols": [
+          "stripe-tax-checkout",
+          "STRIPE_TAX_CHECKOUT",
+          "StripeTaxCheckoutFlag"
+        ],
+        "$symbolsComment": "Backend-only flag: nothing in the browser evaluates it and no key is declared in flag-keys.js. The buyer sees the tax on Stripe's page."
+      },
+      "$gatingComment": "One toggle point in com.etendoerp.go: HostedCheckoutService.createProviderSession, for the buyer's ETGO_ACCOUNT email. How a payment is recorded is NOT gated: it follows automatic_tax.enabled of each Stripe invoice.",
+      "paths": [],
+      "$pathsComment": "Owned files are in com.etendoerp.go (see its contribution).",
+      "testSpecs": {
+        "unit": [],
+        "e2e": []
+      },
+      "deferredItems": []
     }
   ]
 }
