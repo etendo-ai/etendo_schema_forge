@@ -461,8 +461,8 @@ export function postToCase({ credentialHeaders, caseId, baseUrl, text, wireFiles
  * (the Copilot answers support itself, without ValerIA; the core already reads it off when unified is
  * off). `roadmapTool` (flag `support-roadmap-tool`), `answerQuality` (`support-answer-quality`), `turnLogging`
  * (`support-turn-logging`), `strongModel` (`support-strong-model`) `codeSearch` (`support-code-search`), `userFeatures` (`support-user-features`) and
- * `ticketFollowup` (`support-ticket-followup`) and `humanTurns` (`support-human-turns`) are present, as true, only when on. Any failure reads
- * both false (behaviour as before).
+ * `ticketFollowup` (`support-ticket-followup`) are present, as true, only when on; so is `humanTurns` (the core's
+ * `supportHumanTurns` capability, published with native support). Any failure reads both false (behaviour as before).
  */
 export async function supportCapabilities(options) {
   return (await readSupportCapabilities(options)).capabilities;
@@ -497,7 +497,7 @@ export async function readSupportCapabilities({ credentialHeaders, baseUrl, fetc
         ...(payload.supportUserFeatures === true ? { userFeatures: true } : {}),
         // ETP-6883: `support-ticket-followup`, same rule (the core already reads it off without the roadmap tool).
         ...(payload.supportTicketFollowup === true ? { ticketFollowup: true } : {}),
-        // `support-human-turns`, same rule.
+        // Human turns: a capability of the core; absent or false, every message goes to the person as before.
         ...(payload.supportHumanTurns === true ? { humanTurns: true } : {}),
         // Usage limits (ETP-6785): only the core can say the tenant is a trial; ids are kept only when well formed.
         ...(typeof payload.trial === 'boolean' ? { trial: payload.trial } : {}),

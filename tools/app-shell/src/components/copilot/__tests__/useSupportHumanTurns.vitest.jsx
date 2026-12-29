@@ -30,7 +30,7 @@ describe('useSupportHumanTurns', () => {
   });
 
   it.each([
-    ['the flag is off', () => apiFetch.mockResolvedValue(answer({ supportHumanTurns: false }))],
+    ['the capability is false', () => apiFetch.mockResolvedValue(answer({ supportHumanTurns: false }))],
     ['the core refuses', () => apiFetch.mockResolvedValue(answer({ supportHumanTurns: true }, false))],
     ['the request fails', () => apiFetch.mockRejectedValue(new Error('down'))],
   ])('stays off when %s', async (_name, arrange) => {

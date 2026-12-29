@@ -347,7 +347,7 @@ export function supportMode(capabilities) {
     ...(native && capabilities?.userFeatures === true ? { userFeatures: true } : {}),
     // ETP-6883: following up on the user's own tickets (my_tickets, add_to_ticket); only with the roadmap tool.
     ...(native && capabilities?.roadmapTool === true && capabilities?.ticketFollowup === true ? { ticketFollowup: true } : {}),
-    // `support-human-turns`: with a person on the case, each message is for them or for the AI (humanTurns.js).
+    // Human turns: with a person on the case, each message is for them or for the AI (humanTurns.js).
     ...(native && capabilities?.humanTurns === true ? { humanTurns: true } : {}),
   };
 }
@@ -560,7 +560,7 @@ export async function handleChat(req, res) {
       generate: args => sdkGenerate({ model: createOpenAICompatible(opencodeProviderOptions(opencodeSession)).chatModel(agentModelId({})) })(args),
     })
     : null);
-  // With `support-human-turns` it waits for the routing below, which may leave messages out of the chat.
+  // With human turns it waits for the routing below, which may leave messages out of the chat.
   const routesTurns = humanTurns && Boolean(cacheKey);
   let planPending = routesTurns ? null : startPlan();
   // Flag `support-prompt-cache`: the stable prefix of the request (tools and system prompt) is cached by the provider.
@@ -591,7 +591,7 @@ export async function handleChat(req, res) {
     trace('attachments', { files: attached.files.length, skipped: attached.skipped.map(s => s.reason) });
   }
 
-  // Flag `support-human-turns`: with a person on the case, the message is classified first; only what is for
+  // Human turns: with a person on the case, the message is classified first; only what is for
   // them goes to the case. `personCase` is set when the AI answers although a person follows the chat.
   let personCase = null;
   const sentChat = body.messages;

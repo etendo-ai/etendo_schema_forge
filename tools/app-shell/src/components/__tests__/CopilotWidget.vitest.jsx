@@ -431,7 +431,7 @@ describe('CopilotWidget — unified support (Epic ETP-3504)', () => {
   it.each([
     ['on', true, [true, false]],
     ['off', false, [false, false]],
-  ])('flag support-human-turns %s: what the case stored from the user is noted in the chat', (_name, on, expected) => {
+  ])('capability supportHumanTurns %s: what the case stored from the user is noted in the chat', (_name, on, expected) => {
     const caseId = '0F8FAD5BD9CB469FA16570867728950E';
     mockUnified = true;
     mockIsOpen = true;
