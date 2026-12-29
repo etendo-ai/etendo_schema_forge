@@ -1236,6 +1236,14 @@ function applyStructuredFieldErrors(body, ui, setFieldErrors, setSaveError) {
     return true;
 }
 
+// ETP-6921: a `duplicate_key` refusal that names its fields marks them inline. The toast and the
+// save error stay the backend's own translated message, so this only adds the field marks.
+function markDuplicateFields(body, ui, setFieldErrors) {
+    const fields = body?.error?.fields;
+    if (extractBackendErrorCode(body) !== 'duplicate_key' || !Array.isArray(fields) || fields.length === 0) return;
+    setFieldErrors(Object.fromEntries(fields.map((key) => [key, ui('fieldDuplicateValue')])));
+}
+
 export async function handleSaveErrorResponse(res, ui, setFieldErrors, setSaveError, onStaleRecord, record) {
     // ETP-3894: parse a structured MISSING_REQUIRED_FIELDS 400 from the backend so
     // the UI can highlight the missing fields. Falls back to the regular error
@@ -1298,6 +1306,7 @@ export async function handleSaveErrorResponse(res, ui, setFieldErrors, setSaveEr
         toast.error(msg, { duration: SAVE_FAILURE_TOAST_DURATION_MS });
         return;
     }
+    markDuplicateFields(structuredBody, ui, setFieldErrors);
     const msg = await extractErrorMessage(res, ui);
     setSaveError(msg);
     // ETP-5577 — a save refused for the document's period (GL_JOURNAL's trigger) offers the
@@ -2312,6 +2321,9 @@ export function useEntity(entity, childEntity, {
         setBlockingCondition(null);
         setSelected(row);
         setEditing(row ? { ...row } : null);
+        // ETP-6921: inline errors describe the values being replaced here (another record, or the
+        // autosave-on-blur revert of ETP-4670), so none may stay under the incoming ones.
+        setFieldErrors({});
         // `force` defaults to false — every pre-existing caller reselects a record to LOAD it
         // (mount, a list row click, a parent switching secondary tabs) and reusing a fresh cached
         // child list there is correct, not stale. A caller passes `force: true` when it just

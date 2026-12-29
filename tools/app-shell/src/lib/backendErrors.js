@@ -1742,6 +1742,19 @@ function matchAccountAlreadyExists(msg) {
   return { code };
 }
 
+// ChartOfAccountsPlacementSupport.java (com.etendoerp.go), ERR_NOT_PLACED and ERR_INVALID_PARENT.
+const ACCOUNT_NOT_PLACED_SUFFIX = ' was saved, but not under the selected parent account.';
+
+function matchAccountNotPlaced(msg) {
+  if (!msg.startsWith(ACCOUNT_ALREADY_EXISTS_PREFIX) || !msg.endsWith(ACCOUNT_NOT_PLACED_SUFFIX)) return null;
+  const code = msg.slice(ACCOUNT_ALREADY_EXISTS_PREFIX.length, -ACCOUNT_NOT_PLACED_SUFFIX.length);
+  return code ? { code } : null;
+}
+
+function matchAccountParentInvalid(msg) {
+  return msg === 'The selected parent account is not valid for this code.' ? {} : null;
+}
+
 // CashCloseSupport.java (com.etendoerp.go — ETP-4795), three cash-close rejections that embed a
 // dynamic value. Same plain-string-slicing rationale as the matchers above: no regex, so there is
 // no backtracking surface over the movement identifier (SonarQube javascript:S5852).
@@ -2151,6 +2164,8 @@ const PARAMETERIZED_MATCHERS = [
   [matchOrderNotFound, 'backendError.orderNotFound'],
   [matchShipmentNotFound, 'backendError.shipmentNotFound'],
   [matchAccountAlreadyExists, 'backendError.accountAlreadyExists'],
+  [matchAccountNotPlaced, 'backendError.accountNotPlaced'],
+  [matchAccountParentInvalid, 'backendError.accountParentInvalid'],
   [matchCashCloseNoConcept, 'backendError.cashCloseNoConcept'],
   [matchCashCloseBackdated, 'backendError.cashCloseDateBeforeLastClose'],
   [matchCashCloseLineInClosedPeriod, 'backendError.cashCloseLineInClosedPeriod'],
