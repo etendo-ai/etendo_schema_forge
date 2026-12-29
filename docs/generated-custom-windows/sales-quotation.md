@@ -637,7 +637,7 @@ configuration (`quotation` entity) withholds them with a reason, and `etendo_sch
 
 ## Line price rule for agents — ETP-6743
 
-`quotationLine` (`lines` in `decisions.json`) `unitPrice`, `listPrice` and `discount` carry the same `agentPrompt` as the sales order lines: a `unitPrice` sent alone over MCP is the form's Precio and the discount is applied on top. See [sales-order.md → Line price rule for agents](sales-order.md#line-price-rule-for-agents--etp-6743). No UI change.
+`quotationLine` (`lines` in `decisions.json`) `unitPrice`, `listPrice` and `discount` carry the same `agentPrompt` as the sales order lines: a `unitPrice` sent alone over MCP is the form's Precio and the discount is applied on top. Over MCP, a `discount` that contradicts the sent prices or, on a product change, the new tariff is refused with 422 `contradictoryLineDiscount` and the line is not saved (ETP-6940). See [sales-order.md → Line price rule for agents](sales-order.md#line-price-rule-for-agents--etp-6743). No UI change.
 
 ## Fiscal data step before the invoice is created — ETP-6179
 
