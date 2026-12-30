@@ -423,7 +423,8 @@ test.describe('Roles overview — click-through to filtered Users grid (ETP-4999
  * Intercepts the listmenu endpoint with a tree that carries
  * only the "user" window's id (108, per tools/app-shell/src/menu.json), so
  * every other AD-window-backed item (e.g. "Purchase Order", windowId 181)
- * must disappear from the rendered sidebar.
+ * must disappear from the rendered sidebar. Every visible Purchases item is
+ * window-backed, so the whole group goes with it.
  */
 
 async function installMenuTreeMock(page) {
@@ -453,14 +454,25 @@ test.describe('Role-filtered sidebar', () => {
     await login(page);
     await installMenuTreeMock(page);
     // useRoleMenu()'s effect only depends on `isAuthenticated`, so it already
-    // fired (and was served by login()'s generic /sws/** catch-all) during
+    // fired (and was aborted by login()'s generic /sws/** catch-all) during
     // login()'s own navigation. Reload to force a fresh mount/fetch that this
     // now-registered, higher-priority route is active for.
+    const listMenuResponse = page.waitForResponse(
+      (res) => res.url().includes('/sws/neo/listmenu') && res.status() === 200,
+      { timeout: 10_000 },
+    );
     await page.reload();
-    await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
+    await listMenuResponse;
   });
 
   test('hides menu items not present in the SFListMenu tree', async ({ page }) => {
+    // The granted item first: it proves the sidebar has rendered, so the absences below mean something.
+    // Hover, not click: the rail is collapsed, so hovering opens the group and a click can toggle it shut.
+    await page.getByTestId('menu-group-settings').hover();
+    await expect(page.getByTestId('menu-item-user')).toBeVisible();
+
+    // A group left with a single item renders it directly, without a header: check both.
+    await expect(page.getByTestId('menu-group-purchases')).toHaveCount(0);
     await expect(page.getByTestId('menu-item-purchase-order')).toHaveCount(0);
   });
 });
