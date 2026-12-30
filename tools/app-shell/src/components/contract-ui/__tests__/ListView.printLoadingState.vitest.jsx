@@ -73,6 +73,7 @@ vi.mock('@/components/layout/FavoritesContext', () => ({
   useFavorites: () => ({ favorites: [], toggleFavorite: vi.fn(), isFavorite: () => false }),
 }));
 
+vi.mock('../ListDownloadMenu.jsx', () => ({ default: () => null }));
 vi.mock('../ReportDrawer.jsx', () => ({ default: () => null }));
 
 // The mock's call count is the primary re-entrancy proof throughout this

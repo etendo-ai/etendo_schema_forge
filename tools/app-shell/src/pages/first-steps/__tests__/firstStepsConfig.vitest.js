@@ -34,7 +34,7 @@ const TRANSFER_DONE = { available: true, done: true };
 
 /**
  * Plan-aware helpers default to productive when the plan is absent, so
- * the calls below that pass no plan are asserting the full 7-step flag-off behaviour on purpose — that
+ * the calls below that pass no plan are asserting the full 7-step base catalogue on purpose — that
  * default is the documented fail-open direction, not an oversight.
  */
 
@@ -191,7 +191,7 @@ describe('the plan gate — a trial sees a shorter checklist', () => {
   });
 
   describe('the counters follow the visible list', () => {
-    it('counts 1/5 on a fresh trial and 1/7 on a flag-off productive tenant', () => {
+    it('counts 1/5 on a fresh trial and 1/7 on a productive tenant without the transfer row', () => {
       expect(countCompletedSteps([], FREE)).toBe(1);
       expect(firstStepsTotal(FREE)).toBe(5);
       expect(countCompletedSteps([], PLAN_PRODUCTIVE)).toBe(1);

@@ -1,25 +1,18 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useAuthOptional } from '@etendo-ai/app-shell-core/auth';
+import { useUI } from '@/i18n';
 import { buildLocationAddressLines } from '@/lib/locationAddress.js';
 import { computeDocumentTotals } from '@/lib/documentTotals';
 import { ORDER_LINE_CONFIG } from '@/hooks/useLineGrossAmount';
-import { getCurrencyFormatConfig } from '@/lib/currencyFormatConfig.js';
+import { requestDocumentPdf } from '@/lib/printables.js';
 import { loadDocTemplateConfig } from './docTemplateConfig.js';
-import { resolveDocumentTemplate, applyTemplateConfigData } from './documentTemplateVariants.js';
-import {
-  DOCUMENT_CSS,
-  DOCUMENT_TEMPLATE,
-  COMMERCIAL_LABEL_KEYS,
-  buildCommercialHelpers,
-  resolveLabelKeys,
-} from './printableSources.js';
+import { COMMERCIAL_LABEL_KEYS, resolveLabelKeys } from './printableSources.js';
 import {
   fetchJson,
   fetchAll,
   fetchOptionalJson,
   fetchLocationAddress,
   fetchImageDataUrl,
-  renderPdf,
-  renderHtml,
   usePdfGenerator,
 } from './pdfUtils.js';
 
@@ -182,34 +175,7 @@ export async function buildOrderData(spec, orderId, base, token, currencyData = 
 }
 
 // ---------------------------------------------------------------------------
-// Render via jsreport (delegates to shared renderPdf in pdfUtils.js)
-// ---------------------------------------------------------------------------
-export async function renderDocumentPdf(data, templateConfig = null) {
-  // Currency/amount formatting in DOCUMENT_TEMPLATE MUST go through the
-  // {{formatCurrency}} helper built by buildCommercialHelpers — never add a
-  // template-local formatter (see CLAUDE.md § Currency & Amount Formatting).
-  // rateDecimals is only meaningful when exchangeRate is present, but it's
-  // harmless to bake it into formatNumber's precision unconditionally.
-  // The server-side render (ETP-6013) fills the same helpers from the published
-  // manifest — see printableSources.js#buildCommercialHelpersTemplate.
-  const helpers = buildCommercialHelpers(data.rateDecimals, getCurrencyFormatConfig());
-  const { template, css } = resolveDocumentTemplate(templateConfig, DOCUMENT_TEMPLATE, DOCUMENT_CSS);
-  return renderPdf(template, css, helpers, applyTemplateConfigData(data, templateConfig));
-}
-
-export async function renderDocumentHtml(data, templateConfig = null) {
-  // HTML twin of renderDocumentPdf, for the list view's multi-document print (which
-  // concatenates markup before making one PDF). Keep the two in step: same helpers,
-  // same data shape — only the recipe differs.
-  const helpers = buildCommercialHelpers(data.rateDecimals, getCurrencyFormatConfig());
-  const { template, css } = resolveDocumentTemplate(templateConfig, DOCUMENT_TEMPLATE, DOCUMENT_CSS);
-  return renderHtml(template, css, helpers, applyTemplateConfigData(data, templateConfig));
-}
-
-// ---------------------------------------------------------------------------
-// Shared label builder — 20 common keys shared by all document PDF hooks.
-// Each hook passes only its 4-5 document-specific overrides.
-// ---------------------------------------------------------------------------
+// Resolve labels used by the printable contract.
 export function buildDocumentPdfLabels(ui, overrides) {
   // The key map lives in printableSources.js so the build can publish the same labels
   // for the server-side render (ETP-6013).
@@ -241,31 +207,35 @@ export function computeDiscountBreakdown(linesRaw, etgoTotalDiscount, getGrossLi
 
 // ---------------------------------------------------------------------------
 // Generic PDF hook — shared by all document-type hooks
-// labels are kept in a ref so they never re-trigger the effect on locale change
+// The server resolves record data and translated labels using the authenticated session.
 // ---------------------------------------------------------------------------
-export function useDocumentPdf(recordId, apiBaseUrl, token, buildDataFn, labels, cacheConfig, docType = null) {
-  const labelsRef = useRef(labels);
-  labelsRef.current = labels;
+export function useDocumentPdf(recordId, apiBaseUrl, token, docType, cacheConfig, showExchangeRate = false) {
+  const ui = useUI();
   // ETP-5988: the organization's saved template (undefined while it is being read, null when it has
   // none). It is read BEFORE generating so a document that has one never serves a cached PDF
   // (nothing a record edit does would invalidate it when only the configuration changed), while one
   // that has none keeps the cache config untouched. A type with no template concept (docType null)
   // is settled from the start.
-  const [templateConfig, setTemplateConfig] = useState(docType ? undefined : null);
-  const templateRef = useRef(null);
-  templateRef.current = templateConfig ?? null;
+  const authRevision = useAuthOptional()?.authRevision;
+  const request = useMemo(() => docType && recordId && apiBaseUrl
+    ? { docType, recordId, apiBaseUrl, token, authRevision }
+    : null, [docType, recordId, apiBaseUrl, token, authRevision]);
+  const [saved, setSaved] = useState(null);
   useEffect(() => {
-    if (!docType || !recordId || !apiBaseUrl) return undefined;
+    if (!request) {
+      setSaved(null);
+      return undefined;
+    }
     let cancelled = false;
-    setTemplateConfig(undefined);
-    // apiBaseUrl is the window's url; the configuration lives one segment up (as usePdfGenerator strips it).
-    loadDocTemplateConfig(docType, apiBaseUrl.replace(/\/[^/]+$/, ''), token)
-      .then((config) => { if (!cancelled) setTemplateConfig(config); });
+    const base = request.apiBaseUrl.replace(/\/[^/]+$/, '');
+    loadDocTemplateConfig(request.docType, base, request.token)
+      .then(config => { if (!cancelled) setSaved({ request, config }); });
     return () => { cancelled = true; };
-  }, [docType, recordId, apiBaseUrl, token]);
-  const settled = templateConfig !== undefined;
-  return usePdfGenerator(settled ? recordId : null, apiBaseUrl, token, async (id, base, tok) => {
-    const data = await buildDataFn(id, base, tok);
-    return renderDocumentPdf({ ...data, labels: labelsRef.current }, templateRef.current);
-  }, templateConfig ? null : cacheConfig);
+  }, [request]);
+  const pending = request && saved?.request !== request;
+  const settings = request && !pending ? saved.config : null;
+  const pdf = usePdfGenerator(pending ? null : recordId, apiBaseUrl, token, (id, _base, tok) =>
+    requestDocumentPdf(docType, [id], { settings, token: tok, translate: ui, showExchangeRate }),
+  settings ? null : cacheConfig);
+  return pending ? { ...pdf, loading: true } : pdf;
 }

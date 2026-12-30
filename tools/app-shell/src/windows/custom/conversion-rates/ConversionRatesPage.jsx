@@ -16,6 +16,9 @@ import { RefreshButton } from '@/components/contract-ui/RefreshButton.jsx';
 import { ListSortPopover } from '@/components/contract-ui/ListSortPopover.jsx';
 import { DeleteConfirmDialog } from '@/components/contract-ui/DeleteConfirmDialog.jsx';
 import ReportDrawer from '@/components/contract-ui/ReportDrawer.jsx';
+import ListDownloadMenu from '@/components/contract-ui/ListDownloadMenu.jsx';
+import { useListToolbarTabsFit } from '@/components/contract-ui/useListToolbarTabsFit.js';
+import { useIsPhoneViewport } from '@/hooks/useIsPhoneViewport.js';
 import { CurrencyRatesList } from './CurrencyRatesList.jsx';
 import { ManualRateDialog, DIALOG_MODES } from './ManualRateDialog.jsx';
 import {
@@ -202,6 +205,9 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
   const periodLabelFor = useMemo(() => periodLabelRenderer(ui), [ui]);
   const { locale } = useLocaleSwitch();
   const apiFetch = useApiFetch(apiBaseUrl);
+  const isPhone = useIsPhoneViewport();
+  // Export is always compact on a phone, so there is nothing to measure there.
+  const toolbarFit = useListToolbarTabsFit(false, { compactable: !isPhone });
   const orgIso = useCurrency();
   const orgCurrencyId = useCurrencyId();
   const orgName = useMemo(() => currencyDisplayName(orgIso, locale), [orgIso, locale]);
@@ -235,6 +241,8 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
   const [loading, setLoading] = useState(false);
   const [loaded, setLoaded] = useState(false);
   const [loadError, setLoadError] = useState(false);
+  // The criteria `rows` were read with: it differs from `criteria` from the very render a filter changes.
+  const [rowsCriteria, setRowsCriteria] = useState(null);
   const criteria = useMemo(() => buildHistoryCriteria({
     orgCurrencyId,
     currencyId: filters.currencyId,
@@ -253,7 +261,10 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
     setLoadError(false);
     try {
       const data = await fetchHistory(apiFetch, criteria, ctrl.signal);
-      if (historyAbort.current === ctrl) setRows(data);
+      if (historyAbort.current === ctrl) {
+        setRows(data);
+        setRowsCriteria(criteria);
+      }
     } catch (e) {
       if (e?.name !== 'AbortError' && historyAbort.current === ctrl) {
         setRows([]);
@@ -360,6 +371,9 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
     }
   }, [pendingDelete, apiFetch, ui, reloadAll]);
 
+  // Export saves what `rows` holds under the current filters' header, so the two have to match.
+  const rowsAreCurrent = rowsCriteria === criteria && !loading && !loadError;
+
   // ── Page meta / toolbar ─────────────────────────────────────────────────────
   useSetPageMeta({
     title,
@@ -395,8 +409,8 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-auto rounded-tl-2xl bg-card" data-testid="convrate-page">
       <div className="flex flex-col gap-5 px-4 pb-8 pt-3">
-        <div className="flex min-h-14 flex-wrap items-center justify-between gap-2 p-2" data-testid="convrate-toolbar">
-          <div className="flex flex-wrap items-center gap-2" data-testid="convrate-filters">
+        <div ref={toolbarFit.rowRef} className="flex min-h-14 flex-wrap items-center justify-between gap-2 p-2" data-testid="convrate-toolbar">
+          <div ref={toolbarFit.leftRef} className="flex flex-wrap items-center gap-2" data-testid="convrate-filters">
             <DistinctValuesFilter
               value={filters.currencyId}
               onChange={(v) => updateFilters({ currencyId: v || null })}
@@ -452,7 +466,10 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
               </>
             )}
           </div>
-          <div className="flex items-center gap-2">
+          <div
+            ref={toolbarFit.actionsRef}
+            className="flex items-center gap-2 max-md:min-w-0 max-md:max-w-full max-md:shrink max-md:flex-wrap"
+            data-testid="convrate-toolbar-actions">
             <Button
               type="button"
               variant="outline"
@@ -484,6 +501,17 @@ export default function ConversionRatesPage({ apiBaseUrl }) {
               data-testid="convrate-print">
               <PrinterIcon className="h-5 w-5" data-testid="PrinterIcon__convrate" />
             </Button>
+            <ListDownloadMenu
+              windowName="conversion-rates"
+              compact={isPhone || toolbarFit.compactActions}
+              disabled={!rowsAreCurrent}
+              title={title}
+              columns={printColumns}
+              getRows={() => buildPrintRows(entries, ui, zone)}
+              activeFilters={printFilters}
+              apiBaseUrl={apiBaseUrl}
+              entity="conversionRate"
+              data-testid="ListDownloadMenu__convrate" />
             <Button
               type="button"
               onClick={openNewCurrency}

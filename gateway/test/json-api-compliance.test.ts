@@ -78,6 +78,26 @@ test('every relationship carries type + id linkage to a resource that exists in 
   }
 });
 
+test('a child resource type is its URL: the parent and the path segment, in the document and in the 409', async () => {
+  const children = entities.filter(([, entity]) => entity.parent);
+  assert.ok(children.length > 0);
+  for (const [name, entity] of children) {
+    const { resource, pathSegment } = entity.parent;
+    assert.equal(name, `${resource}-${pathSegment}`);
+    const post = paths[`/api/v1/${resource}/{parentId}/${pathSegment}`].post;
+    const { type } = (post.requestBody!.content[MEDIA].schema.properties as any).data.properties;
+    assert.deepEqual(type.enum, [name]);
+    assert.equal(type.example, name, 'the request body example shows the type to send');
+    // The camelCase name of the NEO entity was the type before ETP-6837; there are no aliases.
+    const wrongType = `${resource}-${entity.entityName}` === name ? 'other' : `${resource}-${entity.entityName}`;
+    const controller = new PublicApiController(manifest, 'http://neo.local', (() => assert.fail('NEO must not be called')) as unknown as typeof fetch);
+    await assert.rejects(
+      () => controller.createChild(resource, 'p-1', pathSegment, { data: { type: wrongType, attributes: {} } }, { neoJwt: 'jwt' } as any),
+      (error: any) => error.getStatus() === 409 && error.message === `Resource type "${wrongType}" does not match "${name}"`,
+    );
+  }
+});
+
 test('the master foreign key of a child resource is never an attribute', () => {
   for (const [name, entity] of entities) {
     if (!entity.parent) continue;

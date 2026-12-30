@@ -38,20 +38,23 @@ export function computeListToolbarTabsInline({
 }
 
 /**
- * The element's natural (max-content) width, whatever its current box: a filter slot that
+ * The elements' natural (max-content) widths, whatever their current boxes: a filter slot that
  * grows (`flex-1`, `w-full`) or wraps its own content (`flex-wrap`, e.g. the chart of
- * accounts toolbar slot) reports its laid-out width, not what it needs on one line, so the
- * box is briefly sized to `max-content` and read. The inline style is restored before the
- * browser paints or delivers resize notifications, so nothing flickers and no observer fires.
+ * accounts toolbar slot) reports its laid-out width, not what it needs on one line, so each
+ * box is briefly sized to `max-content` and read. All styles are written before any width is
+ * read (one layout, not one per element), and restored before the browser paints or delivers
+ * resize notifications, so nothing flickers and no observer fires.
  */
-function naturalWidthOf(el) {
-  const saved = el.style.cssText;
-  el.style.width = 'max-content';
-  el.style.maxWidth = 'none';
-  el.style.flex = 'none';
-  const { width } = el.getBoundingClientRect();
-  el.style.cssText = saved;
-  return width;
+function naturalWidthsOf(elements) {
+  const saved = elements.map((el) => el.style.cssText);
+  elements.forEach((el) => {
+    el.style.width = 'max-content';
+    el.style.maxWidth = 'none';
+    el.style.flex = 'none';
+  });
+  const widths = elements.map((el) => el.getBoundingClientRect().width);
+  elements.forEach((el, i) => { el.style.cssText = saved[i]; });
+  return widths;
 }
 
 // The cluster's laid-out items: an element rendered with `display: contents` has no box of
@@ -64,49 +67,91 @@ function flexItemsOf(el) {
 const columnGapOf = (el) => Number.parseFloat(getComputedStyle(el).columnGap) || 0;
 const marginLeftOf = (el) => Number.parseFloat(getComputedStyle(el).marginLeft) || 0;
 
+// The part of the row its items can use.
+function contentWidthOf(el) {
+  const style = getComputedStyle(el);
+  const padding = (Number.parseFloat(style.paddingLeft) || 0) + (Number.parseFloat(style.paddingRight) || 0);
+  return el.getBoundingClientRect().width - padding;
+}
+
+/**
+ * Every width the fit needs, or null without a layout. An action draws its compact look only from
+ * its `data-toolbar-compact` attribute, which is taken off while measuring: the decision always
+ * uses the FULL width, so compacting cannot change it back (no oscillation). `tabsEl` is null without subset tabs.
+ */
+function measureToolbar({ rowEl, leftEl, actionsEl, tabsEl }) {
+  const available = contentWidthOf(rowEl);
+  if (available <= 0) return null;
+  const gaps = {
+    tabsGap: columnGapOf(rowEl),
+    leftGap: columnGapOf(leftEl),
+    groupGap: columnGapOf(rowEl) + marginLeftOf(actionsEl),
+  };
+  const items = flexItemsOf(leftEl);
+  const compacted = Array.from(actionsEl.querySelectorAll('[data-toolbar-compact]'));
+  const saved = compacted.map((el) => el.getAttribute('data-toolbar-compact'));
+  compacted.forEach((el) => el.removeAttribute('data-toolbar-compact'));
+  const [actions, ...widths] = naturalWidthsOf([actionsEl, ...items, ...(tabsEl ? [tabsEl] : [])]);
+  compacted.forEach((el, i) => el.setAttribute('data-toolbar-compact', saved[i]));
+  return {
+    ...gaps,
+    available,
+    actions,
+    leftItems: widths.slice(0, items.length),
+    tabs: tabsEl ? widths[items.length] : 0,
+  };
+}
+
 /**
  * Decides, by measurement, whether the list toolbar's subset tabs fit on the main row or
- * must move to a line of their own. Returns callback refs for the four elements it measures:
- *   rowRef     the main row (its width is the space available)
+ * must move to a line of their own, and whether the actions must take their compact look
+ * (`data-toolbar-compact`, ETP-6745). Returns callback refs for the elements it measures:
+ *   rowRef     the main row (its content width is the space available)
  *   leftRef    the filters cluster (its flex items are summed, each at its natural width)
  *   actionsRef the actions cluster
  *   tabsRef    the subset tabs — one element, moved by CSS, never remounted
  *
+ * `compactActions` is true only when the filters and the full actions do not fit on one line
+ * WITHOUT the tabs: the tabs move first.
+ *
  * Re-measures on any size change of those elements (ResizeObserver) and when a control is
  * added to or removed from the filters cluster, at any depth (MutationObserver). Without a
  * layout (hidden, not yet painted, jsdom) the available width is 0 and the current
- * placement is kept, so the default — tabs inline, a single row — stands.
+ * placement is kept, so the default — tabs inline, a single row, full labels — stands.
  *
  * @param {boolean} enabled  whether the window has subset tabs at all
+ * @param {object} [options]
+ * @param {boolean} [options.compactable]  whether the actions may become compact
+ * @param {boolean} [options.frozen]  keep the last decision while the actions are temporarily
+ *   different (rows selected hide Print), so nothing moves under the pointer; unfreezing
+ *   measures again before the browser paints
  */
-export function useListToolbarTabsFit(enabled) {
+export function useListToolbarTabsFit(enabled, { compactable = false, frozen = false } = {}) {
   const [tabsInline, setTabsInline] = useState(true);
+  const [compactActions, setCompactActions] = useState(false);
   const inlineRef = useRef(true);
+  const compactRef = useRef(false);
   const [rowEl, rowRef] = useState(null);
   const [leftEl, leftRef] = useState(null);
   const [actionsEl, actionsRef] = useState(null);
   const [tabsEl, tabsRef] = useState(null);
 
   useLayoutEffect(() => {
-    if (!enabled || !rowEl || !leftEl || !actionsEl || !tabsEl) return undefined;
+    const hasTargets = rowEl && leftEl && actionsEl && (!enabled || tabsEl);
+    if (frozen || !(enabled || compactable) || !hasTargets) return undefined;
 
     const measure = () => {
-      const available = rowEl.getBoundingClientRect().width;
-      if (available <= 0) return;
-      const next = computeListToolbarTabsInline({
-        available,
-        tabs: naturalWidthOf(tabsEl),
-        tabsGap: columnGapOf(rowEl),
-        leftItems: flexItemsOf(leftEl).map(naturalWidthOf),
-        leftGap: columnGapOf(leftEl),
-        groupGap: columnGapOf(rowEl) + marginLeftOf(actionsEl),
-        actions: naturalWidthOf(actionsEl),
-        wasInline: inlineRef.current,
-      });
-      if (next !== inlineRef.current) {
-        inlineRef.current = next;
-        setTabsInline(next);
+      const widths = measureToolbar({ rowEl, leftEl, actionsEl, tabsEl: enabled ? tabsEl : null });
+      if (!widths) return;
+      if (enabled) {
+        inlineRef.current = computeListToolbarTabsInline({ ...widths, wasInline: inlineRef.current });
+        setTabsInline(inlineRef.current);
       }
+      // Same fit and hysteresis, with no tabs on the row.
+      compactRef.current = compactable
+        && !(enabled && inlineRef.current)
+        && !computeListToolbarTabsInline({ ...widths, tabs: 0, tabsGap: 0, wasInline: !compactRef.current });
+      setCompactActions(compactRef.current);
     };
 
     measure();
@@ -122,7 +167,9 @@ export function useListToolbarTabsFit(enabled) {
     const resizeObserver = new ResizeObserver(schedule);
     const observeAll = () => {
       resizeObserver.disconnect();
-      [rowEl, actionsEl, tabsEl, ...flexItemsOf(leftEl)].forEach((el) => resizeObserver.observe(el));
+      [rowEl, actionsEl, tabsEl, ...flexItemsOf(leftEl)]
+        .filter(Boolean)
+        .forEach((el) => resizeObserver.observe(el));
     };
     observeAll();
     const mutationObserver = typeof MutationObserver === 'undefined'
@@ -137,7 +184,11 @@ export function useListToolbarTabsFit(enabled) {
       resizeObserver.disconnect();
       mutationObserver?.disconnect();
     };
-  }, [enabled, rowEl, leftEl, actionsEl, tabsEl]);
+  }, [enabled, compactable, frozen, rowEl, leftEl, actionsEl, tabsEl]);
 
-  return { tabsInline: enabled && tabsInline, rowRef, leftRef, actionsRef, tabsRef };
+  return {
+    tabsInline: enabled && tabsInline,
+    compactActions: compactable && compactActions,
+    rowRef, leftRef, actionsRef, tabsRef,
+  };
 }

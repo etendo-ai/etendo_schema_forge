@@ -2,8 +2,9 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
+const translate = vi.hoisted(() => key => key);
 vi.mock('@/i18n', () => ({
-  useUI: () => (key) => key,
+  useUI: () => translate,
 }));
 
 vi.mock('@/lib/useAnimatedOpen.js', () => ({
@@ -18,6 +19,7 @@ import DocumentPrintDrawer, { printDocuments } from '../DocumentPrintDrawer.jsx'
 describe('DocumentPrintDrawer', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    URL.revokeObjectURL = vi.fn();
     toast.error.mockClear();
   });
 
@@ -99,7 +101,8 @@ describe('DocumentPrintDrawer', () => {
       <DocumentPrintDrawer open={true} onClose={vi.fn()} windowName="order" documentIds={['d1']} token="tok" />,
     );
     await waitFor(() => {
-      expect(screen.getByText('Server Error')).toBeInTheDocument();
+      expect(screen.getByText('actionFailed')).toBeInTheDocument();
+      expect(screen.queryByText('Server Error')).toBeNull();
     });
   });
 
@@ -136,21 +139,21 @@ describe('DocumentPrintDrawer', () => {
     expect(screen.getByText('download')).toBeInTheDocument();
   });
 
-  // ETP-4728 — jsreport failures on the Download button must surface via
+  // ETP-4728 — the report service failures on the Download button must surface via
   // toast, not fail silently (previously: no content-type/status check, no
   // user-visible feedback beyond a bare "PDF generation failed").
-  describe('handleDownload — jsreport error handling (ETP-4728)', () => {
-    const mockFetchByUrl = (jsreportImpl) => {
-      vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
-        if (typeof url === 'string' && url.endsWith('/render')) {
+  describe('handleDownload — the report service error handling (ETP-4728)', () => {
+    const mockFetchByUrl = (pdfResponse) => {
+      vi.spyOn(globalThis, 'fetch').mockImplementation((url, options) => {
+        if (url.endsWith('/render') && JSON.parse(options.body).format === 'html') {
           return Promise.resolve({ ok: true, text: () => Promise.resolve('<html>Doc</html>') });
         }
-        if (url === '/jsreport/api/report') return jsreportImpl();
+        if (url.endsWith('/render') && JSON.parse(options.body).format === 'pdf') return pdfResponse();
         return Promise.resolve({ ok: true, text: () => Promise.resolve('') });
       });
     };
 
-    it('toasts a service-unavailable message when the jsreport fetch itself rejects (connection refused)', async () => {
+    it('toasts a service-unavailable message when the the report service fetch itself rejects (connection refused)', async () => {
       const user = userEvent.setup();
       mockFetchByUrl(() => Promise.reject(new TypeError('Failed to fetch')));
       render(
@@ -161,7 +164,7 @@ describe('DocumentPrintDrawer', () => {
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith('reportServiceUnavailable'));
     });
 
-    it('toasts a PDF-generation-failed message on a non-2xx jsreport response', async () => {
+    it('toasts a PDF-generation-failed message on a non-2xx the report service response', async () => {
       const user = userEvent.setup();
       mockFetchByUrl(() => Promise.resolve({ ok: false, status: 500, text: () => Promise.resolve('Internal Server Error') }));
       render(
@@ -172,7 +175,7 @@ describe('DocumentPrintDrawer', () => {
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith('pdfGenerationFailed'));
     });
 
-    it('toasts a PDF-generation-failed message when jsreport returns a non-PDF body', async () => {
+    it('toasts a PDF-generation-failed message when the report service returns a non-PDF body', async () => {
       const user = userEvent.setup();
       mockFetchByUrl(() => Promise.resolve({
         ok: true,
@@ -187,7 +190,7 @@ describe('DocumentPrintDrawer', () => {
       await waitFor(() => expect(toast.error).toHaveBeenCalledWith('pdfGenerationFailed'));
     });
 
-    it('downloads successfully when jsreport returns a real PDF', async () => {
+    it('downloads successfully when the report service returns a real PDF', async () => {
       const user = userEvent.setup();
       const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
       URL.createObjectURL = vi.fn(() => 'blob:generated');
@@ -209,8 +212,7 @@ describe('DocumentPrintDrawer', () => {
 
   // ETP-4728 (Hallazgo 2) — the drawer previously had no real print action,
   // only Download + a disabled "send by email" placeholder. This adds a
-  // working Imprimir button that reuses printDocuments() for the doc
-  // currently open in the drawer.
+  // working print button for the document currently open in the drawer.
   describe('handlePrint — Imprimir button (ETP-4728 Hallazgo 2)', () => {
     it('shows a print button', () => {
       vi.spyOn(globalThis, 'fetch').mockResolvedValue({
@@ -227,11 +229,11 @@ describe('DocumentPrintDrawer', () => {
       const user = userEvent.setup();
       URL.createObjectURL = vi.fn(() => 'blob:generated');
       const openSpy = vi.spyOn(window, 'open').mockReturnValue(null);
-      vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
-        if (typeof url === 'string' && url.endsWith('/render')) {
+      vi.spyOn(globalThis, 'fetch').mockImplementation((url, options) => {
+        if (url.endsWith('/render') && JSON.parse(options.body).format === 'html') {
           return Promise.resolve({ ok: true, text: () => Promise.resolve('<html>Doc</html>') });
         }
-        if (url === '/jsreport/api/report') {
+        if (url.endsWith('/render') && JSON.parse(options.body).format === 'pdf') {
           return Promise.resolve({
             ok: true,
             headers: { get: (h) => (h === 'content-type' ? 'application/pdf' : null) },
@@ -249,13 +251,13 @@ describe('DocumentPrintDrawer', () => {
       expect(toast.error).not.toHaveBeenCalled();
     });
 
-    it('toasts a service-unavailable message when jsreport is unreachable', async () => {
+    it('toasts a service-unavailable message when the report service is unreachable', async () => {
       const user = userEvent.setup();
-      vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
-        if (typeof url === 'string' && url.endsWith('/render')) {
+      vi.spyOn(globalThis, 'fetch').mockImplementation((url, options) => {
+        if (url.endsWith('/render') && JSON.parse(options.body).format === 'html') {
           return Promise.resolve({ ok: true, text: () => Promise.resolve('<html>Doc</html>') });
         }
-        if (url === '/jsreport/api/report') return Promise.reject(new TypeError('Failed to fetch'));
+        if (url.endsWith('/render') && JSON.parse(options.body).format === 'pdf') return Promise.reject(new TypeError('Failed to fetch'));
         return Promise.resolve({ ok: true, text: () => Promise.resolve('') });
       });
       render(
@@ -285,21 +287,22 @@ describe('DocumentPrintDrawer', () => {
 describe('printDocuments (ETP-4728)', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    URL.revokeObjectURL = vi.fn();
     toast.error.mockClear();
   });
 
-  const mockFetchByUrl = (jsreportImpl) => {
-    vi.spyOn(globalThis, 'fetch').mockImplementation((url) => {
-      if (typeof url === 'string' && url.endsWith('/render')) {
+  const mockFetchByUrl = (pdfResponse) => {
+    vi.spyOn(globalThis, 'fetch').mockImplementation((url, options) => {
+      if (url.endsWith('/render') && JSON.parse(options.body).format === 'html') {
         return Promise.resolve({ ok: true, text: () => Promise.resolve('<html>Doc</html>') });
       }
-      if (url === '/jsreport/api/report') return jsreportImpl();
+      if (url.endsWith('/render') && JSON.parse(options.body).format === 'pdf') return pdfResponse();
       return Promise.resolve({ ok: true, text: () => Promise.resolve('') });
     });
   };
 
   it('does nothing when token or documentIds are missing — inverted: the cookie carries the session', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue({ ok: false, status: 403 });
     await printDocuments('order', [], 'tok');
     await printDocuments('order', ['d1'], '');
     // ETP-4576 — inverted on purpose: under the cookie scheme the client holds no token,
@@ -308,7 +311,7 @@ describe('printDocuments (ETP-4728)', () => {
     expect(fetchSpy).toHaveBeenCalled();
   });
 
-  it('toasts a service-unavailable message when jsreport is unreachable, using the injected translator', async () => {
+  it('toasts a service-unavailable message when the report service is unreachable, using the injected translator', async () => {
     mockFetchByUrl(() => Promise.reject(new TypeError('Failed to fetch')));
     const translate = vi.fn((key) => `t:${key}`);
     await printDocuments('order', ['d1'], 'tok', translate);
@@ -319,6 +322,17 @@ describe('printDocuments (ETP-4728)', () => {
     mockFetchByUrl(() => Promise.reject(new TypeError('Failed to fetch')));
     await printDocuments('order', ['d1'], 'tok');
     expect(toast.error).toHaveBeenCalledWith('reportServiceUnavailable');
+  });
+
+  it('submits one authorized batch by ID and excludes drafts before calling the server', async () => {
+    URL.createObjectURL = vi.fn(() => 'blob:batch');
+    vi.spyOn(window, 'open').mockReturnValue(null);
+    const post = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response('%PDF', { headers: { 'Content-Type': 'application/pdf' } }));
+    await printDocuments('payment-in', ['p1', { id: 'draft', documentStatus: 'DR' }, 'p2'], '');
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(post.mock.calls[0][0]).toBe('/api/reports/print-payment-in/render');
+    expect(JSON.parse(post.mock.calls[0][1].body)).toEqual({ format: 'pdf', locale: expect.any(String), params: { documentIds: ['p1', 'p2'] } });
   });
 
   it('opens a print window on success', async () => {

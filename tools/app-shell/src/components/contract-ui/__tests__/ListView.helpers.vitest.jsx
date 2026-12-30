@@ -46,6 +46,7 @@ vi.mock('@etendo-ai/app-shell-core/lib/gridQuery.js', () => ({
   extractQueryParamConditions: noOpExtractQueryParamConditions,
 }));
 vi.mock('@/hooks/useWindowFilterPresets', () => ({ useWindowFilterPresets: () => ({ presets: [], savePreset: vi.fn(), deletePreset: vi.fn() }) }));
+vi.mock('../ListDownloadMenu.jsx', () => ({ default: () => null }));
 vi.mock('../ReportDrawer.jsx', () => ({ default: () => null }));
 vi.mock('../DocumentPrintDrawer.jsx', () => ({ default: () => null, printDocuments: vi.fn() }));
 vi.mock('../SendDocumentModal.jsx', () => ({ default: () => null }));

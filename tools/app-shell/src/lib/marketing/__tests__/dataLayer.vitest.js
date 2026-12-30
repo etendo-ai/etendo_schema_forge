@@ -53,6 +53,20 @@ describe('sign-up and login', () => {
     ]);
   });
 
+  // ETP-6782: registering answers "check your inbox" for a new and for a taken address alike, so
+  // the browser reports the submitted registration as the sign-up; it has no account id to identify.
+  it('reports an accepted email registration as a sign-up, without identifying anyone', () => {
+    const win = gtmWindow();
+    pushOnboardingEvent('onboarding_register_check_email', { action: 'register', accountId: ACCOUNT_ID }, win);
+    expect(events(win)).toEqual([{ event: 'sign_up', method: 'email' }]);
+  });
+
+  it('pushes nothing for the accepted registration where GTM is not loaded', () => {
+    const win = { dataLayer: [] };
+    pushOnboardingEvent('onboarding_register_check_email', { action: 'register' }, win);
+    expect(win.dataLayer).toEqual([]);
+  });
+
   it('tells a Google sign-up from a Google login by whether the sign-in created the account', () => {
     const win = gtmWindow();
     pushOnboardingEvent('onboarding_auth_succeeded', { action: 'sso', provider: 'google', accountCreated: true }, win);

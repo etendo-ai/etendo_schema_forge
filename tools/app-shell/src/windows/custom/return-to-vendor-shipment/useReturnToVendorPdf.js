@@ -1,34 +1,17 @@
 import { useUI } from '@/i18n';
+import { requestDocumentPdf } from '@/lib/printables.js';
 import {
-  RETURN_DOC_HELPERS,
-  COMMON_PDF_CSS,
-  MOVEMENT_TEMPLATE_OPEN,
-  MOVEMENT_TEMPLATE_HEADER,
-  MOVEMENT_TEMPLATE_PARTIES,
-  MOVEMENT_TEMPLATE_SIGNATURE,
-  MOVEMENT_TEMPLATE_NOTES,
-  MOVEMENT_TEMPLATE_FOOTER,
   fetchJson,
   fetchAll,
   fetchOptionalJson,
   fetchLocationAddress,
   fetchImageDataUrl,
   buildLocationAddressLines,
-  renderPdf,
-  renderHtml,
   usePdfGenerator,
   buildReturnDocCommonFields,
   sortLinesByLineNo,
 } from '../shared/pdfUtils.js';
-import { RETURN_TO_VENDOR_TEMPLATE_BODY, RETURN_TO_VENDOR_PDF_LABEL_KEYS, resolveLabelKeys } from '../shared/printableSources.js';
-
-const TEMPLATE = MOVEMENT_TEMPLATE_OPEN
-+ MOVEMENT_TEMPLATE_HEADER
-+ MOVEMENT_TEMPLATE_PARTIES
-+ RETURN_TO_VENDOR_TEMPLATE_BODY
-+ MOVEMENT_TEMPLATE_SIGNATURE
-+ MOVEMENT_TEMPLATE_NOTES
-+ MOVEMENT_TEMPLATE_FOOTER;
+import { RETURN_TO_VENDOR_PDF_LABEL_KEYS, resolveLabelKeys } from '../shared/printableSources.js';
 
 export async function buildReturnToVendorData(shipmentId, base, token) {
   const [header, linesRaw, session] = await Promise.all([
@@ -67,10 +50,8 @@ export async function buildReturnToVendorData(shipmentId, base, token) {
 
 export function useReturnToVendorPdf(shipmentId, apiBaseUrl, token, cacheConfig = null) {
   const ui = useUI();
-  return usePdfGenerator(shipmentId, apiBaseUrl, token, (id, base, tok) => {
-    const labels = getReturnToVendorPdfLabels(ui);
-    return buildReturnToVendorData(id, base, tok).then((data) => renderPdf(TEMPLATE, COMMON_PDF_CSS, RETURN_DOC_HELPERS, { ...data, labels }));
-  }, cacheConfig);
+  return usePdfGenerator(shipmentId, apiBaseUrl, token, (id, _base, tok) =>
+    requestDocumentPdf('return-to-vendor-shipment', [id], { token: tok, translate: ui }), cacheConfig);
 }
 
 export function getReturnToVendorPdfLabels(ui) {
@@ -79,26 +60,7 @@ export function getReturnToVendorPdfLabels(ui) {
   return resolveLabelKeys(ui, RETURN_TO_VENDOR_PDF_LABEL_KEYS);
 }
 
-/**
- * The movement document as a PDF, outside React — used by the print flow via
- * `documentPdfRegistry.js`. These documents deliberately do NOT use the commercial
- * DOCUMENT_TEMPLATE: they carry quantities and a receiver signature, not prices and
- * totals. See `docs/document-printables.md`.
- *
- * @param {string} recordId
- * @param {string} apiBaseUrl  full base, as the hook receives it
- * @param {string} token
- * @param {object} labels      from getReturnToVendorPdfLabels(ui)
- */
-export async function generateReturnToVendorPdf(recordId, apiBaseUrl, token, labels) {
-  const base = apiBaseUrl.replace(/\/[^/]+$/, '');
-  const data = await buildReturnToVendorData(recordId, base, token);
-  return renderPdf(TEMPLATE, COMMON_PDF_CSS, RETURN_DOC_HELPERS, { ...data, labels });
-}
-
-/** HTML twin of generateReturnToVendorPdf, for the list view's multi-document print. */
-export async function generateReturnToVendorHtml(recordId, apiBaseUrl, token, labels) {
-  const base = apiBaseUrl.replace(/\/[^/]+$/, '');
-  const data = await buildReturnToVendorData(recordId, base, token);
-  return renderHtml(TEMPLATE, COMMON_PDF_CSS, RETURN_DOC_HELPERS, { ...data, labels });
+/** A hook-free download uses the same server-side printable as the preview. */
+export function generateReturnToVendorPdf(recordId, _apiBaseUrl, token) {
+  return requestDocumentPdf('return-to-vendor-shipment', [recordId], { token });
 }

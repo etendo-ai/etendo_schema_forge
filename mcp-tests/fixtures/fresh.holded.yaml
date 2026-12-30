@@ -23,7 +23,12 @@ documents:
   - { name: credit-notes,     tool: list_credit_notes,     args: { limit: 200 } }
   - { name: purchases,        tool: list_purchases,        args: { limit: 200 } }
   - { name: purchase-refunds, tool: list_purchase_refunds, args: { limit: 200 } }
-  - { name: payments,         tool: list_payments,         args: { limit: 200 } }
+  # A transfer between own accounts has no contact and no room for a marker: its two payments (one
+  # per account, same document_id) are the harness's when either account carries the marker.
+  - name: payments
+    tool: list_payments
+    args: { limit: 200 }
+    via: { field: bank_account_id, group: document_id, tool: list_banking_accounts }
   - { name: sales-receipts,   tool: list_sales_receipts,   args: { limit: 200 } }
   - { name: receipt-notes,    tool: list_receipt_notes,    args: { limit: 200 } }
   - { name: remittances,      tool: list_remittances,      args: { limit: 200 } }

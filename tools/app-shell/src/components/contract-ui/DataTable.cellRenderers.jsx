@@ -12,6 +12,10 @@ import { resolveColumnLabel } from '@/lib/resolveColumnLabel.js';
 import { getStatusDotColor, statusLabel } from '@/lib/statusBadge.js';
 import { resolveStatusTone } from '@/lib/statusToneOverride.js';
 import {
+  booleanBadgeLabels, createGridDateFormatter, enumCellText, formatDateCellText, isFalsyBoolean, isTruthyBoolean,
+  postedBadgeLabel,
+} from '@/lib/gridCellText.js';
+import {
   resolvePostedStatus, postedStatusLabel, postedStatusTone, isPostedStatusColumn, isPostedBooleanValue,
 } from '@/lib/postedStatus.js';
 
@@ -24,14 +28,6 @@ function getDateDotColor(dateValue) {
   d.setHours(0, 0, 0, 0);
   if (d.getTime() === today.getTime()) return null;
   return d > today ? 'bg-status-success' : 'bg-destructive';
-}
-
-function isTruthyBoolean(value) {
-  return value === true || value === 'Y' || value === 'true';
-}
-
-function isFalsyBoolean(value) {
-  return value === false || value === 'N' || value === 'false';
 }
 
 function renderBooleanFallback(val, ui) {
@@ -64,33 +60,14 @@ function renderColoredBooleanBadge(col, val, trueLabel, falseLabel) {
   return null;
 }
 
-function parseDateValue(raw) {
-  if (!raw) return null;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
-    return new Date(raw + 'T00:00:00');
-  }
-  return new Date(raw);
-}
-
 function formatDateCellDisplay(row, col, dateFormatter) {
   const raw = row[col.key];
-  const parsed = parseDateValue(raw);
-  const formatted = parsed && !Number.isNaN(parsed) ? dateFormatter.format(parsed) : '\u2014';
   const dotColor = col.dot === false ? null : getDateDotColor(raw);
-  return { formatted, dotColor };
-}
-
-function createBadgeLabelResolver(locale) {
-  return (raw, fallback) => {
-    if (raw && typeof raw === 'object') return raw[locale] ?? raw.en_US ?? fallback;
-    return raw ?? fallback;
-  };
+  return { formatted: formatDateCellText(raw, dateFormatter), dotColor };
 }
 
 function renderBooleanBadgeCell(locale, col, ui, val) {
-  const resolveBadgeLabel = createBadgeLabelResolver(locale);
-  const trueLabel = resolveBadgeLabel(col.badgeLabels?.true, ui('statusComplete'));
-  const falseLabel = resolveBadgeLabel(col.badgeLabels?.false, ui('statusInProcess'));
+  const { trueLabel, falseLabel } = booleanBadgeLabels(col, locale, ui);
   if (col.badgeColors) {
     return renderColoredBooleanBadge(col, val, trueLabel, falseLabel);
   }
@@ -108,11 +85,8 @@ function renderPostedStatusCell(locale, col, ui, val) {
     return <StatusTag status={posted.rawLabel} tone={posted.tone} label={postedStatusLabel(posted, ui)} data-testid="StatusTag__eb5261" />;
   }
   if (!col.badge || !isPostedBooleanValue(val)) return null;
-  const resolveBadgeLabel = createBadgeLabelResolver(locale);
   const isTrue = isTruthyBoolean(val);
-  const label = isTrue
-    ? resolveBadgeLabel(col.badgeLabels?.true, ui('postedStatus'))
-    : resolveBadgeLabel(col.badgeLabels?.false, ui('notPostedStatus'));
+  const label = postedBadgeLabel(val, col, locale, ui);
   return <StatusTag status={isTrue ? 'Y' : 'N'} tone={postedStatusTone(val)} label={label} data-testid="StatusTag__eb5261" />;
 }
 
@@ -126,7 +100,7 @@ function isFirstVisibleStringColumn(col, visibleColumns) {
 
 export function renderEnumCell({ rawValue, tMenu, col }) {
   const raw = rawValue;
-  const label = tMenu(col.enumLabels?.[raw] ?? raw);
+  const label = enumCellText(raw, col, tMenu);
   if (col.display === 'dot') {
     const dotColor = getStatusDotColor(raw);
     return (
@@ -142,6 +116,8 @@ export function renderEnumCell({ rawValue, tMenu, col }) {
   }
   return <span>{label}</span>;
 }
+
+export { createGridDateFormatter };
 
 export function renderStatusCell({ row, col, dictionary, ui }) {
   const raw = row[col.key];

@@ -1,10 +1,10 @@
 // @covers tools/app-shell/src/components/contract-ui/ListView.jsx
 // @covers tools/app-shell/src/components/custom-fields/customFieldColumns.js
-import { act, render, screen } from '@testing-library/react';
+import { act, render } from '@testing-library/react';
 
 /**
  * Custom fields as list columns: the gates, the first request carrying a restored custom-field filter or sort,
- * the recovery from a refusal of it, the cleanup of stale references, the OR notice and the print drawer.
+ * the recovery from a refusal of it, the cleanup of stale references, the OR junction and the print drawer.
  *
  * Unlike the other ListView suites this one keeps the real `gridQuery` (the `attrFilters` param is built by
  * `extractQueryParamConditions` + `mergeAttrFilterSegments`) and drives a stateful `useEntity` fake, so it records
@@ -28,6 +28,7 @@ const state = vi.hoisted(() => ({
   filterBarColumns: null,
   filterBarProps: null,
   respond: null,
+  savedPresets: {},
 }));
 
 vi.mock('@/lib/flags', () => ({
@@ -101,6 +102,17 @@ vi.mock('@/hooks/useEntity', async () => {
         ? `${options.tieBreakSortColumn}:${options.tieBreakSortDirection}`
         : `${sortColumn}:${sortDirection}`;
       state.hook = {
+        // The sort params as the real hook composes them: a custom field travels as attrSortDef/attrSortDir.
+        buildListQuery: () => {
+          const query = new URLSearchParams(options.trailingFilter ?? '');
+          if (sortDef?.attrSortDef) {
+            query.append('attrSortDef', sortDef.attrSortDef);
+            query.append('attrSortDir', sortDirection);
+          } else if (!sortColumn?.startsWith('cf:')) {
+            query.append('_sortBy', `${sortColumn} ${sortDirection}`);
+          }
+          return query;
+        },
         items: [],
         loading: false,
         loadingMore: false,
@@ -130,6 +142,7 @@ vi.mock('@/components/layout/PageMetaContext', () => ({ useSetPageMeta: vi.fn() 
 vi.mock('@/components/layout/FavoritesContext', () => ({
   useFavorites: () => ({ favorites: [], toggleFavorite: vi.fn(), isFavorite: () => false }),
 }));
+vi.mock('../ListDownloadMenu.jsx', () => ({ default: () => null }));
 vi.mock('../ReportDrawer.jsx', () => ({
   default: (props) => {
     state.reportProps = props;
@@ -144,9 +157,23 @@ vi.mock('../ListFilterBar.jsx', () => ({
     return <div data-testid="list-filter-bar" />;
   },
 }));
-vi.mock('@/hooks/useWindowFilterPresets', () => ({
-  useWindowFilterPresets: () => ({ presets: {}, savePreset: vi.fn(), deletePreset: vi.fn() }),
-}));
+vi.mock('@/hooks/useWindowFilterPresets', async () => {
+  const { useState } = await import('react');
+  return {
+    useWindowFilterPresets: () => {
+      const [presets, setPresets] = useState({});
+      return {
+        presets,
+        // Stored through JSON, as the backend does.
+        savePreset: (name, preset) => {
+          state.savedPresets[name] = JSON.parse(JSON.stringify(preset));
+          setPresets({ ...state.savedPresets });
+        },
+        deletePreset: vi.fn(),
+      };
+    },
+  };
+});
 
 import { ListView } from '../ListView.jsx';
 import { DataTable } from '../DataTable.jsx';
@@ -189,6 +216,7 @@ function attrFiltersOf(trailingFilter) {
   if (!trailingFilter) return [];
   return new URLSearchParams(trailingFilter).getAll('attrFilters').map((value) => JSON.parse(value));
 }
+const criteriaOf = (trailingFilter) => JSON.parse(new URLSearchParams(trailingFilter ?? '').get('criteria') ?? 'null');
 const lastCall = () => state.calls.at(-1);
 const extraKeys = () => (state.tableProps.gridView?.extraColumns ?? []).map((c) => c.key);
 
@@ -214,6 +242,7 @@ beforeEach(() => {
     filterBarColumns: null,
     filterBarProps: null,
     respond: null,
+    savedPresets: {},
     refresh: vi.fn(),
   });
 });
@@ -310,7 +339,7 @@ describe('ListView — custom-field columns', () => {
 
     it('sends every custom-field condition in ONE attrFilters param', () => {
       state.restored = restoredState({
-        advancedFilter: { rowOperator: 'and', conditions: [cfCondition('cf:A', 'red'), cfCondition('cf:B', '3')] },
+        advancedFilter: { rowOperator: 'and', conditions: [cfCondition('cf:A', 'red'), { field: 'cf:B', operator: 'equals', value: '3' }] },
       });
       renderList();
 
@@ -444,32 +473,110 @@ describe('ListView — custom-field columns', () => {
     });
   });
 
-  describe('OR notice', () => {
-    it('says the custom-field condition is still ANDed when an OR filter holds one', () => {
-      state.meta = metaWith(DEFINITIONS);
-      state.restored = restoredState({ advancedFilter: { rowOperator: 'or', conditions: [plainCondition, cfCondition('cf:A')] } });
-      renderList();
+  describe('OR junction', () => {
+    const nativeLeaf = expect.objectContaining({ fieldName: 'name', operator: 'iContains', value: 'n' });
+    const cfLeaf = (definitionId, rest) => ({ attrFilter: { definitionId, operator: 'iContains', ...rest } });
+    const orBlock = (...criteria) => [{ _constructor: 'AdvancedCriteria', operator: 'or', criteria }];
+    const applyFilter = (advancedFilter) => act(() => state.filterBarProps.onAdvancedFilterChange(advancedFilter));
 
-      expect(screen.getByTestId('list-custom-fields-and-only')).toHaveTextContent('customFieldsFilterAlwaysAnd');
-      expect(screen.getByTestId('list-custom-fields-and-only')).toHaveAttribute('role', 'status');
-      // Applied as is, never dropped.
-      expect(attrFiltersOf(lastCall().trailingFilter)).toHaveLength(1);
+    it('sends a restored OR filter in the FIRST request, as a criteria leaf and with no attrFilters', () => {
+      state.restored = restoredState({
+        advancedFilter: { rowOperator: 'or', conditions: [plainCondition, cfCondition('cf:A', 'red')] },
+      });
+      const { rerenderSame } = renderList();
+
+      const first = state.calls[0];
+      expect(criteriaOf(first.trailingFilter)).toEqual(orBlock(nativeLeaf, cfLeaf('A', { value: 'red' })));
+      expect(attrFiltersOf(first.trailingFilter)).toEqual([]);
+
+      state.meta = metaWith(DEFINITIONS);
+      rerenderSame();
+      // Never an unfiltered request, before or after the definitions arrive.
+      expect(new Set(state.calls.map((call) => call.trailingFilter))).toEqual(new Set([first.trailingFilter]));
     });
 
-    it('stays hidden for an AND filter or an OR filter without a custom-field condition', () => {
+    it('keeps an AND filter as before: the custom condition in attrFilters, only the native one in criteria', () => {
       state.meta = metaWith(DEFINITIONS);
-      state.restored = restoredState({ advancedFilter: { rowOperator: 'and', conditions: [plainCondition, cfCondition('cf:A')] } });
-      const { unmount } = renderList();
-      expect(screen.queryByTestId('list-custom-fields-and-only')).not.toBeInTheDocument();
-      unmount();
-
-      state.restored = restoredState({ advancedFilter: { rowOperator: 'or', conditions: [plainCondition, plainCondition] } });
       renderList();
-      expect(screen.queryByTestId('list-custom-fields-and-only')).not.toBeInTheDocument();
+      applyFilter({ rowOperator: 'and', conditions: [plainCondition, cfCondition('cf:A', 'red')] });
+
+      expect(criteriaOf(lastCall().trailingFilter)).toEqual([nativeLeaf]);
+      expect(attrFiltersOf(lastCall().trailingFilter)).toEqual([
+        [{ definitionId: 'A', operator: 'iContains', value: 'red' }],
+      ]);
+    });
+
+    it('carries between, isNull and list values inside the OR leaves', () => {
+      state.meta = metaWith([
+        ...DEFINITIONS,
+        { id: 'D', dataType: 'D', name: 'Due' },
+        { id: 'L', dataType: 'L', name: 'Size', options: [{ value: 'S' }, { value: 'M' }] },
+      ]);
+      renderList();
+      applyFilter({
+        rowOperator: 'or',
+        conditions: [
+          { field: 'cf:D', operator: 'between', value: ['2026-01-01', '2026-02-01'] },
+          { field: 'cf:B', operator: 'isNull', value: null },
+          { field: 'cf:L', operator: 'equals', value: ['S', 'M'] },
+        ],
+      });
+
+      expect(criteriaOf(lastCall().trailingFilter)).toEqual(orBlock(
+        { attrFilter: { definitionId: 'D', operator: 'between', start: '2026-01-01', end: '2026-02-01' } },
+        { attrFilter: { definitionId: 'B', operator: 'isNull' } },
+        { attrFilter: { definitionId: 'L', operator: 'equals', value: ['S', 'M'] } },
+      ));
+      expect(attrFiltersOf(lastCall().trailingFilter)).toEqual([]);
+    });
+
+    it('saves an OR preset with a custom field and applies it again as a real OR', () => {
+      state.meta = metaWith(DEFINITIONS);
+      renderList();
+      const draft = { rowOperator: 'or', conditions: [plainCondition, cfCondition('cf:A', 'red')] };
+      applyFilter(draft);
+      const applied = lastCall().trailingFilter;
+
+      act(() => state.filterBarProps.onSavePreset('mine', draft));
+      expect(state.savedPresets.mine.advancedFilter).toEqual(draft);
+
+      applyFilter(null);
+      expect(lastCall().trailingFilter ?? null).toBeNull();
+
+      act(() => state.filterBarProps.onApplyPreset('mine'));
+      expect(lastCall().trailingFilter).toBe(applied);
+      expect(criteriaOf(applied)).toEqual(orBlock(nativeLeaf, cfLeaf('A', { value: 'red' })));
+      expect(attrFiltersOf(applied)).toEqual([]);
+    });
+
+    it('after a refusal (400) of a restored OR filter, reloads with the native condition alone', () => {
+      state.restored = restoredState({
+        advancedFilter: { rowOperator: 'or', conditions: [plainCondition, cfCondition('cf:A')] },
+      });
+      const { rerenderSame } = renderList();
+
+      state.listError = 400;
+      rerenderSame();
+      rerenderSame();
+
+      expect(criteriaOf(lastCall().trailingFilter)).toEqual([nativeLeaf]);
+      expect(new Set(state.calls.map((call) => call.trailingFilter)).size).toBe(2);
     });
   });
 
   describe('print drawer', () => {
+    it('gets the query of the list, with the active custom-field filter', () => {
+      state.meta = metaWith(DEFINITIONS);
+      state.restored = restoredState({
+        advancedFilter: { rowOperator: 'and', conditions: [cfCondition('cf:A', 'red')] },
+      });
+      renderList();
+
+      expect(attrFiltersOf(state.reportProps.buildListQuery().toString())).toEqual([
+        [{ definitionId: 'A', operator: 'iContains', value: 'red' }],
+      ]);
+    });
+
     it('gets no custom-field column', () => {
       state.meta = metaWith(DEFINITIONS);
       renderList();
@@ -477,22 +584,20 @@ describe('ListView — custom-field columns', () => {
       expect(state.reportProps.columns.map((c) => c.key)).toEqual(['documentNo', 'name']);
     });
 
-    it('falls back to the window sort when the list is sorted by a custom field', () => {
+    it('gets the custom-field sort in the list query', () => {
       state.meta = metaWith(DEFINITIONS);
       state.restored = restoredState({ sortColumn: 'cf:A', sortDirection: 'asc' });
-      renderList({ listSortBy: 'documentNo asc' });
+      renderList();
 
-      expect(state.hook.sortColumn).toBe('cf:A');
-      expect(state.reportProps.sortColumn).toBe('documentNo');
-      expect(state.reportProps.sortDirection).toBe('asc');
+      const query = state.reportProps.buildListQuery();
+      expect([query.get('attrSortDef'), query.get('attrSortDir')]).toEqual(['A', 'asc']);
     });
 
-    it('keeps a plain sort as is', () => {
+    it('gets a plain sort in the list query', () => {
       state.restored = restoredState({ sortColumn: 'name', sortDirection: 'desc' });
       renderList({ listSortBy: 'documentNo asc' });
 
-      expect(state.reportProps.sortColumn).toBe('name');
-      expect(state.reportProps.sortDirection).toBe('desc');
+      expect(state.reportProps.buildListQuery().get('_sortBy')).toBe('name desc');
     });
   });
 

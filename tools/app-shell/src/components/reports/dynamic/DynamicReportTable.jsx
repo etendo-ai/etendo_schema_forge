@@ -184,7 +184,7 @@ function cellOpener({ row, group, which, explainable, drillable, mode, onOpenRes
   if (!drillable) return null;
   // ETP-6083: a ledger holds posted lines only; a folded row that includes a calculated result is compared without it.
   const calculated = foldedCalculated(row, group.pos, which, mode);
-  return (amount) => onOpenLedger(row, range, calculated ? amount - calculated : amount, calculated);
+  return (amount) => onOpenLedger(row, range, calculated ? amount - calculated : amount, calculated, which === 'compared');
 }
 
 /**
@@ -281,7 +281,7 @@ export default function DynamicReportTable({ rows, groups, mode, expanded, onTog
                       drillable={drillable || explainable}
                       subtree={open && Boolean(row.foldedRange)}
                       name={name}
-                      onOpenLedger={explainable ? () => opener(groups.find((g) => g.pos === 0), 'current')(row.amount) : onOpenLedger && (() => { const calc = foldedCalculated(row, 0, 'current', mode); onOpenLedger(row, null, row.amount - calc, calc); })}
+                      onOpenLedger={explainable ? () => onOpenResult(row, { pos: 0, which: 'current', range: groups.find((g) => g.pos === 0)?.current ?? null, amount: row.amount, mode }) : onOpenLedger && (() => { const calc = foldedCalculated(row, 0, 'current', mode); onOpenLedger(row, null, row.amount - calc, calc); })}
                       data-testid="RowName__2e8fe9" />
                   </div>
                 </td>

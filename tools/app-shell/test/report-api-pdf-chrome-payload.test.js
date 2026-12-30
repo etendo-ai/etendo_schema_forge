@@ -1,3 +1,4 @@
+// @covers tools/app-shell/vite-plugins/report-api.js
 /**
  * ETP-5013 — every PDF gets page numbers via jsreport's `chrome-pdf` recipe.
  *
@@ -41,7 +42,9 @@ const REPORT_ID = 'tax-report';
 
 function loadMiddleware() {
   let handler;
-  reportApiPlugin().configureServer({ middlewares: { use: (fn) => { handler = fn; } } });
+  reportApiPlugin({
+    jsreportUrl: 'http://jsreport:5488', jsreportUsername: 'service', jsreportPassword: 'fixture',
+  }).configureServer({ middlewares: { use: (fn) => { handler = fn; } } });
   return handler;
 }
 
@@ -93,7 +96,7 @@ function stubFetch() {
         ok: true,
         status: 200,
         headers: { get: () => 'application/pdf' },
-        arrayBuffer: async () => new ArrayBuffer(0),
+        arrayBuffer: async () => Buffer.from('%PDF-fixture'),
         text: async () => '',
       };
     }

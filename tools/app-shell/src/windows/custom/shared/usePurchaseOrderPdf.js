@@ -1,6 +1,4 @@
-import { useCallback } from 'react';
-import { useUI } from '@/i18n';
-import { buildOrderData, buildDocumentPdfLabels, useDocumentPdf } from './documentPdf.js';
+import { buildDocumentPdfLabels, useDocumentPdf } from './documentPdf.js';
 import { PURCHASE_ORDER_PDF_LABEL_KEYS, resolveLabelKeys } from './printableSources.js';
 
 /**
@@ -17,12 +15,5 @@ export function buildPurchaseOrderPdfLabels(ui) {
 }
 
 export function usePurchaseOrderPdf(orderId, apiBaseUrl, token, currencyData = null, cacheConfig = null) {
-  const ui = useUI();
-  const labels = buildPurchaseOrderPdfLabels(ui);
-  const buildPurchaseOrderData = useCallback(
-    (recordId, base, tk) => buildOrderData('purchase-order', recordId, base, tk, currencyData),
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-    [currencyData?.exchangeRate, currencyData?.orgCurrencyCode],
-  );
-  return useDocumentPdf(orderId, apiBaseUrl, token, buildPurchaseOrderData, labels, cacheConfig, 'purchase-order');
+  return useDocumentPdf(orderId, apiBaseUrl, token, 'purchase-order', cacheConfig, Boolean(currencyData?.exchangeRate));
 }

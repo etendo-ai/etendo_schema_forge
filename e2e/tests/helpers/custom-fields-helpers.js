@@ -78,6 +78,11 @@ export async function readCustomFieldGrid(page, target, { filters = [], sortDef,
   return rowsOf(body).map((row) => row.id);
 }
 
+/** Drops a saved advanced-filter preset of a window (presets are per user and outlive the run). */
+export async function deleteFilterPreset(page, windowName, name) {
+  await neo(page, 'DELETE', `${NEO}/filters/${windowName}/${encodeURIComponent(name)}`);
+}
+
 /**
  * The custom-fields flag for the logged-in account: `'on'`, `'off'` (403 `feature_disabled`) or `'forbidden'`
  * (another 403: the role may not use Settings › Custom fields). `E2E_CUSTOM_FIELDS_FLAG=on|off` (set by CI)

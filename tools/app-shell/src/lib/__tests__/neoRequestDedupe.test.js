@@ -127,7 +127,7 @@ describe('isNeoWriteRequest', () => {
     ['/sws/neo/sales-order/header/ABC', 'GET', false],
     ['/sws/neo/sales-order/header/ABC', 'HEAD', false],
     ['/sws/go/session', 'POST', false],
-    ['/jsreport/api/report', 'POST', false],
+    ['/api/reports/printables', 'POST', false],
     ['', 'POST', false],
   ];
   for (const [url, method, expected] of cases) {

@@ -26,7 +26,7 @@ older rollback tags remain valid. The deployment summary records the package ver
 
 ## 1. Registry access and manual build
 
-GitHub Actions uses `ETENDOBOT_TOKEN` with `read:packages` and access to the private
+GitHub Actions uses `ETENDO_AI_BOT_TOKEN` with `read:packages` and access to the private
 package. Jenkins/local npm needs the same registry authorization in the user's npmrc:
 
 ```ini

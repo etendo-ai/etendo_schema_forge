@@ -784,6 +784,31 @@ describe('trial balance + general ledger — closing-entry predicates in every q
     });
   }
 
+  it('general ledger opened from a balance-at-date cell leaves out R/C/D dated on the end date (ETP-6292)', () => {
+    const [from, to] = ['2026-01-01', '2026-12-31'];
+    // The type/date condition of the query, minus the paren that closes the `je` CTE, evaluated as JS.
+    const where = /(\(NOT fa\.factaccttype IN \('O', 'R', 'C'\).*?)\) \/\* entry-number:begin/.exec(GL.sql.query)[1];
+    const listed = (type, date, balanceAtDate) => {
+      const js = where
+        .replaceAll('__DATEFROM__', from).replaceAll('__DATETO__', to)
+        .replaceAll('__BALANCEATDATE__', balanceAtDate).replaceAll('__INCLUDECLOSINGENTRIES__', 'true')
+        .replaceAll('::date', '')
+        .replace(/fa\.(\w+) IN \(([^)]*)\)/g, '[$2].includes($1)')
+        .replace(/fa\./g, '')
+        .replace(/<>/g, '!==').replace(/ = /g, ' === ')
+        .replace(/\bNOT /g, '!').replace(/\bAND\b/g, '&&').replace(/\bOR\b/g, '||');
+      return new Function('factaccttype', 'dateacct', `return ${js};`)(type, date);
+    };
+    for (const balanceAtDate of ['true', 'false']) {
+      for (const date of ['2026-06-30', to]) {
+        for (const type of ['N', 'O', 'R', 'C', 'D']) {
+          const excluded = balanceAtDate === 'true' && date === to && ['R', 'C', 'D'].includes(type);
+          assert.equal(listed(type, date, balanceAtDate), !excluded, `type ${type} on ${date}, balanceAtDate=${balanceAtDate}`);
+        }
+      }
+    }
+  });
+
   it('general ledger lists R/C dated on the end date unless balanceAtDate; the opening is unfiltered', () => {
     const CLAUSE = "(NOT fa.factaccttype IN ('O', 'R', 'C') OR (fa.dateacct = '__DATEFROM__'::date AND fa.factaccttype = 'O') OR ('__INCLUDECLOSINGENTRIES__' = 'true' AND (NOT fa.factaccttype IN ('R', 'C') OR fa.dateacct < '__DATETO__'::date OR '__BALANCEATDATE__' <> 'true')))";
     assert.ok(GL.sql.query.includes(CLAUSE), 'GL query carries the closing-entries clause with the balanceAtDate escape');

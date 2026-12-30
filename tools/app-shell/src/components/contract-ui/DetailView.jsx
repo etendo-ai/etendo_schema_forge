@@ -85,7 +85,7 @@ import {
   buildSecondaryLineHandlers, SecondaryFormTab, SecondaryTableTab,
   getAddLineWrapperStyle, buildDeleteRowHandler, getDraftModeCompleted, shouldRenderSaveActionsRow,
   onlySaveButtonForCompletedDoc, getDetailContentContainerClassName, getLinesTabsSectionClassName,
-  computeIsDirty, shouldShowLinesEmptyState, DIMENSION_MACRO_KEYS, shouldShowLineActionButtons,
+  computeIsDirty, shouldShowLinesEmptyState, DIMENSION_MACRO_KEYS, shouldShowLineActionButtons, resolveFieldLabel,
   canShowAddLineArea, executeDetailProcessImpl, computeIsDirtyForGuard, splitCustomTabsByPlacement, belowStripTabs, isActiveBelowTab,
 } from './detailViewHelpers.jsx';
 
@@ -979,7 +979,7 @@ export function DetailView({
 
   // ETP-5692 — keeps the body's messageKeys, the only translatable part of the invoice write fence.
   // ETP-4557 — an untranslated body can still be raw SQL/Java; never toast that.
-  const extractErrorMessage = useCallback(async (res) => safeBackendMessage(await translateBackendErrorResponse(res, ui), ui), [ui]);
+  const extractErrorMessage = useCallback(async (res, fields) => safeBackendMessage(await translateBackendErrorResponse(res, ui, (key) => resolveFieldLabel(fields, key, tField)), ui), [ui, tField]);
 
   const closeSecondaryLineTimeoutRef = useRef(null);
   const closeSecondaryLine = useCallback(() => {
@@ -1724,7 +1724,7 @@ export function DetailView({
         return true;
       }
       if (!(await raiseLineSaveConflict(res))) {
-        toast.error(await extractErrorMessage(res));
+        toast.error(await extractErrorMessage(res, [...(DetailForm?.fields ?? []), ...allEntryFields]));
       }
       return false;
     } catch (err) {
@@ -1732,7 +1732,7 @@ export function DetailView({
       return false;
     } finally { setSavingLine(false); }
   }, [selectedLine, buildSelectedLineUrl, lineEdits, allEntryFields, apiFetch, token, hook,
-    extractErrorMessage, raiseLineSaveConflict, ui]);
+    DetailForm, extractErrorMessage, raiseLineSaveConflict, ui]);
 
   /**
    * ETP-5073 / DOC-08: guards switching to another line while one is being edited.

@@ -236,12 +236,14 @@ contabilizados" window could post a movement, because that window calls
   `buildInOutActions` bulk button: `M_Movement` has no `DocStatus`, and this window's own
   completion flow is the `draftMode` "Procesar" action, untouched here.
 - **`Posted = 'D'` ("Documento deshabilitado") explained.** Core's
-  `DocMovement.getDocumentConfirmation()` sets this status when none of the movement's lines
-  yet carry an `M_Transaction` with a non-zero `transactionCost` — i.e. the background
-  cost-calculation process has not run for this movement yet. `DocumentPostingService` now
-  resolves an EN/ES message naming that cause (hardcoded in Java, not a new `AD_MESSAGE` — this
-  module has no `AD_MESSAGE_TRL` translation pipeline of its own, so a fresh message row would
-  silently stay English-only for es_ES clients) and surfaces it in the post-attempt toast.
+  `DocMovement.getDocumentConfirmation()` sets this status when the movement has no
+  `M_Transaction` whose `transactionCost` is pending (null) or non-zero: every transaction costs
+  zero, or there are none. A movement whose cost is not calculated yet passes that check and ends in
+  `NC` (cost not calculated); the cost engine sets it back to `N`, so a later run posts it. Before
+  ETP-6971 the scheduled posting process, which runs as System, could not see the tenant's
+  transactions and left movements in `D` even when posting from the app worked.
+  `DocumentPostingService` answers a `D` on a movement with the `NotCalculatedCost` message
+  (ETP-5436); since a pending cost ends in `NC`, that text does not describe the real `D` cases.
   Scoped to `acct.tableName === "M_Movement"` only: `D` means a structurally different
   precondition on every other `Doc*` subclass, so a table-agnostic message would misinform
   other document types that can also reach `D`.
