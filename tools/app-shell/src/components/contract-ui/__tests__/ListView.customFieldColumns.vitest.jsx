@@ -142,6 +142,7 @@ vi.mock('@/components/layout/PageMetaContext', () => ({ useSetPageMeta: vi.fn() 
 vi.mock('@/components/layout/FavoritesContext', () => ({
   useFavorites: () => ({ favorites: [], toggleFavorite: vi.fn(), isFavorite: () => false }),
 }));
+vi.mock('../ListDownloadMenu.jsx', () => ({ default: () => null }));
 vi.mock('../ReportDrawer.jsx', () => ({
   default: (props) => {
     state.reportProps = props;

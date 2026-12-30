@@ -78,6 +78,7 @@ vi.mock('@/components/CurrentWindowContext', () => ({
   useRegisterWindowContext: () => {},
 }));
 
+vi.mock('../ListDownloadMenu.jsx', () => ({ default: () => null }));
 vi.mock('../ReportDrawer.jsx', () => ({
   default: ({ open, onClose }) => (open ? (
     <div data-testid="report-drawer">

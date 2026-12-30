@@ -124,6 +124,7 @@ vi.mock('@/components/layout/FavoritesContext', () => ({
 }));
 
 let reportDrawerProps = null;
+vi.mock('../ListDownloadMenu.jsx', () => ({ default: () => null }));
 vi.mock('../ReportDrawer.jsx', () => ({
   default: (props) => { reportDrawerProps = props; return props.open ? <div data-testid="report-drawer" /> : null; },
 }));

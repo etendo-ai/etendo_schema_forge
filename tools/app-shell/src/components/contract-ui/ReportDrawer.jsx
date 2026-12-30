@@ -9,15 +9,15 @@ import {
   EyeIcon,
 } from '@phosphor-icons/react';
 import { escapeHtml } from '@/lib/escapeHtml.js';
-import { createGridDateFormatter, gridCellText } from '@/lib/gridCellText.js';
-import { useCurrency } from '@/hooks/useCurrency.jsx';
 import { useAnimatedOpen } from '@/lib/useAnimatedOpen.js';
-import { useUI, useLocale, useLocaleSwitch, useMenuLabel } from '@/i18n';
-import { requestPrintable } from '@/lib/printables.js';
+import { useUI } from '@/i18n';
 import { REPORT_CSS } from '../../../../../templates/reports/listingCss.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
-import { loadDocTemplateConfig } from '@/windows/custom/shared/docTemplateConfig.js';
 import { resolveListingCss } from '@/windows/custom/shared/printableStyle.js';
+import {
+  fetchAllRecords, loadListingConfig, logListingDesign, printListQuery,
+  requestListing, resolveRows, saveListingFile, useListingCellContext,
+} from './listingExport.js';
 
 // ---------------------------------------------------------------------------
 // Labels are resolved at render time via useUI() (see FORMATS usage below).
@@ -32,42 +32,6 @@ const FORMATS = [
 // ---------------------------------------------------------------------------
 // Data fetching
 // ---------------------------------------------------------------------------
-const MAX_REPORT_ROWS = 10000;
-const BATCH = 200;
-
-// ETP-6745, ETP-6834: the grid's own query (useEntity `buildListQuery`), so the print holds the records of the list in
-// the list's order, custom-field sort included. Only `attrGrid` goes: the print has no custom-field columns.
-function printListQuery(buildListQuery) {
-  const query = new URLSearchParams(buildListQuery?.());
-  query.delete('attrGrid');
-  return query.toString();
-}
-
-async function fetchAllRecords(apiFetch, entity, listQuery) {
-  let allRows = [];
-  let start = 0;
-  let hasMore = true;
-
-  while (hasMore) {
-    const rowWindow = `_startRow=${start}&_endRow=${start + BATCH - 1}`;
-    const path = `/${entity}?${[rowWindow, listQuery].filter(Boolean).join('&')}`;
-    // ETP-5424 — a report export: opts out of apiFetch's default timeout like every other
-    // export, so a slow page on a loaded backend fails the report only on a real error.
-    const res = await apiFetch(path, { timeout: 0 });
-    if (!res.ok) throw new Error(`API error ${res.status}`);
-    const data = await res.json();
-    const rows = data?.response?.data ?? (Array.isArray(data) ? data : []);
-    allRows = allRows.concat(rows);
-    start += rows.length;
-    if (rows.length < BATCH || allRows.length >= MAX_REPORT_ROWS) hasMore = false;
-  }
-
-  return allRows;
-}
-
-// ---------------------------------------------------------------------------
-// Resolve raw API data to display values
-// ---------------------------------------------------------------------------
 // Empties the preview frame. A PDF blob cannot be written over, so that one is navigated away instead.
 function blankReportFrame(iframe, showingBlob) {
   if (!iframe) return;
@@ -81,68 +45,6 @@ function blankReportFrame(iframe, showingBlob) {
   } catch { /* cross-origin safety */ }
 }
 
-// Column types Excel and CSV take as numbers; any other cell travels as the text the grid shows.
-const NUMERIC_TYPES = new Set(['amount', 'number', 'price', 'quantity', 'decimal', 'integer']);
-
-function toFiniteNumber(value) {
-  if (value === null || value === undefined || value === '' || typeof value === 'boolean') return null;
-  const number = Number(value);
-  return Number.isFinite(number) ? number : null;
-}
-
-// ETP-6745: the value a data file (Excel, CSV) gets for a cell. A number where there is one to write: a numeric
-// column's value, or what `exportValue` gives for a column drawing its own words. Otherwise the words on screen.
-function dataValue(row, col, shown) {
-  if (col.exportText) return toFiniteNumber(col.exportValue?.(row)) ?? shown;
-  if (!NUMERIC_TYPES.has(col.type)) return shown;
-  const raw = row[col.key];
-  return toFiniteNumber(raw) ?? (typeof raw === 'string' ? raw : '');
-}
-
-// The report service accepts one entry per key.
-function uniqueColumns(columns) {
-  const unique = new Map();
-  for (const col of columns) if (!unique.has(col.key)) unique.set(col.key, col);
-  return [...unique.values()];
-}
-
-// ETP-6745: each row twice, `shown` (the grid's text, `gridCellText`) for preview, PDF and the offline preview,
-// and `data` for Excel and CSV. Only scalars keyed by column: the report service rejects anything else.
-function resolveRows(rawRows, columns, ctx) {
-  const listed = uniqueColumns(columns);
-  return rawRows.map(row => {
-    const shown = {};
-    const data = {};
-    for (const col of listed) {
-      shown[col.key] = String(gridCellText(row, col, ctx));
-      data[col.key] = dataValue(row, col, shown[col.key]);
-    }
-    return { shown, data };
-  });
-}
-
-/** One console line naming the list-print design in use, so "the style is not applied" is diagnosable. */
-function describeListingDesign(config) {
-  if (!config) return 'no saved design (nothing saved or not readable): the current print';
-  const color = config.color ? ` ${config.color}` : '';
-  return `saved design: ${config.variant}${color}`;
-}
-
-// ---------------------------------------------------------------------------
-// The report service validates the same scalar column types. Hidden fields,
-// lookup objects and custom CSS are never sent to the renderer.
-// A date travels as the text already formatted, so it is a `string` column for the service.
-const LIST_TYPES = new Set([...NUMERIC_TYPES, 'boolean']);
-const DATA_FORMATS = new Set(['xlsx', 'csv']);
-
-function listingColumns(columns, isDataFile) {
-  return uniqueColumns(columns).map(({ key, label, type, exportValue }) => {
-    // Money a column draws by hand is an amount in data files, typed and at two decimals.
-    if (isDataFile && exportValue) return { key, label: label || key, type: 'amount' };
-    return { key, label: label || key, type: LIST_TYPES.has(type) ? type : 'string' };
-  });
-}
-
 // ---------------------------------------------------------------------------
 // Component
 // ---------------------------------------------------------------------------
@@ -151,11 +53,13 @@ function listingColumns(columns, isDataFile) {
  * given, the drawer prints them as they are instead of reading every record of `entity` — for a
  * custom page whose list is a filtered, grouped view of the entity (Currency Conversion). Absent,
  * the drawer fetches exactly as before.
+ * `filterRows` (optional, ETP-6745): narrows the fetched records, for a list that also filters in the browser.
+ * Memoized by the host: a new one reads the records again.
  */
 export default function ReportDrawer({
   open, onClose, windowName, columns, title,
   apiBaseUrl, entity, token,
-  activeFilters, rows: providedRows, buildListQuery,
+  activeFilters, rows: providedRows, buildListQuery, filterRows,
 }) {
   const ui = useUI();
   // The server localizes all exports. Keep the same labels for the offline preview.
@@ -187,13 +91,8 @@ export default function ReportDrawer({
   const listQuery = open ? printListQuery(buildListQuery) : '';
   // The rows carry the grid's translated text. Read through a ref: the fetch must not re-run on a new function
   // identity, only on what changes that text (language, tracked by `locale` and `yesLabel`, and currency).
-  const { locale } = useLocaleSwitch();
-  const sessionCurrency = useCurrency();
-  const cellContext = useRef(null);
-  cellContext.current = {
-    locale, ui, sessionCurrency, tMenu: useMenuLabel(), dictionary: useLocale(),
-    dateFormatter: createGridDateFormatter(locale || 'en_US'),
-  };
+  const cellContext = useListingCellContext();
+  const { locale, sessionCurrency } = cellContext.current;
   const yesLabel = ui('yes');
 
   // ETP-5988 — the organization's saved list design. Not behind the settings flag (it only hides the
@@ -203,25 +102,18 @@ export default function ReportDrawer({
     let cancelled = false;
     // `apiBaseUrl` is the WINDOW's url (`.../sws/neo/sales-order`); the configuration lives on the NEO
     // base, one segment up — the same strip `usePdfGenerator` does before it calls a data builder.
-    const neoBase = (apiBaseUrl || '').replace(/\/[^/]+$/, '');
-    loadDocTemplateConfig('listing', neoBase, token).then((config) => {
+    loadListingConfig(apiBaseUrl, token).then((config) => {
       if (cancelled) return;
-      // Names what the list print will use, so "the style is not applied" is diagnosable from the console.
-      console.info(`[list-print] ${describeListingDesign(config)}`);
+      logListingDesign(config);
       setListingConfig(config);
     });
     return () => { cancelled = true; };
   }, [open, apiBaseUrl, token]);
 
-  const renderListing = useCallback((format) => requestPrintable({
-    kind: 'listing', spec: windowName, format, settings: listingConfig,
-    meta: {
-      title: title || ui('report'),
-      filters: (activeFilters || []).map(({ label, value }) => ({ label, value: String(value ?? '') })),
-    },
-    columns: listingColumns(columns || [], DATA_FORMATS.has(format)),
-    rows: reportRows.map(row => (DATA_FORMATS.has(format) ? row.data : row.shown)),
-  }, { fetchReport: apiFetch, translate: ui }), [windowName, listingConfig, title, ui, activeFilters, columns, reportRows, apiFetch]);
+  const renderListing = useCallback((format) => requestListing({
+    format, spec: windowName, title, filters: activeFilters, columns, rows: reportRows,
+    settings: listingConfig,
+  }, { apiFetch, ui }), [windowName, listingConfig, title, ui, activeFilters, columns, reportRows, apiFetch]);
 
   const previewHtmlRef = useRef('');
   const pdfUrl = useRef(null);
@@ -258,7 +150,7 @@ export default function ReportDrawer({
     setActiveFormat('preview');
     setError(null);
 
-    fetchAllRecords(apiFetch, entity, listQuery)
+    fetchAllRecords(apiFetch, entity, listQuery, { shouldContinue: () => !cancelled, filterRows })
       .then(rows => {
         if (cancelled) return;
         const resolved = resolveRows(rows, columns || [], cellContext.current);
@@ -272,7 +164,7 @@ export default function ReportDrawer({
       });
 
     return () => { cancelled = true; };
-  }, [open, apiBaseUrl, apiFetch, entity, token, columns, providedRows, listQuery, yesLabel, locale, sessionCurrency]);
+  }, [open, apiBaseUrl, apiFetch, entity, token, columns, providedRows, listQuery, filterRows, yesLabel, locale, sessionCurrency]);
 
   // ETP-5300 (Lea's QA comment) — the drawer is never unmounted between opens
   // (ListView always renders it; only `shouldRender` toggles), so `activeFormat`
@@ -391,17 +283,14 @@ export default function ReportDrawer({
       const res = await renderListing(format);
       const blob = await res.blob();
       if (activeExport.current !== request || !iframeRef.current) return;
-      const url = URL.createObjectURL(blob);
       if (format === 'pdf') {
         releasePdf();
+        const url = URL.createObjectURL(blob);
         pdfUrl.current = url;
         iframeRef.current.src = url;
         setActiveFormat('pdf');
       } else {
-        const a = document.createElement('a');
-        a.href = url;
-        a.download = `${windowName || 'report'}.${fmt.ext}`;
-        try { a.click(); } finally { URL.revokeObjectURL(url); }
+        saveListingFile(blob, windowName, fmt.ext);
       }
     } catch (err) {
       if (activeExport.current === request) setError(err.message);
@@ -462,17 +351,19 @@ export default function ReportDrawer({
               const isActive = activeFormat === fmt.id;
               const disabled = !dataReady || loading || (fmt.id !== 'preview' && !exportAvailable);
               const label = ui(fmt.labelKey);
+              // Preview and PDF stay shown in the frame; Excel and CSV only download. The shown one is told
+              // by `aria-pressed` alone: Print is the panel's only primary button (ETP-6745).
+              const isView = fmt.id === 'preview' || fmt.id === 'pdf';
               return (
                 <button
                   key={fmt.id}
                   onClick={() => handleFormatClick(fmt.id)}
                   disabled={disabled}
                   title={!exportAvailable && fmt.id !== 'preview' ? ui('reportServiceUnavailable') : label}
+                  aria-pressed={isView ? isActive : undefined}
                   className={[
                     'inline-flex items-center gap-1.5 h-8 px-3 rounded-lg text-xs font-medium transition-colors',
-                    isActive
-                      ? 'bg-primary text-primary-foreground'
-                      : 'bg-card border border-border text-foreground hover:bg-muted/50',
+                    'bg-card border border-border text-foreground hover:bg-muted/50',
                     disabled ? 'opacity-40 cursor-not-allowed' : '',
                   ].join(' ')}
                 >

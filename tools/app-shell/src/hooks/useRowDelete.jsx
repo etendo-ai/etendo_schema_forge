@@ -13,10 +13,12 @@ import { extractErrorMessage } from '@/hooks/useEntity';
  * (ui('deleteConfirmTitle') / ui('deleteConfirmMessage') / Dialog primitive).
  *
  * Returns:
- *   - requestDelete(row): opens the dialog for that row — wire as `onDelete` on RowQuickActions.
+ *   - requestDelete(row, { onDeleted }): opens the dialog for that row — wire it as is as `onDelete` on
+ *     RowQuickActions. `onDeleted(row)` runs once, only if that delete succeeds: `ListView` passes it to
+ *     unselect the row (ETP-6745).
  *   - deleteDialog: JSX node the host must render once (e.g. before its modals/portals).
  *
- * On confirm: DELETE ${apiBaseUrl}/${entity}/${row.id} → toast + onSuccess refresh.
+ * On confirm: DELETE ${apiBaseUrl}/${entity}/${row.id} → toast + onDeleted + onSuccess refresh.
  *
  * `deleteFn` (optional): overrides the network call for windows where a plain DELETE
  * isn't always the right request (e.g. a processed record needs a dedicated removal
@@ -29,9 +31,9 @@ export function useRowDelete({ apiBaseUrl, entity = 'header', token, onSuccess, 
   const [pending, setPending] = useState(null);
   const [deleting, setDeleting] = useState(false);
 
-  const requestDelete = useCallback((row) => {
+  const requestDelete = useCallback((row, { onDeleted } = {}) => {
     if (!row?.id) return;
-    setPending(row);
+    setPending({ row, onDeleted });
   }, []);
 
   const close = useCallback(() => {
@@ -40,13 +42,14 @@ export function useRowDelete({ apiBaseUrl, entity = 'header', token, onSuccess, 
   }, [deleting]);
 
   const confirm = useCallback(async () => {
-    if (!pending?.id || !apiBaseUrl) return;
+    if (!pending || !apiBaseUrl) return;
+    const { row, onDeleted } = pending;
     setDeleting(true);
     try {
       if (deleteFn) {
-        await deleteFn(pending);
+        await deleteFn(row);
       } else {
-        const res = await apiFetch(`/${entity}/${pending.id}`, {
+        const res = await apiFetch(`/${entity}/${row.id}`, {
           method: 'DELETE',
         });
         if (!res.ok) {
@@ -56,6 +59,7 @@ export function useRowDelete({ apiBaseUrl, entity = 'header', token, onSuccess, 
       }
       toast.success(ui('recordDeleted'));
       setPending(null);
+      onDeleted?.(row);
       onSuccess?.();
     } catch (err) {
       toast.error(err?.message || ui('networkError'));

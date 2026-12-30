@@ -311,6 +311,43 @@ function filterTree(nodes, filters) {
   return result;
 }
 
+const toTreeFilters = (query, accountType) => ({ text: query.trim(), accountType });
+const isFiltering = (filters) => filters.text !== '' || filters.accountType !== null;
+
+function collectLeafIds(nodes, acc = new Set()) {
+  for (const node of nodes) {
+    if (node.isVirtual) collectLeafIds(node.children ?? [], acc);
+    else acc.add(node.id);
+  }
+  return acc;
+}
+
+/** The accounts of a flat list that the tree keeps for `filters`, open or collapsed, in the list's order. */
+function filterAccounts(accounts, filters) {
+  const keptIds = collectLeafIds(filterTree(buildGroupedTree(accounts).tree, filters));
+  return accounts.filter((account) => keptIds.has(account.id));
+}
+
+/**
+ * The tree's active filter for ListView's Print and Export (ETP-6745), which read the accounts from the
+ * server; null without one.
+ */
+function useListingFilter() {
+  const ui = useUI();
+  const { query, accountType } = useChartOfAccountsFilters();
+  return useMemo(() => {
+    const filters = toTreeFilters(query, accountType);
+    if (!isFiltering(filters)) return null;
+    return {
+      filterRows: (accounts) => filterAccounts(accounts, filters),
+      activeFilters: [
+        filters.text && { label: ui('search'), value: filters.text },
+        filters.accountType && { label: ui('accountTreeFilterType'), value: accountTypeLabel(ui, filters.accountType) },
+      ].filter(Boolean),
+    };
+  }, [query, accountType, ui]);
+}
+
 /**
  * A leaf subaccount whose code ends in "0000" is a protected parent-like placeholder
  * (e.g. `20000000` under breakdown `2000`) — it is technically `issummary='N'` in the DB
@@ -531,7 +568,8 @@ const selectSavedGeneration = (s) => s.savedGeneration;
  * Filters (ETP-5593) come from the URL (`accountType`, `q` — chartOfAccountsFilters.js),
  * written by the toolbar slot. A filter SEEDS the expansion (every folder leading to a
  * match opens when the filter changes) but the user can still collapse; clearing the
- * filter restores the expansion the user had before filtering.
+ * filter restores the expansion the user had before filtering. ListView's Print and Export
+ * get the same filter through `AccountTreeView.useListingFilter` (ETP-6745).
  *
  * The remaining props mirror what ListView passes to a headerTable component and are
  * accepted but not acted on here, since the tree has its own navigation model.
@@ -743,8 +781,8 @@ export default function AccountTreeView({
   }, [tree, sortColumn, sortDirection]);
 
   const { accountType, query } = useChartOfAccountsFilters();
-  const filters = useMemo(() => ({ text: query.trim(), accountType }), [query, accountType]);
-  const hasActiveFilter = filters.text !== '' || filters.accountType !== null;
+  const filters = useMemo(() => toTreeFilters(query, accountType), [query, accountType]);
+  const hasActiveFilter = isFiltering(filters);
 
   const filteredTree = useMemo(
     () => (hasActiveFilter ? filterTree(sortedTree, filters) : sortedTree),
@@ -912,3 +950,4 @@ export default function AccountTreeView({
 
 // ETP-5188 convention: ListView renders this in its own toolbar row (ETP-5593).
 AccountTreeView.ToolbarQuickFilter = ChartOfAccountsToolbarSlot;
+AccountTreeView.useListingFilter = useListingFilter;

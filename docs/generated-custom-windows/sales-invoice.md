@@ -2674,12 +2674,15 @@ with the full text on hover. See `docs/ui-customization.md` §7.a for the shared
 ## List toolbar: tab group wraps only when it does not fit — ETP-5509
 
 The list toolbar is laid out by the shared `ListView` as **one row**: the **Todos / Facturas / Facturas rectificativas** subset
-tabs, the status and date filters and "Filtros" on the left and the main actions (sort, refresh, print, "New …") on the right, followed by a gray
+tabs, the status and date filters and "Filtros" on the left and the main actions (sort, refresh, print, **Export**, "New …") on the right, followed by a gray
 separator line between toolbar and body. The tabs move — alone, the same element, so a focused tab keeps focus — to a line of their own
 below only when
 the whole row does not fit at the current width (a measurement, not a breakpoint), so no grid row
 is lost when there is room. The filters and the actions always keep at least 16px between them.
-At 1280×720 with the rail expanded the extra Print button makes the row too wide, so the tabs sit on the second row there; at 1920×1080 everything is one row. The tabs behave the same in either row: choosing another entry filters the grid and
+Since ETP-6745 **Export** (Download PDF / Export to Excel / Export to CSV, the same listing the Print drawer renders) sits after Print and,
+unlike it, stays while rows are selected, always exporting the whole list; the floating selection bar has its own Export icon for the selected invoices only. On a phone, or when the row has no room even with the tabs moved, it shows only its icon (`data-toolbar-compact`,
+the hook's `compactable` option).
+At 1280×720 with the rail expanded the extra Export and Print buttons make the row too wide, so the tabs sit on the second row there; at 1920×1080 everything is one row. The tabs behave the same in either row: choosing another entry filters the grid and
 highlights the selection.
 
 ETP-5509 review: the first iteration put the tabs on the second row at every width, which cost a

@@ -25,6 +25,7 @@ import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useCopyPageLink } from '@/hooks/useCopyLinkAction.js';
 import { useFavorites } from '@/components/layout/FavoritesContext';
 import ReportDrawer from './ReportDrawer.jsx';
+import ListDownloadMenu from './ListDownloadMenu.jsx';
 import { ListExportButton } from './ListExportButton.jsx';
 import { printDocuments } from './DocumentPrintDrawer.jsx';
 import SendDocumentModal from './SendDocumentModal.jsx';
@@ -194,6 +195,23 @@ function ListFilterBarSection(props) {
       )}
     </>
   );
+}
+
+const useNoListingFilter = () => null;
+
+function isToolbarPrintShown(printHidden, selectedRows) {
+  return selectedRows.length === 0 && !printHidden;
+}
+
+/**
+ * ETP-6745 — Export shows only its icon when the row is too narrow, and always on a phone (nothing to measure there).
+ * A selection hides Print: the fit is frozen so the tabs do not move under the pointer.
+ */
+function useListToolbarFit({ hasTabs, listBarHidden, isMobile, hasSelection }) {
+  return useListToolbarTabsFit(hasTabs && !listBarHidden, {
+    compactable: !listBarHidden && !isMobile,
+    frozen: hasSelection,
+  });
 }
 
 /**
@@ -505,6 +523,17 @@ async function executeBulkPrint({ isPrinting, setIsPrinting, windowName, selecte
 // keeps the branch out of the caller's count (mirrors iconSizeClass above).
 function printButtonLabel(isPrinting, ui) {
   return isPrinting ? ui('generating') : ui('print');
+}
+
+/**
+ * The selected records as the list shows them now: its order (a sort keeps the selection) and its current
+ * values. A selected record the list no longer has loaded goes last.
+ */
+function selectionInListOrder(selectedRows, items) {
+  const selectedIds = new Set(selectedRows.map((row) => row.id));
+  const listed = items.filter((row) => selectedIds.has(row.id));
+  const listedIds = new Set(listed.map((row) => row.id));
+  return [...listed, ...selectedRows.filter((row) => !listedIds.has(row.id))];
 }
 
 function printButtonIcon(isPrinting, selectionBarSize) {
@@ -1121,6 +1150,19 @@ export function ListView({
   // own handlers (sales-order, purchase-order, sales-invoice, purchase-invoice)
   // win — we only fill blanks.
   const quickActionsEnabled = !!rowQuickActions && rowQuickActions.enabled !== false;
+  const [selectedRows, setSelectedRows] = useState([]);
+  // ETP-4656 — partial bulk delete, or a single-row delete (ETP-6745): bump deselectTrigger with the
+  // ids of the rows that were successfully deleted so DataTable drops only those from
+  // its internal selection Set, leaving the failed rows checked (see
+  // dropFromSelection below and DataTable's matching deselectTrigger effect).
+  const [deselectTrigger, setDeselectTrigger] = useState(0);
+  const [deselectRowIds, setDeselectRowIds] = useState([]);
+  // Unselects only these records, here and in DataTable's own checkbox Set; the others stay selected.
+  const dropFromSelection = useCallback((ids) => {
+    setSelectedRows((rows) => rows.filter((row) => !ids.includes(row.id)));
+    setDeselectRowIds(ids);
+    setDeselectTrigger((c) => c + 1);
+  }, []);
   const { requestDelete: defaultRequestDelete, deleteDialog: defaultDeleteDialog } = useRowDelete({
     apiBaseUrl,
     entity: entity || 'header',
@@ -1165,12 +1207,15 @@ export function ListView({
 
   const effectiveRowQuickActions = useMemo(() => {
     if (!quickActionsEnabled) return rowQuickActions;
+    const requestDelete = rowQuickActions.onDelete || (windowReadOnly ? undefined : defaultRequestDelete);
     const merged = {
       ...rowQuickActions,
       readOnly: windowReadOnly || rowQuickActions.readOnly === true,
       onEdit: rowQuickActions.onEdit
         || (windowReadOnly ? undefined : (row) => row?.id && navigate(`/${windowName || entity}/${row.id}`)),
-      onDelete: rowQuickActions.onDelete || (windowReadOnly ? undefined : defaultRequestDelete),
+      // ETP-6745 — whoever owns the delete, `useRowDelete` calls back once the row is really gone.
+      onDelete: requestDelete
+        && ((row) => requestDelete(row, { onDeleted: (deleted) => dropFromSelection([deleted.id]) })),
     };
     // Thread sendDocument through to DataTable → RowQuickActions for the gate,
     // and inject a default onEmail when the window is eligible but the host
@@ -1193,7 +1238,7 @@ export function ListView({
       merged.onEmail = (row) => setEmailRow(row);
     }
     return merged;
-  }, [quickActionsEnabled, rowQuickActions, navigate, windowName, entity, defaultRequestDelete, effectiveSendDocument, sendDocumentEnabled, windowReadOnly, customActionsReadOnly]);
+  }, [quickActionsEnabled, rowQuickActions, navigate, windowName, entity, defaultRequestDelete, effectiveSendDocument, sendDocumentEnabled, windowReadOnly, customActionsReadOnly, dropFromSelection]);
   const tMenu = useMenuLabel();
   const t = useLabel(labelOverrides);
   const ui = useUI();
@@ -1252,7 +1297,6 @@ export function ListView({
     isFavorite: favActive,
   }, [favActive, hook.items.length, hideRecordCount]);
   const copyPageLink = useCopyPageLink();
-  const [selectedRows, setSelectedRows] = useState([]);
   const [clearSelectionCounter, setClearSelectionCounter] = useState(0);
   // ETP-5387 — bumped only by the toolbar Refresh button and forwarded to the headerTable as
   // `userRefreshTrigger` (not to be confused with the `refreshTrigger` INPUT prop above, which a
@@ -1261,12 +1305,6 @@ export function ListView({
   // counter lets such a slot reload too and show its own loading state. Deliberately NOT
   // bumped by `onDataMutated` refreshes (save, delete, toggle), which must stay quiet.
   const [userRefreshCounter, setUserRefreshCounter] = useState(0);
-  // ETP-4656 — partial bulk-delete outcome: bump deselectTrigger with the ids of
-  // the rows that were successfully deleted so DataTable drops only those from
-  // its internal selection Set, leaving the failed rows checked (see
-  // useBulkRowDelete below and DataTable's matching deselectTrigger effect).
-  const [deselectTrigger, setDeselectTrigger] = useState(0);
-  const [deselectRowIds, setDeselectRowIds] = useState([]);
   const [previewRow, setPreviewRow] = useState(null);
   const [isPrinting, setIsPrinting] = useState(false);
   const activePreviewRow = previewRow ?? externalPreviewRow ?? null;
@@ -1338,12 +1376,9 @@ export function ListView({
       clearSelection();
     } else {
       setSelectedRows(failed);
-      if (succeeded.length > 0) {
-        setDeselectRowIds(succeeded.map((r) => r.id));
-        setDeselectTrigger((c) => c + 1);
-      }
+      if (succeeded.length > 0) dropFromSelection(succeeded.map((r) => r.id));
     }
-  }, [hook.refresh, clearSelection]);
+  }, [hook.refresh, clearSelection, dropFromSelection]);
 
   const { requestBulkDelete, bulkDeleteDialog, deleting: bulkDeleting } = useBulkRowDelete({
     apiBaseUrl,
@@ -1364,6 +1399,14 @@ export function ListView({
   }), [windowName, label, selectedRows]);
   useRegisterWindowContext(windowContextInfo);
   const [showReport, setShowReport] = useState(false);
+  // ETP-6745 — a Table that filters in the browser exposes that filter as a static hook, so Print and Export
+  // hold the records it shows. Called here, not in the Table: the toolbar is usable while the Table is unmounted.
+  const useListingFilter = Table?.useListingFilter ?? useNoListingFilter;
+  const listingFilter = useListingFilter();
+  // One flag for Print and Export, in the toolbar and in the selection bar. A selection also hides the
+  // toolbar's Print; its Export stays and always exports the whole list (ETP-6745).
+  const printHidden = listViewOptions?.hidePrint ?? hidePrint;
+  const showToolbarPrint = isToolbarPrintShown(printHidden, selectedRows);
   const [viewMode, setViewMode] = useState(() =>
     localStorage.getItem(`viewMode:${entity}`) || 'list'
   );
@@ -1427,7 +1470,9 @@ export function ListView({
   // ETP-5509 — the tab group shares the main row while it fits and wraps to a row of its own
   // only when it does not; the decision is measured, never a breakpoint.
   const hasTabs = hasListToolbarTabs(subsetFilters);
-  const toolbarFit = useListToolbarTabsFit(hasTabs && !listBarHidden);
+  const toolbarFit = useListToolbarFit({
+    hasTabs, listBarHidden, isMobile, hasSelection: selectedRows.length > 0,
+  });
   const toolbarTabsPlacement = listToolbarTabsPlacement(hasTabs, toolbarFit.tabsInline);
 
   // The New action, shared by the toolbar button and the empty-list context below.
@@ -1583,7 +1628,7 @@ export function ListView({
                     this one sit directly on the pill background and only highlight
                     on hover. Nothing is hidden behind a menu — just narrower and
                     borderless. */}
-                {!windowReadOnly && !(listViewOptions?.hidePrint ?? hidePrint) && (
+                {!windowReadOnly && !printHidden && (
                   <Button
                     variant="ghost"
                     size="icon"
@@ -1594,6 +1639,20 @@ export function ListView({
                     data-testid="Button__620cbc">
                     {printButtonIcon(isPrinting, selectionBarSize)}
                   </Button>
+                )}
+                {/* ETP-6745 — the selected records only. It just reads, so a read-only window has it too. */}
+                {!printHidden && (
+                  <ListDownloadMenu
+                    variant="selection"
+                    iconClassName={iconSizeClass(selectionBarSize)}
+                    windowName={windowName}
+                    title={label}
+                    columns={printColumns}
+                    apiBaseUrl={apiBaseUrl}
+                    entity={entity}
+                    token={token}
+                    getRows={() => selectionInListOrder(selectedRows, hook.items)}
+                    data-testid="ListDownloadMenu__selection" />
                 )}
                 {onCloneRow && !windowReadOnly && (
                   <Button
@@ -1825,7 +1884,7 @@ export function ListView({
                       buildListQuery={hook.buildListQuery}
                       data-testid="ListExportButton__620cbc" />
                   )}
-                  {selectedRows.length === 0 && !(listViewOptions?.hidePrint ?? hidePrint) && (
+                  {showToolbarPrint && (
                     <Button
                       variant="outline"
                       size="sm"
@@ -1836,6 +1895,20 @@ export function ListView({
                       data-testid="Button__620cbc">
                       <PrinterIcon className="h-5 w-5" data-testid="Printer__620cbc" />
                     </Button>
+                  )}
+                  {!printHidden && (
+                    <ListDownloadMenu
+                      compact={isMobile || toolbarFit.compactActions}
+                      windowName={windowName}
+                      title={label}
+                      columns={printColumns}
+                      apiBaseUrl={apiBaseUrl}
+                      entity={entity}
+                      token={token}
+                      buildListQuery={hook.buildListQuery}
+                      filterRows={listingFilter?.filterRows}
+                      activeFilters={listingFilter?.activeFilters}
+                      data-testid="ListDownloadMenu__620cbc" />
                   )}
                   {/* Declarative navigation buttons (`listViewOptions.toolbarLinks`), left of New */}
                   <ListToolbarLinks links={listViewOptions?.toolbarLinks} data-testid="list-toolbar-links" />
@@ -1952,6 +2025,8 @@ export function ListView({
           entity={entity}
           token={token}
           buildListQuery={hook.buildListQuery}
+          filterRows={listingFilter?.filterRows}
+          activeFilters={listingFilter?.activeFilters}
           data-testid="ReportDrawer__620cbc" />
         {quickActionsEnabled && !rowQuickActions?.onDelete && defaultDeleteDialog}
         {bulkDeleteDialog}

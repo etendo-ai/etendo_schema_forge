@@ -44,6 +44,7 @@ vi.mock('@/components/layout/FavoritesContext', () => ({
 }));
 
 // Mock sub-components
+vi.mock('../ListDownloadMenu.jsx', () => ({ default: () => null }));
 vi.mock('../ReportDrawer.jsx', () => ({
   default: () => null,
 }));

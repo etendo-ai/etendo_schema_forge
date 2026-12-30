@@ -97,6 +97,13 @@ vi.mock('@/components/layout/FavoritesContext', () => ({
 }));
 
 // Mock sub-components
+let capturedDownloadMenuProps = null;
+vi.mock('../ListDownloadMenu.jsx', () => ({
+  default: (props) => {
+    capturedDownloadMenuProps = props;
+    return null;
+  },
+}));
 let capturedReportDrawerProps = null;
 vi.mock('../ReportDrawer.jsx', () => ({
   default: (props) => {
@@ -206,6 +213,23 @@ describe('ListView', () => {
     render(<ListView {...defaultProps} baseFilter={`criteria=${encodeURIComponent(JSON.stringify(criteria))}`} />);
     const query = capturedReportDrawerProps.buildListQuery();
     expect(JSON.parse(query.get('criteria'))).toEqual(criteria);
+    // Export (direct download) asks for the same list as the drawer.
+    expect(JSON.parse(capturedDownloadMenuProps.buildListQuery().get('criteria'))).toEqual(criteria);
+  });
+
+  it.each([
+    ['a table with an active browser filter', { filterRows: (rows) => rows, activeFilters: [{ label: 'q', value: 'x' }] }],
+    ['a table whose browser filter is off', null],
+    ['a table without useListingFilter', undefined],
+  ])('gives Print and Export the filter of %s', (_label, filter) => {
+    const Table = (props) => <MockTable {...props} />;
+    if (filter !== undefined) Table.useListingFilter = () => filter;
+    render(<ListView {...defaultProps} Table={Table} />);
+
+    for (const props of [capturedReportDrawerProps, capturedDownloadMenuProps]) {
+      expect(props.filterRows).toBe(filter?.filterRows);
+      expect(props.activeFilters).toBe(filter?.activeFilters);
+    }
   });
 
   it('keeps the print drawer columns identity across a re-render', () => {
@@ -213,6 +237,7 @@ describe('ListView', () => {
     const { rerender } = render(<ListView {...props} />);
     const { columns } = capturedReportDrawerProps;
     expect(columns.map(c => c.key)).toEqual(['name']);
+    expect(capturedDownloadMenuProps.columns).toBe(columns);
     rerender(<ListView {...props} />);
     expect(capturedReportDrawerProps.columns).toBe(columns);
   });

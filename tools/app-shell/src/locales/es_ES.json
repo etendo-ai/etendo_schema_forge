@@ -19165,6 +19165,8 @@
     "deleteDocument": "Eliminar documento",
     "pdfPreviewPlaceholder": "El PDF aparecerá aquí cuando se configuren las plantillas de documentos",
     "downloadPdf": "Descargar PDF",
+    "downloadExcel": "Exportar a Excel",
+    "downloadCsv": "Exportar a CSV",
     "downloading": "Descargando...",
     "download": "Descargar",
     "documentPreview": "Vista previa del documento",
