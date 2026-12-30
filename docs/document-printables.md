@@ -424,6 +424,11 @@ path cannot get it subtly wrong:
 `computeDocumentQrDataUrl` returns `''` when there is nothing to encode. Templates must guard
 on `{{#if header.qrDataUrl}}` so an empty result renders nothing rather than `<img src="">`.
 
+The `D:` part of the internal pipe-string is the first 10 characters of the header date, so it needs
+the date as text: report pools return SQL dates as `yyyy-MM-dd` / `yyyy-MM-dd HH:mm:ss`
+(`reportPgTypes`, core `cli/src/report-db.js`; ETP-6100), giving `D:2026-01-05`. With a `Date` object
+it encoded `D:Mon Jan 05`, without the year. Fiscal QRs carry no `D:` part.
+
 Both fiscal modes go through one lookup, `FISCAL_QR_URL_KEYS` (`qr_mode` → header key) and
 `fiscalQrUrlKey(header)`, so `buildDocumentQrText` and `buildQrEncodeOptions` treat every fiscal
 mode alike: the URL stored by the classic module that owns the system is encoded as-is, never
