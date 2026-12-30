@@ -451,8 +451,9 @@ callout corrected it, which hid the defect. `etendo_create` stored the journal i
 
 `header.fields.period.defaultExpr` covers the second row and `GlJournalHeaderHandler` the third. A date or period the
 caller sends is respected; a date sent without a period gets the period that contains it (REST, batch and MCP). A period sent
-without a date differs by channel: `etendo_create` moves the date to the end of that period, while REST and batch keep today, so
-send both. `etendo_batch` can now create journals: it failed with "No request object set" when numbering.
+without a date keeps today when the period contains it, and otherwise dates the journal on the period's last day, on the same
+three channels. When both are sent and do not match, the draft is saved and completing it is refused with
+`ETGO_GLJournalPeriodMismatch`. `etendo_batch` can now create journals: it failed with "No request object set" when numbering.
 
 ## Journal lines through MCP — ETP-6988
 
