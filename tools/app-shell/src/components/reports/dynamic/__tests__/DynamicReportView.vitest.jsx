@@ -2784,6 +2784,29 @@ describe('filterTypeOf — the Tax Report filters', () => {
   });
 });
 
+describe('DynamicResultPanel — ledger button of a folded row (ETP-6411)', () => {
+  const panel = (extra) => render(
+    <DynamicResultPanel
+      info={{ row: { node_id: 'X', value: 'P.A.A1', name: 'Fondos propios', hasChildren: true, cells: [{ result: { onTheFly: 40, posted: 20 } }], ...extra }, pos: 0, which: 'current', mode: 'none', amount: 60, range: { from: '2026-01-01', to: '2026-06-15' } }}
+      state={{ dateTo: '2026-06-15', orgId: 'O1' }}
+      onOpenLedger={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  afterEach(cleanup);
+
+  it('is hidden when the row has no exact range; the figures stay', () => {
+    panel();
+    expect(screen.queryByTestId('DynamicResultPanel__openLedger')).toBeNull();
+    expect(screen.getByTestId('DynamicResultPanel__posted')).toHaveTextContent('20,00');
+  });
+
+  it('is offered when the row has a range', () => {
+    panel({ foldedRange: { from: '12000000', to: '12901000' } });
+    expect(screen.getByTestId('DynamicResultPanel__openLedger')).toBeInTheDocument();
+  });
+});
+
 describe('DynamicResultPanel — scope of the result (ETP-6405)', () => {
   const CAL = [
     { id: 'Y26', startDate: '2026-01-01', endDate: '2026-12-31' },
