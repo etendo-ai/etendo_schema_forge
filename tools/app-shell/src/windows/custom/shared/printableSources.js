@@ -247,7 +247,7 @@ export const DOCUMENT_TEMPLATE = `<!DOCTYPE html>
         <td class="desc">{{this.productName}}</td>
         <td class="num">{{formatCurrency this.quantity}}</td>
         <td class="num">{{formatCurrency this.unitPrice}}</td>
-        <td class="num">{{#if this.discount}}{{this.discount}}%{{else}}–{{/if}}</td>
+        <td class="num">{{#if this.discount}}{{formatPercent this.discount}}%{{else}}–{{/if}}</td>
         <td><span class="iva-pill">{{this.taxName}}</span></td>
         <td class="num">{{formatCurrency this.lineTotal}}</td>
       </tr>
@@ -269,7 +269,7 @@ export const DOCUMENT_TEMPLATE = `<!DOCTYPE html>
       <div class="row discount"><span>{{labels.discountPerProduct}}</span><span>{{formatCurrency discountPerProduct}}</span></div>
       {{/if}}
       {{#if totalDiscountAmt}}
-      <div class="row discount"><span>{{labels.totalDiscount}} ({{etgoTotalDiscount}}%)</span><span>{{formatCurrency totalDiscountAmt}}</span></div>
+      <div class="row discount"><span>{{labels.totalDiscount}} ({{formatPercent etgoTotalDiscount}}%)</span><span>{{formatCurrency totalDiscountAmt}}</span></div>
       {{/if}}
       <div class="row"><span>{{labels.subtotal}}</span><span>{{formatCurrency netAmount}}</span></div>
       {{!-- One row per tax (issue #471, ETP-6991). taxRows comes from the server data builders
@@ -277,7 +277,7 @@ export const DOCUMENT_TEMPLATE = `<!DOCTYPE html>
            aggregated row prints. --}}
       {{#if taxRows}}
       {{#each taxRows}}
-      <div class="row tax-row"><span>{{#if this.isWithholding}}{{../labels.withholding}}{{else if this.isSurcharge}}{{../labels.equivalenceSurcharge}}{{else}}{{this.name}}{{/if}}{{#if this.hasRate}} {{formatTaxRate this.rate}} %{{/if}}</span><span>{{formatCurrency this.amount}}</span></div>
+      <div class="row tax-row"><span>{{#if this.isWithholding}}{{../labels.withholding}}{{else if this.isSurcharge}}{{../labels.equivalenceSurcharge}}{{else}}{{this.name}}{{/if}}{{#if this.hasRate}} {{formatPercent this.rate}} %{{/if}}</span><span>{{formatCurrency this.amount}}</span></div>
       {{/each}}
       {{else}}
       <div class="row"><span>{{labels.tax}}</span><span>{{formatCurrency taxAmount}}</span></div>
@@ -679,10 +679,11 @@ export const RETURN_RECEIPT_PDF_LABEL_KEYS = Object.freeze({
 // Helpers string of the commercial template
 // ---------------------------------------------------------------------------
 
-// A tax rate with the instance separators and no trailing zeros (21, 5,2). Only for the
-// commercial template: it needs __groupEsEs, which the movement helpers do not carry.
+// A tax rate or discount percentage with the instance separators and no trailing zeros
+// (21, 7,35). Only for the commercial template: it needs __groupEsEs, which the movement helpers
+// do not carry.
 const COMMERCIAL_HANDLEBARS_HELPERS = `
-function formatTaxRate(v) { return __groupEsEs(Number(v), 0, 4); }
+function formatPercent(v) { return __groupEsEs(Number(v), 0, 4); }
 `;
 
 /**

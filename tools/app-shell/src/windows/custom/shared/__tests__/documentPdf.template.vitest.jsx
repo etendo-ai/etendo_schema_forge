@@ -35,15 +35,18 @@ vi.mock('../pdfUtils.js', () => ({
 
 import Handlebars from 'handlebars';
 import { DOCUMENT_TEMPLATE, resolveProductCode } from '../documentPdf.js';
+import { buildCommercialHelpers } from '../printableSources.js';
 
 // jsreport registers formatCurrency/fmtDate/formatNumber server-side via the
 // generated helpers string (buildJsreportHelpersString + COMMON_HANDLEBARS_HELPERS).
-// Register no-op stand-ins here so the real template compiles standalone.
+// Register no-op stand-ins here so the real template compiles standalone; formatPercent is
+// taken from the real helpers string.
 beforeAll(() => {
   Handlebars.registerHelper('formatCurrency', (v) => String(v));
   Handlebars.registerHelper('formatNumber', (v) => String(v));
   Handlebars.registerHelper('fmtDate', (v) => String(v));
-  Handlebars.registerHelper('formatTaxRate', (v) => String(v));
+  const formatPercent = new Function(`${buildCommercialHelpers()}\nreturn formatPercent;`)();
+  Handlebars.registerHelper('formatPercent', (v) => formatPercent(v));
 });
 
 const BASE_LABELS = {
@@ -197,7 +200,7 @@ describe('DOCUMENT_TEMPLATE — partner tax ID and one row per tax (issue #471)'
     ['a named tax', row({ name: 'IVA', rate: 21 }), 'IVA 21 %'],
     ['a 0 % tax', row({ name: 'IVA', rate: 0 }), 'IVA 0 %'],
     ['a withholding', row({ rate: 1, isWithholding: true }), 'Retención 1 %'],
-    ['a surcharge', row({ rate: 5.2, isSurcharge: true }), 'Recargo de equivalencia 5.2 %'],
+    ['a surcharge', row({ rate: 5.2, isSurcharge: true }), 'Recargo de equivalencia 5,2 %'],
     ['a stored name', row({ name: 'Exento art. 20', rate: null, hasRate: false }), 'Exento art. 20'],
   ])('prints %s, replacing the aggregated row', (_label, taxRow, text) => {
     const html = renderTemplate({ labels, taxRows: [taxRow], taxAmount: 1 });
@@ -223,6 +226,15 @@ describe('DOCUMENT_TEMPLATE — partner tax ID and one row per tax (issue #471)'
 
     expect(html.includes('<strong>NIF:</strong> B12345678')).toBe(printed);
     expect(html.includes('<strong>NIF:</strong>')).toBe(printed);
+  });
+});
+
+describe('DOCUMENT_TEMPLATE — discount percentages use the instance decimal separator', () => {
+  it.each([
+    ['the total discount', { etgoTotalDiscount: 7.35, totalDiscountAmt: -1 }, '(7,35%)'],
+    ['a line discount', { lines: [{ discount: 12.5 }] }, '<td class="num">12,5%</td>'],
+  ])('prints %s', (_label, data, text) => {
+    expect(renderTemplate(data)).toContain(text);
   });
 });
 

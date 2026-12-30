@@ -385,8 +385,9 @@ prints no vendor tax ID and the single `labels.tax` row.
 GO's `NeoPrintableTaxes` merges equal labels, puts withholdings last and skips zero rows that are not a real 0 % or exempt tax.
 With no rows, rows that do not add up to grand total minus net, or a backend without the key, the template prints the single
 `labels.tax` row with `taxAmount`. On a draft with a total discount still pending, GO first discounts the net, the tax rows and
-the total discount row so that the column adds up to the grand total the screen shows. The rate uses the `formatTaxRate` helper (instance separators, no trailing zeros), defined
-only for the commercial template. The JavaScript `build*Data` builders do not produce these two keys.
+the total discount row so that the column adds up to the grand total the screen shows. The tax rate and the line and total
+discount percentages use the `formatPercent` helper (instance separators, up to 4 decimals, no trailing zeros), defined only for
+the commercial template. The JavaScript `build*Data` builders do not produce the `customerTaxId` and `taxRows` keys.
 
 ## The `print-*` artifact path
 
