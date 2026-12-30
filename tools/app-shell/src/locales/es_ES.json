@@ -19766,6 +19766,8 @@
     "invoicePdfColTotal": "Total",
     "invoicePdfSubtotal": "Subtotal (sin impuestos)",
     "invoicePdfTax": "Impuestos",
+    "invoicePdfWithholding": "Retención",
+    "invoicePdfEquivalenceSurcharge": "Recargo de equivalencia",
     "invoicePdfGrandTotal": "Total",
     "invoicePdfNotes": "Observaciones",
     "orderPdfGenerating": "Generando pedido...",

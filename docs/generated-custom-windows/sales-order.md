@@ -480,6 +480,13 @@ Automated evidence: `src/locales/__tests__/etp5125-printable-tax-labels.test.js`
 `lib/__tests__/attachmentFreshness.test.js` and `lib/__tests__/rendererBuildEpoch.vitest.js` for
 the cache invalidation.
 
+## Printable — customer tax ID and one row per tax (issue #471, ETP-6991)
+
+The PDF prints the customer's tax ID under the name in the party card, and nothing when the contact has none. The totals block shows
+one row per tax of the document ("IVA 21 %", "Retención 1 %", "Recargo de equivalencia 5,2 %") instead of the summed
+"Impuestos" row, which remains only as the fallback when the stored tax rows are missing or do not add up. Built by the server
+(`NeoPrintableTaxes`, com.etendoerp.go); rules and decision D33: `docs/document-printables.md`.
+
 ## Invoice is created and confirmed in one step — ETP-5381
 
 Every invoice this window generates — from the confirm modal's "Create invoice"

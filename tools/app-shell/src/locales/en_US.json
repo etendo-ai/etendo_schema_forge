@@ -19594,6 +19594,8 @@
     "invoicePdfColTotal": "Total",
     "invoicePdfSubtotal": "Subtotal (excl. taxes)",
     "invoicePdfTax": "Taxes",
+    "invoicePdfWithholding": "Withholding",
+    "invoicePdfEquivalenceSurcharge": "Equivalence surcharge",
     "invoicePdfGrandTotal": "Total",
     "invoicePdfNotes": "Notes",
     "orderPdfGenerating": "Generating order...",
