@@ -1,3 +1,15 @@
+// @covers tools/app-shell/src/pages/RolesOverviewPage.jsx
+// @covers tools/app-shell/src/pages/roles/RoleSummaryCard.jsx
+// @covers tools/app-shell/src/pages/roles/RolesAccessMatrix.jsx
+// @covers tools/app-shell/src/pages/roles/useRolesOverviewData.js
+// @covers tools/app-shell/src/lib/rolesApi.js
+// @covers tools/app-shell/src/windows/custom/user/UserHeaderTable.jsx
+// @covers tools/app-shell/src/windows/custom/user/RoleFilterControl.jsx
+// @covers tools/app-shell/src/windows/custom/user/RoleQuickFilterToolbarSlot.jsx
+// @covers tools/app-shell/src/layout/AppLayout.jsx
+// @covers tools/app-shell/src/hooks/useRoleMenu.js
+// @covers tools/app-shell/src/lib/menuTree.js
+// @covers tools/app-shell/src/windows/registry.js
 import { test, expect } from '../../helpers/test.js';
 import { login, installNonAdminCapabilities } from '../../helpers/auth.js';
 
@@ -396,5 +408,71 @@ test.describe('Roles overview — click-through to filtered Users grid (ETP-4999
 
     await expect(page.locator('tbody tr').filter({ hasText: 'Ada Lovelace' })).toBeVisible();
     await expect(page.locator('tbody tr').filter({ hasText: 'Grace Hopper' })).toHaveCount(0);
+  });
+});
+
+/**
+ * Role-filtered sidebar.
+ *
+ * The sidebar filters menu.json-driven items down to what
+ * SFListMenu reports the current role can reach. useRoleMenu() fetches
+ * `${BASE}/sws/neo/listmenu` once
+ * per authenticated session, and AppLayout.jsx passes the resulting
+ * allowed-id Set into filterMenuGroupsByAccess() before rendering SideMenu.
+ *
+ * Intercepts the listmenu endpoint with a tree that carries
+ * only the "user" window's id (108, per tools/app-shell/src/menu.json), so
+ * every other AD-window-backed item (e.g. "Purchase Order", windowId 181)
+ * must disappear from the rendered sidebar. Every visible Purchases item is
+ * window-backed, so the whole group goes with it.
+ */
+
+async function installMenuTreeMock(page) {
+  // Registered AFTER login() — unlike the old `/webhooks/SFListMenu` path,
+  // `/sws/neo/listmenu` DOES match login()'s generic page.route('**/sws/**')
+  // catch-all, and Playwright matches routes in reverse registration order,
+  // so this needs to be registered later to win. See the `page.reload()` in
+  // beforeEach below for why the initial useRoleMenu() fetch (fired during
+  // login()'s own page.goto('/dashboard'), before this route exists) needs a
+  // fresh navigation to actually observe this mock.
+  await page.route('**/sws/neo/listmenu{/**,}**', async (route) => {
+    await route.fulfill({
+      status: 200,
+      contentType: 'application/json',
+      body: JSON.stringify({
+        tree: [
+          { name: 'User', label: 'User', windowId: '108' },
+        ],
+        count: 1,
+      }),
+    });
+  });
+}
+
+test.describe('Role-filtered sidebar', () => {
+  test.beforeEach(async ({ page }) => {
+    await login(page);
+    await installMenuTreeMock(page);
+    // useRoleMenu()'s effect only depends on `isAuthenticated`, so it already
+    // fired (and was aborted by login()'s generic /sws/** catch-all) during
+    // login()'s own navigation. Reload to force a fresh mount/fetch that this
+    // now-registered, higher-priority route is active for.
+    const listMenuResponse = page.waitForResponse(
+      (res) => res.url().includes('/sws/neo/listmenu') && res.status() === 200,
+      { timeout: 10_000 },
+    );
+    await page.reload();
+    await listMenuResponse;
+  });
+
+  test('hides menu items not present in the SFListMenu tree', async ({ page }) => {
+    // The granted item first: it proves the sidebar has rendered, so the absences below mean something.
+    // Hover, not click: the rail is collapsed, so hovering opens the group and a click can toggle it shut.
+    await page.getByTestId('menu-group-settings').hover();
+    await expect(page.getByTestId('menu-item-user')).toBeVisible();
+
+    // A group left with a single item renders it directly, without a header: check both.
+    await expect(page.getByTestId('menu-group-purchases')).toHaveCount(0);
+    await expect(page.getByTestId('menu-item-purchase-order')).toHaveCount(0);
   });
 });

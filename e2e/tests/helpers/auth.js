@@ -368,7 +368,7 @@ export async function login(page, {
       // never matched the old `/webhooks/*` path at all, so the fetch failed unmocked and
       // useRoleMenu() fell back to its documented `null` ("webhook unreachable" → don't filter,
       // show the full unfiltered sidebar) — the behavior every test in this suite that doesn't
-      // explicitly mock listmenu (see role-filtered-sidebar.mocked.spec.js for the one that does)
+      // explicitly mock listmenu (see the role-filtered sidebar test in roles-overview.mocked.spec.js)
       // was actually written against. Aborting here reproduces that same fallback instead of
       // silently "succeeding" with an empty/malformed tree, which would resolve to an empty
       // allowed-id Set and filter every AD-backed menu item out — see menuTree.js's own comment
