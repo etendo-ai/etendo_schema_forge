@@ -409,12 +409,24 @@ describe('AcctProcessMonitorPage', () => {
 
     it('confirms a started run', () => {
       mockUseAcctProcessMonitor.mockReturnValue(hookState({
+        awaitingRun: true,
         triggerOutcome: { started: true, reason: 'started' },
       }));
       render(<AcctProcessMonitorPage />);
       const outcome = screen.getByTestId('AcctProcessMonitorPage__triggerOutcome');
       expect(outcome.textContent).toBe('acctProcessTriggerStarted');
       expect(outcome.className).not.toContain('text-destructive');
+    });
+
+    it('drops the confirmation once the started run has finished', () => {
+      const triggerOutcome = { started: true, reason: 'started' };
+      mockUseAcctProcessMonitor.mockReturnValue(hookState({ triggerOutcome, running: true }));
+      const { rerender } = render(<AcctProcessMonitorPage />);
+      expect(screen.getByTestId('AcctProcessMonitorPage__triggerOutcome')).toBeInTheDocument();
+
+      mockUseAcctProcessMonitor.mockReturnValue(hookState({ triggerOutcome }));
+      rerender(<AcctProcessMonitorPage />);
+      expect(screen.queryByTestId('AcctProcessMonitorPage__triggerOutcome')).toBeNull();
     });
 
     it.each([
@@ -446,6 +458,7 @@ describe('AcctProcessMonitorPage', () => {
 
     it('reports success by `started`, not by the reason string', () => {
       mockUseAcctProcessMonitor.mockReturnValue(hookState({
+        awaitingRun: true,
         triggerOutcome: { started: true, reason: 'anythingAtAll' },
       }));
       render(<AcctProcessMonitorPage />);

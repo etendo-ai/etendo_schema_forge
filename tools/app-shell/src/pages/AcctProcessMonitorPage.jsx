@@ -246,7 +246,8 @@ export default function AcctProcessMonitorPage() {
                   </p>
                 )}
 
-                {triggerOutcome && (
+                {/* "It will appear shortly" is only true until the run ends; refusals stay. */}
+                {triggerOutcome && (!triggerOutcome.started || running || awaitingRun) && (
                   <p
                     className={`text-sm ${triggerOutcome.started ? 'text-foreground' : 'text-destructive'}`}
                     data-testid="AcctProcessMonitorPage__triggerOutcome"

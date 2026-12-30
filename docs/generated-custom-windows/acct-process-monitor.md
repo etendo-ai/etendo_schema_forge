@@ -108,11 +108,11 @@ Success (`GET .../acctprocessmonitor?Limit=20`):
   "error": false,
   "processName": "<AD_Process.Name for AcctServerProcess>",
   "scheduled": true,
-  "nextRunTime": "2026-09-10T18:35:00",
+  "nextRunTime": "2026-09-10T18:35:00Z",
   "running": false,
   "lastRun": {
     "id": "…", "status": "SUC",
-    "startTime": "2026-09-10T18:30:00", "endTime": "2026-09-10T18:30:00",
+    "startTime": "2026-09-10T18:30:00Z", "endTime": "2026-09-10T18:30:00Z",
     "duration": "00:00:00.085", "manual": false
   },
   "history": [ /* same row shape, newest first, at most `Limit` rows */ ]
@@ -225,7 +225,7 @@ The page must converge without the admin pressing Refresh, and the triggering re
 | `running` (backend reports `PRC`) | Run now disabled; *"A run is in progress…"* |
 | `awaitingRun` and not yet `running` | Run now **stays** disabled; *"Starting the run…"* — without this the button re-enabled a moment after the click and invited a duplicate one-shot |
 | `scheduled: false` | Run now disabled; the cadence hint becomes *"This process has no automatic schedule on this instance, so it cannot be launched from here."* |
-| `triggerOutcome` present | One line below the card, coloured `foreground` when started and `destructive` when refused, carrying `data-reason="<reason>"` |
+| `triggerOutcome` present (a `started` one only while `running` or `awaitingRun`) | One line below the card, coloured `foreground` when started and `destructive` when refused, carrying `data-reason="<reason>"` |
 
 ### Status codes
 
@@ -254,6 +254,7 @@ Every `AD_PROCESS_RUN.STATUS` code from `org.openbravo.scheduling.Process` is ma
 - **`hasRunInProgress`** shares the history scope, including System: while the instance-wide automatic run is mid-flight it is posting this client's documents too, so starting a manual run on top of it would have two jobs contending for the same unposted rows.
 - **`hasPendingManualRequest`** looks at the caller's client **only**. Another tenant's queued one-shot is none of this caller's business and must not disable their button.
 - Both probes are bounded by a **1-hour staleness window** (`STALE_RUN_MS`). A `PRC` row is only moved out of that state by `ProcessMonitor` when the job finishes, so a JVM killed mid-run leaves it at `PRC` forever; without the bound one orphan would disable the manual trigger permanently. The accounting process completes in well under a second here, so an hour is several orders of magnitude of head-room.
+- **Both probes release an orphan earlier** (ETP-6484): anything started before the last *completed* automatic run stops blocking the button, so an orphan, automatic or manual, lasts until the next sweep. Completed means `SUC`, or `ERR` with a non-zero runtime: the sweep ends in `ERR` when any tenant has a document it cannot post, while a vetoed attempt (`ERR`, zero runtime) never ran. If the older run is in fact still alive, a new manual run is harmless: core vetoes a second one for the same client.
 
 ### Which recurring row wins when there is more than one
 
@@ -263,7 +264,7 @@ Soonest — **not** "prefer the caller's own client". The only thing this row fe
 
 ### Timestamps
 
-The backend emits `yyyy-MM-ddTHH:mm:ss` with **no zone**, because the underlying columns are `timestamp without time zone` — server wall clock, as the rest of Etendo treats them. `parseRunTimestamp` uses `new Date(raw)`, which parses a zoneless date-time as *local* time per the language spec, so the wall clock round-trips unchanged.
+The backend emits ISO-8601 **with the server's UTC offset** (`yyyy-MM-ddTHH:mm:ssXXX`), and the page shows it in the user's local time (ETP-6484; before that the server clock was shown as is, so UTC servers looked shifted). `parseRunTimestamp` uses `new Date(raw)`; a value without an offset, from an older backend, is read as local time.
 
 This is a full instant, not a calendar date, so the repo-wide `parseCalendarDate` rule (`tools/app-shell/src/lib/dateOnly.js`) deliberately does **not** apply — that helper exists for date-only values, where a UTC-midnight parse rolls the day back under a negative offset. There is no day to roll here. Display formatting uses the selected UI locale (`en_US`/`es_ES` are normalized to `en-US`/`es-ES`); a null timestamp renders as an em dash.
 
