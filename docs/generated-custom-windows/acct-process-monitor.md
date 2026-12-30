@@ -186,7 +186,7 @@ if (!isSameClient || !isSameParam(jobAlreadyScheduled, newJob, "Organization")) 
 
 `isSameParam` compares `ProcessBundle.getContext().getClient()`. The manual one-shot runs as the **caller's** client; the recurring run is System (`'0'`). Different client, so the two are mutually invisible to the concurrency check. Scoping the bundle to the caller — done for tenant isolation — removed this scenario as a side effect.
 
-The **only** reachable veto is another run of this process on the same client *and* the same organization: a second manual run squeezing through the TOCTOU gap in `hasRunInProgress`/`hasPendingManualRequest`, or a tenant that also holds its own recurring request. **In that case vetoing is the correct outcome and must not be worked around** — the in-flight run is already posting exactly the documents the second one would. An automatic retry was evaluated and rejected on those grounds.
+The **only** reachable veto is another run of this process on the same client *and* the same organization: a second manual run squeezing through the TOCTOU gap in `hasRunInProgress`/`hasPendingManualRequest`, a second click on a button released by a completed sweep while the older manual run is still alive on that node, or a tenant that also holds its own recurring request. **In that case vetoing is the correct outcome and must not be worked around** — the in-flight run is already posting exactly the documents the second one would. An automatic retry was evaluated and rejected on those grounds.
 
 **A vetoed run is not reliably distinguishable from a real failure, and no logic may assume it is.** `ProcessMonitor.stopConcurrency` writes its own `AD_PROCESS_RUN` row (this caller's client, status `ERR`, duration `"00:00:00.000"`) and puts its explanation ("Concurrent attempt to execute") in the `LOG` column, which this endpoint never exposes. `getDuration(0)` renders the identical duration string for any genuine failure that dies inside a millisecond, and neither path ever writes `RESULT` or `REPORT` — they are not even parameters of `ProcessRunData.insert`. **Do not build behaviour that branches on "zero-duration `ERR` means it was skipped".** The one exception is `LAST_SWEEP_SQL` (see *Read scope*), where a wrong guess only delays the release of an orphan.
 
@@ -225,7 +225,7 @@ The page must converge without the admin pressing Refresh, and the triggering re
 | `running` (backend reports `PRC`) | Run now disabled; *"A run is in progress…"* |
 | `awaitingRun` and not yet `running` | Run now **stays** disabled; *"Starting the run…"* — without this the button re-enabled a moment after the click and invited a duplicate one-shot |
 | `scheduled: false` | Run now disabled; the cadence hint becomes *"This process has no automatic schedule on this instance, so it cannot be launched from here."* |
-| `triggerOutcome` present (a `started` one only while `running` or `awaitingRun`) | One line below the card, coloured `foreground` when started and `destructive` when refused, carrying `data-reason="<reason>"` |
+| `triggerOutcome` present (a `started` one only while `running` or `awaitingRun`) | One line below the card, coloured `foreground` when started and `destructive` when refused, carrying `data-reason="<reason>"`. The started line can disappear before the manual run shows up: an automatic run that lands first ends `awaitingRun`, and so does the 60 s deadline if the run never appears |
 
 ### Status codes
 
@@ -281,6 +281,8 @@ The memoized filter is applied to the **Favorites** group as well. Favorites are
 - **The menu capability is not a boundary, and must not be made one.** The real protection is `NeoAccessHelper.isAdminOrClientAdmin` on the server; hiding the menu entry is visual only. The E2E spec pins that the route works without any feature flag.
 - **No log, ever.** Every future request for "just show me why it failed" must be answered somewhere other than this endpoint (Etendo classic's Process Monitor window, or the server log). See *What is deliberately not exposed*.
 - **A vetoed run looks like a failed run.** Deliberate and unfixable from here without exposing the log. No UI or backend logic may branch on zero-duration `ERR`, except `LAST_SWEEP_SQL` (see above).
+- **The button can re-enable early.** A manual run still alive when a later automatic run completes no longer blocks *Run now*. Documents are not posted twice (`Processing` lock), but on the same node a second click shows as a failed row.
+- **Query cost grows with run history.** The reads go through every run of each of this process's requests. An index on `ad_process_run (ad_process_request_id, start_time)` is an option, not tested.
 - **No cancel / kill.** The page can start a run; it cannot stop one. A run stuck at `PRC` stops blocking the button after the next completed automatic run, or after 1 hour at most; nothing here cleans up the row.
 - **No retention or pruning** of `AD_PROCESS_RUN` rows is governed here; the page just reads the newest `Limit` of them (default 20, max 100). There is no paging and no "load more".
 - **`nextRunTime` is a snapshot**, refreshed only when the page fetches. It is the recurring row's stored `nextExecution`, not a live Quartz query.
@@ -348,14 +350,14 @@ These correspond to the open `manual-trigger-runtime-verification` item in `flag
 - `tools/app-shell/src/pages/AcctProcessMonitorPage.jsx` — the page; `acct-process-monitor/RunStatusPill.jsx`, `acct-process-monitor/useAcctProcessMonitor.js`.
 - `tools/app-shell/src/lib/acctProcessMonitorApi.js` — `fetchAcctProcessStatus` / `triggerAcctProcessRun`, both through `fetchNeoWebhookJson` (shared base URL, fresh token, `{result: "<json-string>"}` unwrap).
 - `tools/app-shell/src/runtime-routes.jsx` — unconditional `lazyRoute('acct-process-monitor', …)`.
-- `tools/app-shell/src/menu.json` — Settings item, `capability: "isAdminOrClientAdmin"`.
+- `tools/app-shell/src/menu.json` — `Finance` group item, `capability: "isAdminOrClientAdmin"`.
 - i18n: **43 `acctProcess*` keys**, present in all three locales (`en_US.json`, `es_ES.json`, `es_AR.json`).
 
-**Frontend tests (93 new cases):**
+**Frontend tests:**
 
 - `tools/app-shell/src/pages/__tests__/AcctProcessMonitorPage.vitest.jsx` — 46 cases.
 - `tools/app-shell/src/pages/acct-process-monitor/__tests__/useAcctProcessMonitor.vitest.js` — 39 cases, including the `awaitingRun` poll and its 60 s deadline.
-- `tools/app-shell/src/lib/__tests__/acctProcessMonitorApi.vitest.js` — 12 cases.
+- `tools/app-shell/src/lib/__tests__/acctProcessMonitorApi.vitest.js` — 14 cases.
 - `tools/app-shell/src/pages/acct-process-monitor/__tests__/RunStatusPill.vitest.jsx` — 7 cases.
 - `tools/app-shell/src/components/layout/SideMenu/__tests__/SideMenu.vitest.jsx` + `windows/__tests__/navigationExpectations.js` (its `exceptions` entry, `capability: 'isAdminOrClientAdmin'`) + `windows/__tests__/registry.vitest.jsx` (`capabilitySiblings`) — catalog membership and menu gating. At delivery this included the per-item feature-flag gating; since ETP-6425 the entry is gated only by its `isAdminOrClientAdmin` capability (including in Favorites). `registry.vitest.jsx` needed the `capabilitySiblings` change because a capability is a **named boolean**, not a per-entry grant: this is the second `isAdminOrClientAdmin` entry next to `roles`, which made that latent distinction visible.
 - Whole-suite result at delivery: **16,348 vitest + 2,160 node tests green**.
@@ -369,7 +371,7 @@ These correspond to the open `manual-trigger-runtime-verification` item in `flag
 - `never renders the raw process log, before or after a trigger` — the fixtures deliberately send a `LOG_SENTINEL` the backend would never emit
 - `shows each status as a human label, never the raw three-letter code`
 - `a denial from the backend renders the no-access state, not a crash`
-- route and menu: `the route works without any feature flag`, `an admin finds the menu entry in Settings and opens the page, with no overrides`
+- route and menu: `the route works without any feature flag`, `an admin finds the menu entry in Finance and opens the page, with no overrides`
 - non-admin: `does NOT see the menu entry`
 
 Run it with (mock mode only; never `make dev-mock`, whose in-page `window.fetch` replacement bypasses `page.route()`):
@@ -384,8 +386,8 @@ E2E_USE_MOCK=1 BASE_URL=http://localhost:3105 \
 
 - `src/com/etendoerp/go/schemaforge/webhooks/SFAcctProcessMonitor.java` — the endpoint; its class javadoc is the canonical rationale for the one-shot mechanism, the channel choice and the non-exposure of the log.
 - `src/com/etendoerp/go/schemaforge/NeoPseudoSpecDispatcher.java` — routes the `acctprocessmonitor` pseudo-spec; `GET` only.
-- `src-test/…/webhooks/SFAcctProcessMonitorTest.java` — **37 tests**, including: the one-shot bundle is built from the calling client and not the recurring System row; the channel is `BACKGROUND`, never `DIRECT`; triggering never writes or mutates the recurring row; a bare GET never reaches the scheduler; an unrelated `Action` value is a read; `Action` matching is case-insensitive; the recurring lookup excludes both one-shot channels and is deterministically ordered; the log and report never reach the response; history and both in-progress probes use the scopes described above; a System-context caller is refused and schedules nothing; the post-trigger read order.
-- `src-test/…/NeoPseudoSpecDispatcherTest.java` — **29 tests** total, two of them new: bridge dispatch with an `SFAcctProcessMonitor` instance, and `405` for a non-GET.
+- `src-test/…/webhooks/SFAcctProcessMonitorTest.java` — **37 tests**, including: the one-shot bundle is built from the calling client and not the recurring System row; the channel is `BACKGROUND`, never `DIRECT`; triggering never writes or mutates the recurring row; a bare GET never reaches the scheduler; an unrelated `Action` value is a read; `Action` matching is case-insensitive; the recurring lookup excludes both one-shot channels and is deterministically ordered; the log and report never reach the response; history and both in-progress probes use the scopes described above; a System-context caller is refused and schedules nothing; the post-trigger read order; a completed automatic run releases older runs and one-shots; which System runs count as completed; timestamps carry their UTC offset.
+- `src-test/…/NeoPseudoSpecDispatcherTest.java` — **44 tests** total, two of them added by ETP-5269: bridge dispatch with an `SFAcctProcessMonitor` instance, and `405` for a non-GET.
 - Gradle result at delivery: **31 + 29 green**.
 
 **Registry:**
