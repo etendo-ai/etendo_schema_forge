@@ -104,8 +104,7 @@
         ],
         "e2e": [
           {
-            "path": "e2e/tests/flows/tenant-upgrade.mocked.spec.js",
-            "expected": true
+            "path": "e2e/tests/flows/system/tenant-upgrade-cookie.mocked.spec.js"
           }
         ]
       },
