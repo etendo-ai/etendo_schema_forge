@@ -3504,3 +3504,17 @@ reading of which layer cleared the value.
 **Fix:** The box text is mirrored to `sessionStorage['etendo-go.copilot.draft']`; a sent message is kept in `etendo-go.copilot.pendingMessage` until its turn finishes (kept on `error` and on a tool round-trip). On reload the draft, or else the pending message, is put back in the box and is NEVER resent (agent tools write records). A new or selected conversation clears the pending key (the draft follows the box: `CopilotWidget` calls `setInput('')`); logout clears both. Only text is stored, never attachments.
 
 **Lesson:** Keep what the user typed on the client until its turn has finished (the history save is async and still best-effort). Open items are marked `follow-up:` in the hook.
+
+---
+
+## [2026-12-30] ETP-6100 — Report SQL dates parsed by `pg` into `Date` objects
+
+**Component:** core `cli/src/report-db.js` (report pools), `buildDocumentQrText`, `sqlDateDay`; dev engine `tools/app-shell/vite-plugins/report-api.js`
+
+**Symptom:** The QR of non-fiscal printed documents encoded the date without the year (`D:Mon Jan 05`). East of UTC, `/query` sent a date as the previous day (`2026-01-04T23:00:00.000Z` for 5 January in Madrid), which `sqlDateDay` compensated by rounding.
+
+**Root cause:** `pg` turns a SQL `date` / `timestamp` into a JS `Date` at the server's local midnight; `String(date).substring(0, 10)` and JSON serialization then lose the calendar day or the year.
+
+**Fix:** Report pools pass `types: reportPgTypes`, which keeps both types as text; `sqlDateDay` reads the first 10 characters.
+
+**Lesson:** Keep calendar values as text from the database to the screen. A new pool that runs report SQL must pass `reportPgTypes`.
