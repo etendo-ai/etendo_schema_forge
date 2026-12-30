@@ -27,7 +27,7 @@ This is **slice 1 of workstream C (Manual Journals Simplified)** under ETP-4244.
   `menu.json` item with `redirect` + `redirectKeepPath` sends `/simple-g-l-journal/<id>?<query>` to
   `/manual-journals/<id>?<query>`. MCP/REST callers must use `manual-journals`; the old spec name is gone.
 - **Visibility:** visible from the **Finance** menu as **Manual Journals** (es: **Asientos manuales**, sentence case since ETP-6388), wired via `menus["Manual Journals"]` in both locales.
-- **Implementation type:** generated window with one custom component, `custom/ManualJournalsBottomPanel.jsx` (registers the lines empty state — ETP-5611). CRUD runs through NEO Headless generic CRUD. A `GlJournalHeaderHandler` (`@Named("glJournalHeaderHandler")`) injects `C_AcctSchema_ID` from the session on POST, forces the schema currency (DEFAULTS + POST), mirrors the date into `documentDate`, and routes Complete (CO) and Reactivate (RE) through `FIN_AddPaymentFromJournal` — see "ETP-5611" below.
+- **Implementation type:** generated window with one custom component, `custom/ManualJournalsBottomPanel.jsx` (registers the lines empty state — ETP-5611). CRUD runs through NEO Headless generic CRUD. A `GlJournalHeaderHandler` (`@NeoExtension(spec = "manual-journals", entity = "gLJournal")` since ETP-6987) injects `C_AcctSchema_ID` from the session on POST, forces the schema currency (DEFAULTS + POST), mirrors the date into `documentDate`, and routes Complete (CO) and Reactivate (RE) through `FIN_AddPaymentFromJournal` — see "ETP-5611" below.
 - **Window shape:** master-detail. The header entity is `gLJournal` (table `GL_Journal`) and the line entity is `gLJournalLine` (table `GL_JournalLine`). The two Classic auxiliary tabs — `Fact_Acct` (posting result) and `C_Conversion_Rate_Document` (document rates) — are **dropped** (`exclude: true`) for V1.
 - **Lines tab layout:** `decisions.json` does not declare `window.linesLayout`, but `DetailView.jsx` defaults the prop to `'inlineEditable'` when a window omits it, so at runtime this window renders lines through `InlineLinesPanel` — inline cell editing on the grid — not a classic `DataTable` + side-panel `DetailForm` (`shouldShowDetailFormSidebar` never mounts a side panel once `linesLayout === 'inlineEditable'`). The lines table shows three columns — Account, Debit, Credit (ETP-5210 dropped Description, ETP-5611 dropped LineNo; see "Line entry" below); existing rows are edited inline via the pencil hover action, per-line dimensions are edited via the row's "Add dimensions" hover action, and the Open Items / Asset fields are set at line-creation time through the add-row form.
 - An **Attachments** tab is available in the detail tab strip.
@@ -39,7 +39,7 @@ The header form shows **6 always-visible fields** — 5 editable plus the read-o
 | Field (curated) | Column | Visibility | Notes |
 |---|---|---|---|
 | `accountingDate` | DateAcct | editable | `seq: 10`. The only date shown. Defaults to today. Grid column + searchable (ETP-4917). Displays as **Fecha**/**Date** in this window via a `labels` override on the field — see the ETP-4917 note below for why the shared `accountingDate` locale key was left untouched. `dot: false` (ETP-5210) — the grid's past-date red-dot ("overdue") indicator is suppressed: an accounting date is historical by nature, not a due date, so the overdue signal does not apply here. |
-| `period` | C_Period_ID | editable | `seq: 20`. Accounting period. Grid column + searchable (ETP-4917). |
+| `period` | C_Period_ID | editable | `seq: 20`. Accounting period. Defaults to the period containing today, open or not (ETP-6987, see below). Grid column + searchable (ETP-4917). |
 | `description` | Description | editable | `seq: 30` — placed after the dates. Required. Grid column + searchable (pre-existing). |
 | `documentDate` | DateDoc | system | **Hidden, server-owned.** Unified into Accounting Date. Before ETP-5611 it was only defaulted (`@#Date@`) on create and never updated, so re-dating a draft moved `DateAcct` alone. `GlJournalHeaderHandler` now copies `accountingDate` into it on every CRUD write: into the body on POST (overwriting whatever the client sent), and onto the record itself on PATCH/PUT — NEO's PATCH filter (`filterWriteRequest`) drops `system` fields from the body after the pre-hook, which is why a body-only mirror lost edits (found in live verification). Both dates are flushed in the same transaction. |
 
@@ -435,3 +435,28 @@ description would not survive `make regen PUSH_TO_NEO=1`.
 ## Rate and cost fields are numeric — ETP-6342
 
 Schema Forge core 0.3.110 maps AD reference `800019` (General Quantity: rates and costs) to `decimal` instead of the `string` fallback. The system field `rate` (`CurrencyRate`) on `gLJournal` is now `decimal` in the backend contract. It stays hidden; no visible UI change.
+
+## Date and period of a new journal — ETP-6987
+
+**Symptom.** A new journal proposed 30/04/2025 (or 30/04/2026) instead of today when the current period was not open.
+**Cause.** The core default of `C_Period_ID` resolved no row in GO, so NEO took the first period of the selector, sorted by
+name (`Apr-…`), and the core period callout moved the date to that period's last day. With the current period open, the date
+callout corrected it, which hid the defect. `etendo_create` stored the journal in April without a warning.
+
+| Today's period | Date | Period | On save |
+|---|---|---|---|
+| open | today | that period | saves |
+| exists, not open | today | that period | refused with `PeriodNotValid` and **Ir al calendario** |
+| does not exist (e.g. fiscal year not created) | today | empty | Guardar disabled until a period is chosen; API: `PeriodNotValid` |
+
+`header.fields.period.defaultExpr` covers the second row and `GlJournalHeaderHandler` the third. A date or period the
+caller sends is respected; a date sent without a period gets the period that contains it (REST, batch and MCP). A period sent
+without a date keeps today when the period contains it, and otherwise dates the journal on the period's last day, on the same
+three channels. When both are sent and do not match, the draft is saved and completing it is refused with
+`ETGO_GLJournalPeriodMismatch`. `etendo_batch` can now create journals: it failed with "No request object set" when numbering.
+
+## Journal lines through MCP — ETP-6988
+
+`etendo_schema` lists `accountingCombination` as required and both amounts as optional; `entities.lines.agentPrompt` says to
+send one of them. A line without account, or a header description of only spaces, answers 422 naming the field, on create,
+update and batch. The flags are `ETGO_SF_FIELD.MCP_CONFIG` rows in `com.etendoerp.go`; a push keeps them.
