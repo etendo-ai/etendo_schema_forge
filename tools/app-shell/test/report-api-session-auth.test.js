@@ -40,6 +40,9 @@ const GROUPS_CORE_SKIP = typeof (await loadReportCli('report-groups').catch(() =
 // ETP-6942: the same for the groups format as the default of a grouped listing's render.
 const RENDER_DEFAULT_CORE_SKIP = typeof (await loadReportCli('report-query')).resolveRenderParams !== 'function'
   && 'core without resolveRenderParams (run with LOCAL_CORE=1)';
+// ETP-6100: the same for the pool option that keeps SQL dates as text.
+const DATE_TEXT_CORE_SKIP = !(await loadReportCli('report-db')).reportPgTypes
+  && 'core without reportPgTypes (run with LOCAL_CORE=1)';
 
 const PLUGIN_SRC = readFileSync(
   fileURLToPath(new URL('../vite-plugins/report-api.js', import.meta.url)),
@@ -501,12 +504,16 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       let savedGradleProps;
       let tmpDir;
       let poolQueries;
+      let poolConfigs;
 
       beforeEach(async () => {
         pgModule = await import('pg');
         originalPool = pgModule.default.Pool;
         poolQueries = [];
+        poolConfigs = [];
         pgModule.default.Pool = class FakePool {
+          constructor(config) { poolConfigs.push(config); }
+
           async query(sql) {
             poolQueries.push(sql);
             return { rows: [{ org_logo_id: LOGO_ID }] };
@@ -562,6 +569,16 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
           assert.equal(calls.length, 1, `image calls: ${calls.map((c) => c.url).join(', ')}`);
           assert.equal(calls[0].url, `${CONFIGURED}/sws/neo/image/${LOGO_ID}`);
           assert.equal(calls[0].init.headers.Cookie, VALID_SESSION_COOKIE);
+        });
+      }
+
+      for (const reportId of ['report-order-not-shipped', 'print-sales-order']) {
+        it(`${reportId} reads SQL timestamps as text, not as a Date`, { skip: DATE_TEXT_CORE_SKIP }, async () => {
+          await getData(reportId);
+          assert.ok(poolConfigs.length > 0, 'expected the render to open a pool');
+          for (const { types } of poolConfigs) {
+            assert.equal(types?.getTypeParser(1114, 'text')('2026-01-05 00:00:00'), '2026-01-05 00:00:00');
+          }
         });
       }
 

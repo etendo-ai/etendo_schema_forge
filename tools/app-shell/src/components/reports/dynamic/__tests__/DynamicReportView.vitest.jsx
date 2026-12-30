@@ -91,7 +91,7 @@ let queryAnswer;
 let entryAnswer;
 let ledgerAnswer;
 let splitAnswer;
-// pg sends a SQL date as the server's local midnight in UTC: 15 September in Madrid.
+// /query returns SQL dates as text (ETP-6100).
 const LEDGER = {
   kind: 'rows',
   rows: [

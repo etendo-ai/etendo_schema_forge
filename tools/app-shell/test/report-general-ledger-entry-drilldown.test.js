@@ -132,11 +132,9 @@ describe('report-general-ledger — date cell drill-down link (ETP-5013)', () =>
     }
   });
 
-  // Regression guard for the bug found while implementing this: `pg` returns
-  // fact_acct.dateacct as a native JS Date. Interpolating it raw made Handlebars
-  // emit Date.prototype.toString() ("Wed Aug 26 2026 00:00:00 GMT+0000 (...)")
-  // straight into the JS object literal — which broke the JE date filter and
-  // made the modal title show a bogus year. The value must go through the
+  // Regression guard for the bug found while implementing this: interpolating
+  // fact_acct.dateacct raw into the JS object literal broke the JE date filter
+  // and made the modal title show a bogus year. The value must go through the
   // shared formatDate helper first.
   it('sends a pre-formatted dateDisplay, never the raw dateacct column', () => {
     for (const line of DATE_LINK_LINES) {

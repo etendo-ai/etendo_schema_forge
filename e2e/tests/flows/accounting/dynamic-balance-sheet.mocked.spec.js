@@ -70,7 +70,7 @@ const ROWS = [
 // -500 opening + 1500 debit = 1000: the closing of account 213, the amount in the report.
 const LEDGER = {
   kind: 'rows',
-  rows: [{ value: '213', dateacct: '2026-03-14T22:00:00.000Z', fact_acct_group_id: 'G1', groupbyname: 'Acme', amtacctdr: 1500, amtacctcr: 0 }],
+  rows: [{ value: '213', dateacct: '2026-03-15 00:00:00', fact_acct_group_id: 'G1', groupbyname: 'Acme', amtacctdr: 1500, amtacctcr: 0 }],
   openingRows: [{ value: '213', openingtotal: -500 }],
 };
 
