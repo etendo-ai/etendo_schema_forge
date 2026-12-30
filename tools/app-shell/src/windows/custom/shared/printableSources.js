@@ -132,6 +132,7 @@ body { font-family: var(--font-sans); font-size: 13px; line-height: 18px; color:
 .inv-totals-inner { width:300px; display:flex; flex-direction:column; gap:8px; }
 .inv-totals .row { display:flex; justify-content:space-between; font-size:13px; color:var(--fg-2); font-variant-numeric:tabular-nums; }
 .inv-totals .row.grand { margin-top:8px; padding-top:10px; border-top:1px solid var(--border-1); font-size:15px; font-weight:700; color:var(--fg-1); }
+.inv-totals .row.tax-row { gap:12px; }
 .inv-totals .row.discount { color:var(--fg-3); font-size:12px; }
 .inv-totals .row.conversion-row { color:var(--fg-3); font-size:11px; font-weight:700; margin-top:4px; }
 .inv-totals .rate-note { color:var(--fg-4); font-size:10px; font-weight:700; margin-left:4px; }
@@ -209,6 +210,7 @@ export const DOCUMENT_TEMPLATE = `<!DOCTYPE html>
     <div class="inv-info-card">
       <div class="eyebrow">{{labels.customerSection}}</div>
       <div class="row"><strong>{{labels.customer}}</strong> {{customerName}}</div>
+      {{#if customerTaxId}}<div class="row"><strong>{{labels.taxId}}</strong> {{customerTaxId}}</div>{{/if}}
       {{#if hasCustomerAddress}}
       <div class="row"><strong>{{labels.address}}</strong></div>
       <div class="inv-address-lines">
@@ -245,7 +247,7 @@ export const DOCUMENT_TEMPLATE = `<!DOCTYPE html>
         <td class="desc">{{this.productName}}</td>
         <td class="num">{{formatCurrency this.quantity}}</td>
         <td class="num">{{formatCurrency this.unitPrice}}</td>
-        <td class="num">{{#if this.discount}}{{this.discount}}%{{else}}–{{/if}}</td>
+        <td class="num">{{#if this.discount}}{{formatPercent this.discount}}%{{else}}–{{/if}}</td>
         <td><span class="iva-pill">{{this.taxName}}</span></td>
         <td class="num">{{formatCurrency this.lineTotal}}</td>
       </tr>
@@ -267,10 +269,19 @@ export const DOCUMENT_TEMPLATE = `<!DOCTYPE html>
       <div class="row discount"><span>{{labels.discountPerProduct}}</span><span>{{formatCurrency discountPerProduct}}</span></div>
       {{/if}}
       {{#if totalDiscountAmt}}
-      <div class="row discount"><span>{{labels.totalDiscount}} ({{etgoTotalDiscount}}%)</span><span>{{formatCurrency totalDiscountAmt}}</span></div>
+      <div class="row discount"><span>{{labels.totalDiscount}} ({{formatPercent etgoTotalDiscount}}%)</span><span>{{formatCurrency totalDiscountAmt}}</span></div>
       {{/if}}
       <div class="row"><span>{{labels.subtotal}}</span><span>{{formatCurrency netAmount}}</span></div>
+      {{!-- One row per tax (issue #471, ETP-6991). taxRows comes from the server data builders
+           and is empty or absent when no reconciling breakdown exists: then the single
+           aggregated row prints. --}}
+      {{#if taxRows}}
+      {{#each taxRows}}
+      <div class="row tax-row"><span>{{#if this.isWithholding}}{{../labels.withholding}}{{else if this.isSurcharge}}{{../labels.equivalenceSurcharge}}{{else}}{{this.name}}{{/if}}{{#if this.hasRate}} {{formatPercent this.rate}} %{{/if}}</span><span>{{formatCurrency this.amount}}</span></div>
+      {{/each}}
+      {{else}}
       <div class="row"><span>{{labels.tax}}</span><span>{{formatCurrency taxAmount}}</span></div>
+      {{/if}}
       <div class="row grand"><span>{{labels.grandTotal}}</span><span>{{formatCurrency grandTotal}}</span></div>
       {{#if exchangeRate}}
       <div class="row conversion-row"><span>{{orgCurrencyCode}}</span><span>{{formatCurrency orgGrandTotal}} <span class="rate-note">({{formatNumber exchangeRate}})</span></span></div>
@@ -668,6 +679,13 @@ export const RETURN_RECEIPT_PDF_LABEL_KEYS = Object.freeze({
 // Helpers string of the commercial template
 // ---------------------------------------------------------------------------
 
+// A tax rate or discount percentage with the instance separators and no trailing zeros
+// (21, 7,35). Only for the commercial template: it needs __groupEsEs, which the movement helpers
+// do not carry.
+const COMMERCIAL_HANDLEBARS_HELPERS = `
+function formatPercent(v) { return __groupEsEs(Number(v), 0, 4); }
+`;
+
 /**
  * The `helpers` string the commercial template is rendered with: the canonical jsreport
  * helper set (currency/number formatting with the instance separators baked in) plus the
@@ -681,7 +699,7 @@ export const RETURN_RECEIPT_PDF_LABEL_KEYS = Object.freeze({
 export function buildCommercialHelpers(rateDecimals, separators) {
   const d = (typeof rateDecimals === 'number' && rateDecimals >= 0) ? rateDecimals : 4;
   return buildJsreportHelpersString('', { minimumFractionDigits: d, maximumFractionDigits: d }, separators)
-    + '\n\n' + COMMON_HANDLEBARS_HELPERS;
+    + '\n\n' + COMMON_HANDLEBARS_HELPERS + COMMERCIAL_HANDLEBARS_HELPERS;
 }
 
 /**
@@ -710,7 +728,7 @@ export function buildCommercialHelpersTemplate() {
   }, {
     thousandsSeparator: HELPER_PLACEHOLDERS.thousandsSeparator,
     decimalSeparator: HELPER_PLACEHOLDERS.decimalSeparator,
-  }) + '\n\n' + COMMON_HANDLEBARS_HELPERS;
+  }) + '\n\n' + COMMON_HANDLEBARS_HELPERS + COMMERCIAL_HANDLEBARS_HELPERS;
 }
 
 // ---------------------------------------------------------------------------
@@ -735,6 +753,8 @@ export const COMMERCIAL_LABEL_KEYS = Object.freeze({
   colTotal:        'invoicePdfColTotal',
   subtotal:                'invoicePdfSubtotal',
   tax:                     'invoicePdfTax',
+  withholding:             'invoicePdfWithholding',
+  equivalenceSurcharge:    'invoicePdfEquivalenceSurcharge',
   grandTotal:              'invoicePdfGrandTotal',
   notes:                   'invoicePdfNotes',
   subtotalWithoutDiscount: 'subtotalWithoutDiscount',
