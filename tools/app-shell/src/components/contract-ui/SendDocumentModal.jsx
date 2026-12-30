@@ -1,5 +1,6 @@
 import { lazy, Suspense, useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import { toast } from 'sonner';
+import { useAuthOptional } from '@etendo-ai/app-shell-core/auth';
 import {
   DownloadSimpleIcon,
   EnvelopeSimpleIcon,
@@ -14,6 +15,7 @@ import RecipientChipEditor from './RecipientChipEditor.jsx';
 import { PopupButton, PopupCloseButton } from './PopupButton.jsx';
 import { buildRecipientEdits, normalizeRecipientList } from './recipientEdits.js';
 
+import { requestReportPdf } from '@/lib/printables.js';
 import { useApiFetch } from '@/auth/useApiFetch.js';
 
 // ETP-5598 — loaded on demand: the modal is imported by every list (ListView), and
@@ -32,6 +34,7 @@ const VALIDATION_REASON_KEYS = {
   MESSAGE_EDITS_MISSING_SUBJECT_OR_MESSAGE: 'sendModalErrorMissingSubjectOrMessage',
   MESSAGE_EDITS_SUBJECT_TOO_LONG: 'sendModalErrorSubjectTooLong',
   MESSAGE_EDITS_MESSAGE_TOO_LONG: 'sendModalErrorMessageTooLong',
+  RECIPIENT_NOT_CONTACT: 'sendModalErrorRecipientNotContact',
 };
 
 function resolveEmailSendErrorMessage(ui, data, documentType) {
@@ -96,8 +99,10 @@ async function sendDocumentFromModal({
   recipientEdits,
   messageEdits,
   language,
+  signal,
 }) {
   const data = await sendDocumentEmail({
+    signal,
     apiBaseUrl,
     token,
     documentId,
@@ -113,6 +118,7 @@ async function sendDocumentFromModal({
     language,
   });
 
+  signal.throwIfAborted();
   if (data.status === 'SENT') {
     const successMessage = resolveEmailSendSuccessMessage(ui, documentType);
     toast.success(successMessage);
@@ -271,25 +277,8 @@ function EmailFormPanel({ recipientFieldsProps, subject, message, onSubjectChang
   );
 }
 
-async function fetchAndDownloadPdf(reportId, documentId, windowName, documentNo, apiFetch) {
-  const res = await apiFetch(`/api/reports/${reportId}/render`, {
-    method: 'POST',
-    // ETP-5424 — a document render is a long call; opt out of the default timeout.
-    timeout: 0,
-    baseUrl: '',
-    body: JSON.stringify({ format: 'html', params: { documentId } }),
-  });
-  if (!res.ok) throw new Error('Failed to render');
-  const html = await res.text();
-  const pdfRes = await apiFetch('/jsreport/api/report', {
-    method: 'POST',
-    // ETP-5424 — a document render is a long call; opt out of the default timeout.
-    timeout: 0,
-    baseUrl: '',
-    body: JSON.stringify({ template: { content: html, engine: 'none', recipe: 'chrome-pdf', chrome: { format: 'A4', marginTop: '10mm', marginBottom: '10mm', marginLeft: '10mm', marginRight: '10mm' } }, data: {} }),
-  });
-  if (!pdfRes.ok) throw new Error('PDF generation failed');
-  const blob = await pdfRes.blob();
+async function fetchAndDownloadPdf(reportId, documentId, windowName, documentNo, apiFetch, ui) {
+  const blob = await requestReportPdf(reportId, [documentId], { fetchReport: apiFetch, translate: ui });
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
@@ -367,7 +356,7 @@ const PREVIEW_CONTROL_COLORS = {
   iconActive: 'hsl(var(--sf-gray-900))',
 };
 
-function DocumentPreviewPane({ allowEmail, pdfUrl, pdfLoading, pdfError, waitingForBlob, iframeRef, ui }) {
+function DocumentPreviewPane({ allowEmail, pdfUrl, pdfLoading, pdfError, waitingForBlob, registered, iframeRef, ui }) {
   return (
     <div style={{ ...(allowEmail ? { width: PREVIEW_PANE_WIDTH, flexShrink: 0 } : { flex: 1 }), display: 'flex', flexDirection: 'column' }}>
       <div data-testid="send-modal-preview" style={{ flex: 1, minHeight: 0, position: 'relative', overflow: 'hidden', background: 'hsl(var(--sf-gray-100))' }}>
@@ -378,11 +367,26 @@ function DocumentPreviewPane({ allowEmail, pdfUrl, pdfLoading, pdfError, waiting
             <PdfViewer url={pdfUrl} contentPadding={PREVIEW_PADDING} fitIcon={ArrowsOutIcon} controlColors={PREVIEW_CONTROL_COLORS} data-testid="PdfViewer__afec0a" />
           </Suspense>
         ) : (
-          <HtmlPreviewFrame pdfLoading={pdfLoading} pdfError={pdfError} waitingForBlob={waitingForBlob} iframeRef={iframeRef} ui={ui} data-testid="HtmlPreviewFrame__afec0a" />
+          <DocumentPreviewFallback
+            registered={registered}
+            waitingForBlob={waitingForBlob}
+            pdfLoading={pdfLoading}
+            pdfError={pdfError}
+            iframeRef={iframeRef}
+            ui={ui}
+            data-testid="DocumentPreviewFallback__afec0a" />
         )}
       </div>
     </div>
   );
+}
+
+function DocumentPreviewFallback({ registered, waitingForBlob, pdfLoading, pdfError, iframeRef, ui }) {
+  if (!registered) {
+    return <HtmlPreviewFrame pdfLoading={pdfLoading} pdfError={pdfError} waitingForBlob={waitingForBlob} iframeRef={iframeRef} ui={ui} data-testid="HtmlPreviewFrame__afec0a" />;
+  }
+  if (waitingForBlob) return <PreviewLoading ui={ui} data-testid="PreviewLoading__afec0a" />;
+  return <span role="alert">{ui('pdfGenerationFailed')}</span>;
 }
 
 function PreviewLoading({ ui }) {
@@ -412,13 +416,13 @@ function HtmlPreviewFrame({ pdfLoading, pdfError, waitingForBlob, iframeRef, ui 
   );
 }
 
-function DownloadPdfButton({ downloading, onDownload, ui }) {
+function DownloadPdfButton({ downloading, disabled, onDownload, ui }) {
   return (
     <PopupButton
       variant="secondary"
       data-testid="send-modal-download"
       onClick={onDownload}
-      disabled={downloading}
+      disabled={disabled || downloading}
       icon={<DownloadSimpleIcon size={20} color={SF_ICON} data-testid="Download__afec0a" />}
       style={downloading ? { cursor: 'wait' } : undefined}
     >
@@ -449,11 +453,11 @@ function SendButton({ onSend, sendDisabled, sending, ui }) {
  * (primary) on the right. Without the email panel there is no Send — the footer is
  * right-aligned with Download next to Close.
  */
-function SendModalFooter({ allowEmail, onClose, sendFeedback, downloading, onDownload, onSend, sendDisabled, sending, ui }) {
+function SendModalFooter({ allowEmail, onClose, sendFeedback, downloading, downloadDisabled, onDownload, onSend, sendDisabled, sending, ui }) {
   const closeButton = (
     <PopupButton variant="secondary" onClick={onClose} data-testid="PopupButton__afec0a">{allowEmail ? ui('cancel') : ui('close')}</PopupButton>
   );
-  const downloadButton = <DownloadPdfButton downloading={downloading} onDownload={onDownload} ui={ui} data-testid="DownloadPdfButton__afec0a" />;
+  const downloadButton = <DownloadPdfButton downloading={downloading} disabled={downloadDisabled} onDownload={onDownload} ui={ui} data-testid="DownloadPdfButton__afec0a" />;
   return (
     <div style={{ display: 'flex', alignItems: 'center', justifyContent: allowEmail ? 'space-between' : 'flex-end', gap: allowEmail ? 0 : 8, background: 'hsl(var(--sf-surface-overlay))', borderTop: '1px solid hsl(var(--sf-gray-100))', padding: '11px 20px 4px', minHeight: 56, boxSizing: 'border-box', flexShrink: 0 }}>
       {allowEmail ? closeButton : downloadButton}
@@ -494,7 +498,8 @@ function SendModalFooter({ allowEmail, onClose, sendFeedback, downloading, onDow
  * Optional PDF preview support:
  * - pdfBlobUrl: object URL created from a pre-rendered PDF blob.
  * - pdfBlob: pre-rendered PDF blob to cache before sending.
- * - pdfBlobLoading: disables send while a cacheable preview is still loading.
+ * - pdfBlobLoading: pass the caller's PDF hook loading state when that hook owns
+ *   the preview. Omit it for a generic modal that must generate its own PDF.
  * - cachePreviewBeforeSend: uploads pdfBlob/pdfBlobUrl as the record's marked
  *   "main" attachment (see documentEmailSend.js's resolveAttachmentTable) before sending.
  * When pdfBlobUrl is provided, preview and download use it directly and bypass
@@ -505,39 +510,57 @@ function SendModalFooter({ allowEmail, onClose, sendFeedback, downloading, onDow
  *   `{ editableRecipients: true, cc: true, maxRecipients: 10 }`. Pass the
  *   window's `sendDocument` config verbatim (one opaque prop).
  */
-export default function SendDocumentModal({ documentType = 'Document', documentNo, bpName, bpEmail, bPartnerId, apiBaseUrl, documentId, windowName, token, onClose, onSent, pdfBlobUrl, pdfBlob, pdfBlobLoading = false, cachePreviewBeforeSend = true, isClosing = false, allowEmail = true, sendPolicy = {} }) {
+export default function SendDocumentModal(props) {
+  const revision = useAuthOptional()?.authRevision;
+  // The recipient draft and preview belong to a single record and login.
+  const key = JSON.stringify([props.windowName, props.documentId, props.apiBaseUrl, revision]);
+  return <DocumentEmailEditor key={key} {...props} data-testid="DocumentEmailEditor__afec0a" />;
+}
+
+function useModalPdf({ registered, windowName, documentId, apiBaseUrl, token, pdfBlobUrl, pdfBlob, pdfBlobLoading, ui }) {
+  // A caller that owns the PDF never falls through to a second build, even
+  // if loading ended with an error. Only the generic modal builds its own.
+  const build = registered && documentId && pdfBlobLoading === undefined;
+  const request = useMemo(() => !pdfBlobUrl && (pdfBlob || build)
+    ? { windowName, documentId, apiBaseUrl, token, pdfBlob }
+    : null, [pdfBlobUrl, pdfBlob, build, windowName, documentId, apiBaseUrl, token]);
+  const [result, setResult] = useState(null);
+  useEffect(() => {
+    if (!request) return undefined;
+    let cancelled = false;
+    let url;
+    const source = request.pdfBlob ? Promise.resolve(request.pdfBlob) : buildClientPdfBlob({ ...request, ui });
+    source.then(blob => {
+      if (cancelled) return;
+      url = URL.createObjectURL(blob);
+      setResult({ request, url });
+    }).catch(() => {
+      if (!cancelled) setResult({ request });
+    });
+    return () => {
+      cancelled = true;
+      if (url) URL.revokeObjectURL(url);
+    };
+    // The translator is not a document identity.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [request]);
+
+  const current = result?.request === request ? result : null;
+  const url = pdfBlobUrl || current?.url;
+  const loading = !url && Boolean(pdfBlobLoading || (request && !current));
+  return { url, loading, failed: registered && !url && !loading };
+}
+
+function DocumentEmailEditor({ documentType = 'Document', documentNo, bpName, bpEmail, bPartnerId, apiBaseUrl, documentId, windowName, token, onClose, onSent, pdfBlobUrl, pdfBlob, pdfBlobLoading, cachePreviewBeforeSend = true, isClosing = false, allowEmail = true, sendPolicy = {} }) {
   const ui = useUI();
   const apiFetch = useApiFetch(apiBaseUrl);
   const { locale } = useLocaleSwitch();
 
-  // ETP-4912 — most callers hand over the PDF their own useXxxPdf hook produced. The
-  // generic one (ListView's fallback modal) has no hook, so it used to leave this empty
-  // and the modal both PREVIEWED and ATTACHED the print-* artifact — a different document
-  // than the one on screen. When the window can render itself (documentPdfRegistry), build
-  // that same PDF here instead. Windows outside the registry keep the old behaviour.
-  const [ownPdfUrl, setOwnPdfUrl] = useState(null);
-  const [ownPdfLoading, setOwnPdfLoading] = useState(false);
-  useEffect(() => {
-    // A caller-side build may be in flight before its url arrives.
-    if (pdfBlobUrl || pdfBlob || pdfBlobLoading || !documentId) return undefined;
-    if (!hasClientPdf(windowName)) return undefined;
-    let cancelled = false;
-    let url = null;
-    setOwnPdfLoading(true);
-    buildClientPdfBlob({ windowName, documentId, apiBaseUrl, token, ui })
-      .then((blob) => {
-        if (cancelled) return;
-        url = URL.createObjectURL(blob);
-        setOwnPdfUrl(url);
-      })
-      .catch((err) => console.warn('[SendDocumentModal] client PDF failed:', err?.message))
-      .finally(() => { if (!cancelled) setOwnPdfLoading(false); });
-    return () => { cancelled = true; if (url) URL.revokeObjectURL(url); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [windowName, documentId, apiBaseUrl, token, pdfBlobUrl, pdfBlob, pdfBlobLoading]);
-
-  const effectivePdfUrl = pdfBlobUrl || ownPdfUrl;
-  const effectivePdfLoading = pdfBlobLoading || ownPdfLoading;
+  const registered = hasClientPdf(windowName);
+  const { url: effectivePdfUrl, loading: effectivePdfLoading, failed: pdfFailed } = useModalPdf({
+    registered, windowName, documentId, apiBaseUrl, token, pdfBlobUrl, pdfBlob, pdfBlobLoading, ui,
+  });
+  const previewUnavailable = effectivePdfLoading || pdfFailed;
 
   const policy = useMemo(() => ({ ...DEFAULT_SEND_POLICY, ...(sendPolicy || {}) }), [sendPolicy]);
   const editableRecipients = policy.editableRecipients !== false;
@@ -643,6 +666,8 @@ export default function SendDocumentModal({ documentType = 'Document', documentN
   const handleSubjectBlur = useCallback(() => setSubjectTouched(true), []);
   const [message, setMessage] = useState(defaultMessage);
   const [sending, setSending] = useState(false);
+  const activeSend = useRef(null);
+  useEffect(() => () => activeSend.current?.abort(), [token, effectivePdfUrl]);
   const [sendFeedback, setSendFeedback] = useState(null);
   const [pdfLoading, setPdfLoading] = useState(!effectivePdfUrl);
   // True while the parent is still generating the blob via useInvoicePdf — suppress
@@ -662,7 +687,7 @@ export default function SendDocumentModal({ documentType = 'Document', documentN
   }, [effectivePdfUrl]);
 
   const iframeRef = useCallback(node => {
-    if (!node) return;
+    if (!node || registered) return;
     renderPdfPreviewNode({
       node,
       pdfBlobLoading: effectivePdfLoading,
@@ -672,10 +697,10 @@ export default function SendDocumentModal({ documentType = 'Document', documentN
       setPdfError,
       setPdfLoading,
     });
-  }, [documentId, apiFetch, reportId, effectivePdfLoading]);
+  }, [documentId, apiFetch, reportId, effectivePdfLoading, registered]);
 
   const handleDownload = async () => {
-    if (downloading) return;
+    if (downloading || previewUnavailable) return;
 
     // If a blob URL is already available, download it directly
     if (effectivePdfUrl) {
@@ -685,7 +710,7 @@ export default function SendDocumentModal({ documentType = 'Document', documentN
 
     setDownloading(true);
     try {
-      await fetchAndDownloadPdf(reportId, documentId, windowName, documentNo, apiFetch);
+      await fetchAndDownloadPdf(reportId, documentId, windowName, documentNo, apiFetch, ui);
     } catch (err) {
       toast.error(err.message);
     }
@@ -699,7 +724,9 @@ export default function SendDocumentModal({ documentType = 'Document', documentN
     // of the touched gate.
     setToTouched(true);
     setSubjectTouched(true);
-    if (sending || !documentId) return;
+    if (sending || !documentId || previewUnavailable) return;
+    const controller = new AbortController();
+    activeSend.current = controller;
     setSending(true);
     setSendFeedback(null);
     try {
@@ -715,6 +742,7 @@ export default function SendDocumentModal({ documentType = 'Document', documentN
       // whole class of divergence — there is no second copy left to drift.
       const messageEdits = { subject, message };
       await sendDocumentFromModal({
+        signal: controller.signal,
         apiBaseUrl,
         token,
         documentId,
@@ -737,17 +765,16 @@ export default function SendDocumentModal({ documentType = 'Document', documentN
         messageEdits,
       });
     } catch {
+      if (controller.signal.aborted) return;
       const errorMessage = resolveEmailSendExceptionMessage(ui, documentType);
       setSendFeedback({ type: 'error', message: errorMessage });
       toast.error(errorMessage);
     } finally {
+      activeSend.current = null;
       setSending(false);
     }
   };
 
-  const shouldCachePreview = cachePreviewBeforeSend && Boolean(pdfBlob || pdfBlobUrl || pdfBlobLoading);
-  const hasCacheablePreview = Boolean(pdfBlob || pdfBlobUrl);
-  const waitingForCacheablePreview = shouldCachePreview && pdfBlobLoading && !hasCacheablePreview;
   // ETP-4226 — recipient gating only applies to the editable default; the
   // read-only opt-out keeps the exact legacy disable conditions.
   const hasInvalidDraft = invalidDrafts.to || invalidDrafts.cc;
@@ -755,7 +782,7 @@ export default function SendDocumentModal({ documentType = 'Document', documentN
   const overMaxRecipients = editableRecipients
     && toRecipients.length + ccRecipients.length > policy.maxRecipients;
   const noSubject = resolveNoSubject(allowEmail, subject);
-  const sendDisabled = !documentId || sending || waitingForCacheablePreview || noSubject
+  const sendDisabled = !documentId || sending || previewUnavailable || noSubject
     || (editableRecipients && (hasInvalidDraft || noToRecipient || overMaxRecipients));
 
   return (
@@ -774,6 +801,7 @@ export default function SendDocumentModal({ documentType = 'Document', documentN
         <div style={{ height: 432, flexShrink: 1, minHeight: 0, display: 'flex', overflow: 'hidden' }}>
           <DocumentPreviewPane
             allowEmail={allowEmail}
+            registered={registered}
             pdfUrl={effectivePdfUrl}
             pdfLoading={pdfLoading}
             pdfError={pdfError}
@@ -816,6 +844,7 @@ export default function SendDocumentModal({ documentType = 'Document', documentN
           onClose={onClose}
           sendFeedback={sendFeedback}
           downloading={downloading}
+          downloadDisabled={previewUnavailable}
           onDownload={handleDownload}
           onSend={handleSend}
           sendDisabled={sendDisabled}

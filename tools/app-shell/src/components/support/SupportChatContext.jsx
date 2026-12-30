@@ -530,6 +530,8 @@ export function SupportChatProvider({ children }) {
       const s = stateRef.current;
       if (!s.isOpen || !s.activeConversationId || s.activeConversationId === 'new') return;
       if (s.isSending) return;
+      // Reading the thread marks it read: never from a background tab.
+      if (document.visibilityState === 'hidden') return;
       try {
         const res = await apiFetchRef.current(`/sws/support/conversations/${s.activeConversationId}/messages`);
         if (!res.ok) return;

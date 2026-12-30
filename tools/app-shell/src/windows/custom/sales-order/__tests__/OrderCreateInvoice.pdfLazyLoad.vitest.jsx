@@ -1,6 +1,7 @@
+// @covers artifacts/sales-order/custom/OrderCreateInvoice.jsx
 /**
  * ETP-5308 — opening the edit form of a Draft Sales Order fired
- * POST /jsreport/api/report on mount, because useOrderPdf was called with the real
+ * POST /api/reports/printables on mount, because useOrderPdf was called with the real
  * recordId unconditionally, even while the Send modal was closed. The fix calls the hook
  * with `showSend ? recordId : null` and derives `sendPdfLoading` to paper over the
  * one-render gap between `showSend` flipping true and the hook's own `loading` flag
@@ -158,7 +159,7 @@ describe('OrderCreateInvoice — lazy PDF load on Send modal open (ETP-5308)', (
     expect(screen.getByTestId('send-document-modal')).toHaveAttribute('data-pdf-blob-loading', 'false');
   });
 
-  it('passes pdfBlobLoading=false when the hook reports an error, so the modal falls through to its own fallback', async () => {
+  it('passes pdfBlobLoading=false after a failed build so the modal can show the error', async () => {
     mockUseOrderPdf.mockReturnValue({ pdfUrl: null, loading: false, error: 'boom' });
     await renderActions();
     await dispatchOpenSend();

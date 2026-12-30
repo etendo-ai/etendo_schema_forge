@@ -21,7 +21,7 @@ import { useDocumentPdf } from '../documentPdf.js';
 const CACHE = { tableName: 'C_Invoice', storeCondition: true };
 const last = () => generator.calls[generator.calls.length - 1];
 const run = (docType, recordId = 'R1') => renderHook(() => useDocumentPdf(
-  recordId, 'https://h/etendo/sws/neo/sales-invoice', 't', async () => ({}), {}, CACHE, docType));
+  recordId, 'https://h/etendo/sws/neo/sales-invoice', 't', docType, CACHE));
 
 describe('useDocumentPdf — saved template', () => {
   beforeEach(() => { generator.calls = []; loader.calls = []; loader.value = null; loader.pending = null; });

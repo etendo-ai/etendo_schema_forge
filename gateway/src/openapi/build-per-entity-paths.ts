@@ -12,7 +12,7 @@ type JsonSchema = {
   required?: string[];
 };
 
-type FieldSchema = { type: string; format?: string; nullable?: boolean; enum?: Array<string | null>; 'x-enumDescriptions'?: Record<string, string>; description?: string; properties?: Record<string, FieldSchema>; items?: FieldSchema; required?: string[]; customFields?: boolean; additionalProperties?: Partial<FieldSchema> | boolean; anyOf?: Array<Partial<FieldSchema>> };
+type FieldSchema = { type: string; format?: string; nullable?: boolean; enum?: Array<string | null>; example?: string; 'x-enumDescriptions'?: Record<string, string>; description?: string; properties?: Record<string, FieldSchema>; items?: FieldSchema; required?: string[]; customFields?: boolean; additionalProperties?: Partial<FieldSchema> | boolean; anyOf?: Array<Partial<FieldSchema>> };
 
 export interface OpenApiParameter {
   name: string;
@@ -366,7 +366,7 @@ function resourceSchema(
   return {
     type: 'object',
     properties: {
-      type: { type: 'string', enum: [entityName], description: `Resource type: ${entityName}.` },
+      type: { type: 'string', enum: [entityName], ...(request ? { example: entityName } : {}), description: `Resource type: ${entityName}.` },
       id: { type: 'string' },
       attributes: { type: 'object', properties: attributeProperties, ...(requiredAttributes.length ? { required: requiredAttributes } : {}) },
       ...(Object.keys(relationshipProperties).length

@@ -529,6 +529,8 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     return lastAssistantMessageIsCompleteWithToolCalls({ messages });
   }, []);
 
+  // The user message the request in flight carries (see handleData).
+  const requestUserIdRef = useRef(null);
   const transport = useMemo(() => new DefaultChatTransport({
     api: '/api/ai/chat',
     // The chat POST is an unsafe method, so it needs the ACTIVE scheme's write proof:
@@ -551,9 +553,10 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
     } : {}),
     // Native support (F4): the files of the message being sent travel once. Earlier messages keep their files'
     // names with no bytes, so a long chat does not send them again on every turn (the BFF keeps them).
-    prepareSendMessagesRequest: ({ id, messages, body, trigger, messageId }) => ({
-      body: { ...body, id, messages: withoutEarlierFileData(messages), trigger, messageId },
-    }),
+    prepareSendMessagesRequest: ({ id, messages, body, trigger, messageId }) => {
+      requestUserIdRef.current = [...messages].reverse().find(m => m.role === 'user')?.id ?? null;
+      return { body: { ...body, id, messages: withoutEarlierFileData(messages), trigger, messageId } };
+    },
   }), []);
   // ETP-6666: restored after a reload. A draft wins; else the message sent whose turn never finished
   // (put back in the box, never resent: the agent's tools write records).
@@ -604,11 +607,20 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
       })),
     });
   }, []);
+  // Human turns: the BFF says (a transient part, never stored) that the message just sent went to
+  // the person from support. Those sent before a reload are recognised from the case (markSentToTeam).
+  const [sentToTeamIds, setSentToTeamIds] = useState(() => new Set());
+  const handleData = useCallback((part) => {
+    const id = requestUserIdRef.current;
+    if (part?.type !== 'data-sent-to-team' || !id) return;
+    setSentToTeamIds(previous => new Set([...previous, id]));
+  }, []);
   const chat = useChat({
     transport,
     onToolCall: executeTool,
     sendAutomaticallyWhen,
     onFinish: handleFinish,
+    onData: handleData,
   });
   addToolOutputRef.current = chat.addToolOutput;
   messagesRef.current = chat.messages;
@@ -818,11 +830,12 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
       role: message.role === 'user' ? 'user' : 'copilot',
       text: attached.length ? messageText({ ...message, parts: textParts }) : messageText(message),
       ...(attached.length ? { files: attached } : {}),
+      ...(sentToTeamIds.has(message.id) ? { sentToTeam: true } : {}),
       at: message.metadata?.at ?? firstSeenRef.current.get(message.id),
       // ETP-6557: a reply can be rated once it is stored (its external_id is this id).
       ...(message.role === 'user' ? {} : { rateable: rateableIds.has(message.id), rating: ratings[message.id] ?? null }),
     };
-  }).filter(message => message.text || message.role === 'user'), [chat.messages, rateableIds, ratings]);
+  }).filter(message => message.text || message.role === 'user'), [chat.messages, rateableIds, ratings, sentToTeamIds]);
 
   // copilot_session_started: the first user message of a conversation, sent once. A resumed
   // conversation already has user messages, so continuing it starts no session.

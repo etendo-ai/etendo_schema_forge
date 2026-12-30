@@ -176,7 +176,7 @@ function successStream({ success = true, clientName = 'Acme Productive', clientI
  * `/sws/go/onboarding`, defaulting to a successful run.
  */
 function installFetch({ environments = [], purchases = [], purchaseDataTransfer,
-  purchaseDataTransferEnabled, purchaseProjection, checkoutError, checkout = {}, statuses = ['paid'], onboarding,
+  purchaseProjection, checkoutError, checkout = {}, statuses = ['paid'], onboarding,
   sessionEnvironment, plans = [PRODUCTIVE_PLAN] } = {}) {
   const requests = [];
   let statusCallIndex = 0;
@@ -211,8 +211,7 @@ function installFetch({ environments = [], purchases = [], purchaseDataTransfer,
         if (typeof purchaseProjection === 'function') return purchaseProjection();
         if (purchaseProjection) return jsonResponse(purchaseProjection);
         return jsonResponse({ purchaseId: 'upgrade-request-1', status: 'PAID', clientName: 'Acme Productive',
-          ...(purchaseDataTransfer === undefined ? {} : { dataTransfer: purchaseDataTransfer }),
-          ...(purchaseDataTransferEnabled === undefined ? {} : { dataTransferEnabled: purchaseDataTransferEnabled }) });
+          ...(purchaseDataTransfer === undefined ? {} : { dataTransfer: purchaseDataTransfer }) });
       }
       // The submit posts here now, so a test that wants the purchase to fail overrides this
       // route. Checked before `requests.push` so a rejected purchase records no request —
@@ -1390,7 +1389,7 @@ describe('UpgradePage — checkout funnel tracking', () => {
     );
   });
 
-  it('recovers the transfer choice from the purchase when browser storage is empty', async () => {
+  it('takes the transfer choice from the purchase the server recorded', async () => {
     setupCheckoutReturn({ tenantName: '' });
     installFetch({
       environments: [{ clientName: EXISTING_TENANT }],
@@ -1407,11 +1406,10 @@ describe('UpgradePage — checkout funnel tracking', () => {
     expect(JSON.parse(call[1].body).dataTransfer).toEqual({ products: false, contacts: true });
   });
 
-  it('does not invent a transfer choice when neither purchase nor browser stores one', async () => {
+  it('sends no transfer choice for a purchase without a demo source', async () => {
     setupCheckoutReturn({ tenantName: '' });
     installFetch({
       environments: [{ clientName: EXISTING_TENANT }],
-      purchaseDataTransferEnabled: false,
       statuses: ['paid'],
       onboarding: () => successStream(),
     });
@@ -1424,10 +1422,8 @@ describe('UpgradePage — checkout funnel tracking', () => {
     expect(JSON.parse(call[1].body)).not.toHaveProperty('dataTransfer');
   });
 
-  it('uses the purchase choice over a stale browser choice, including explicit all-false', async () => {
+  it('keeps an explicit all-false choice recorded with the purchase', async () => {
     setupCheckoutReturn({ tenantName: 'Stale Browser Name' });
-    sessionStorage.setItem('sf_pending_checkout_data_transfer',
-      JSON.stringify({ products: true, contacts: true }));
     installFetch({
       environments: [{ clientName: EXISTING_TENANT }],
       purchaseDataTransfer: { products: false, contacts: false },
@@ -1443,31 +1439,10 @@ describe('UpgradePage — checkout funnel tracking', () => {
     expect(JSON.parse(call[1].body).dataTransfer).toEqual({ products: false, contacts: false });
   });
 
-  it('preserves an explicit browser choice for an older flag-off purchase', async () => {
+  it('provisions a demo purchase without a recorded selection and shows a warning', async () => {
     setupCheckoutReturn({ tenantName: '' });
-    sessionStorage.setItem('sf_pending_checkout_data_transfer',
-      JSON.stringify({ products: true, contacts: false }));
     installFetch({
       environments: [{ clientName: EXISTING_TENANT }],
-      purchaseDataTransferEnabled: false,
-      statuses: [paidFromDemo],
-      onboarding: () => successStream(),
-    });
-    await renderUpgradePage();
-
-    await screen.findByTestId('upgrade-success');
-    const call = globalThis.fetch.mock.calls.find(([url, init]) =>
-      String(url) === '/sws/go/onboarding' && init?.method === 'POST');
-    expect(JSON.parse(call[1].body).dataTransfer).toEqual({ products: true, contacts: false });
-  });
-
-  it('provisions a legacy flag-on purchase without a recorded selection and shows a warning', async () => {
-    setupCheckoutReturn({ tenantName: '' });
-    sessionStorage.setItem('sf_pending_checkout_data_transfer',
-      JSON.stringify({ products: true, contacts: true }));
-    installFetch({
-      environments: [{ clientName: EXISTING_TENANT }],
-      purchaseDataTransferEnabled: true,
       statuses: [paidFromDemo],
     });
     await renderUpgradePage();
@@ -1486,7 +1461,7 @@ describe('UpgradePage — checkout funnel tracking', () => {
     installFetch({
       environments: [{ clientName: EXISTING_TENANT }],
       purchases: [{ purchaseId: 'purchase-1', status: 'PAID', clientName: 'Acme Productive',
-        demoClientId: 'TRIAL-1', dataTransferEnabled: true }],
+        demoClientId: 'TRIAL-1' }],
     });
     await renderUpgradePage();
 
@@ -1917,7 +1892,6 @@ describe('UpgradePage — provisioning environment synchronization (ETP-5443)', 
     expect(requests).toHaveLength(1);
     expect(requests[0].body).not.toHaveProperty('demoClientId');
     expect(requests[0].body).not.toHaveProperty('dataTransfer');
-    expect(sessionStorage.getItem('sf_pending_checkout_data_transfer')).toBe('{}');
   });
 
   /**
@@ -1994,7 +1968,6 @@ describe('UpgradePage — provisioning environment synchronization (ETP-5443)', 
   it('omits demo identity and transfer data after a Stripe return to a canceled productive origin', async () => {
     UPGRADE_SESSION.clientId = 'CANCELED-PROD';
     setupCheckoutReturn({ tenantName: 'New Productive' });
-    sessionStorage.setItem('sf_pending_checkout_data_transfer', JSON.stringify({ products: true, contacts: true }));
     const requests = installFetch({
       environments: (() => {
         let reads = 0;
@@ -2044,7 +2017,6 @@ describe('UpgradePage — provisioning environment synchronization (ETP-5443)', 
   it('omits demo identity and transfer data after a Stripe return to a productive origin', async () => {
     UPGRADE_SESSION.clientId = 'CURRENT-PRODUCTIVE';
     setupCheckoutReturn({ tenantName: 'New Productive' });
-    sessionStorage.setItem('sf_pending_checkout_data_transfer', JSON.stringify({ products: true, contacts: true }));
     const requests = installFetch({
       environments: (() => {
         let reads = 0;
@@ -2077,7 +2049,6 @@ describe('UpgradePage — provisioning environment synchronization (ETP-5443)', 
   it('closes a cancelled Stripe return to the dashboard without navigating back to Stripe', async () => {
     setupCheckoutReturn({ checkoutStatus: 'cancelled', tenantName: null });
     sessionStorage.setItem(PENDING_CHECKOUT_NAME, 'Cancelled Target');
-    sessionStorage.setItem('sf_pending_checkout_data_transfer', JSON.stringify({ products: true, contacts: true }));
     const user = userEvent.setup();
     installFetch({ environments: [
       { clientName: 'Current Productive', clientId: 'CURRENT-PRODUCTIVE', plan: 'productive' },
@@ -2095,7 +2066,6 @@ describe('UpgradePage — provisioning environment synchronization (ETP-5443)', 
     expect(sessionStorage.getItem(PENDING_CHECKOUT_NAME)).toBeNull();
     expect(sessionStorage.getItem(PENDING_CHECKOUT_ACTION)).toBeNull();
     expect(sessionStorage.getItem(PENDING_CHECKOUT_STARTED_AT)).toBeNull();
-    expect(sessionStorage.getItem('sf_pending_checkout_data_transfer')).toBeNull();
   });
 
   it('treats a session with no current environment as no purchase origin, even beside a listed environment with no id', async () => {

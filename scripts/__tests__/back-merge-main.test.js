@@ -206,6 +206,17 @@ describe('back-merge-main.sh', () => {
     assert.equal(ghCalls('pr merge').length, 1);
   });
 
+  for (const [bot, other] of [['EtendoAI-bot', 'etendobot'], ['etendobot', 'EtendoAI-bot']]) {
+    it(`assigns the cut's owner when ${other} merged it and ${bot} opens the PR`, () => {
+      hotfix();
+      const out = runScript({
+        GH_STUB_BOT: bot, GH_STUB_COMMIT_AUTHOR: other, GH_STUB_MERGED_NUMBER: '60', GH_STUB_MERGED_BY: other, GH_STUB_MERGED_ASSIGNEE: 'gremiger',
+      });
+      assert.equal(out.status, 0, out.stderr);
+      assert.deepEqual(ghCalls('pr edit'), [`pr edit ${PR_URL} --add-assignee gremiger`]);
+    });
+  }
+
   it('brings only the merge commit of a clean cut', () => {
     git('checkout', '-q', 'develop');
     commit('c.txt', 'feature\n', 'Feature ETP-1234: Add a feature');

@@ -471,6 +471,7 @@ enough that ordinary development trips them. The one that bites first:
 | per user | 50 / hour | sends by the same operator |
 | per tenant | 100 / hour | sends by the whole client |
 | per domain | 200 / hour | sends to one recipient domain |
+| per tenant, **trial only** | 30 / day | free-plan tenants only (ETP-6784); a trial tenant's document emails can also go only to the document's contacts or the operator's own address |
 | global | 2000 / minute | burst guard, not configurable |
 
 Testing a template change against one invoice means the fourth send is refused for the rest of the

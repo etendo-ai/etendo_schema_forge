@@ -6,7 +6,7 @@ import { cleanupCreated, scoped } from './support/cleanup.ts';
 import { RUN_PREFIX } from './support/env.ts';
 import { createProduct, createProductCategory } from './support/fixtures.ts';
 import {
-  expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectPutWithEtag, expectStaleEtagRefused,
+  expectClearingRefused, expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectPutWithEtag, expectStaleEtagRefused,
   readWithEtag, type LifecycleSpec,
 } from './support/lifecycle.ts';
 
@@ -263,6 +263,16 @@ describe('product costing (child of product)', () => {
     expectStatus(await api('PATCH', path, { body: resource('product-costing', { ending_date: null }, undefined, row.id), headers: { 'If-Match': etag } }), 200);
     const { res } = await readWithEtag(path);
     assert.ok(String(res.json.data.attributes.ending_date).slice(0, 4) >= '9999', 'a null end date is the far-future default');
+  });
+
+  it('[GO] refuses to clear starting_date on an update: 400 missing_required_field, and a stale ETag is 412', async () => {
+    await scoped(async () => {
+      const base = `product/${(await createProduct('costing-clear')).id}/costing`;
+      const row = await createRecord(base, body({ cost: 7, starting_date: '2026-07-01' }));
+      await expectClearingRefused(
+        { collection: base, type: 'product-costing', id: row.id }, 'starting_date', { cost: 8 }, ['cost', 'starting_date'],
+      );
+    });
   });
 
   it('moving a row start only ever shortens the previous range, never extends it', async () => {

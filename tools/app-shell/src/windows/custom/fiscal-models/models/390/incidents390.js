@@ -20,6 +20,19 @@ import {
 /** i18n key prefix of a rule incident's text: `fm.m390.incident.<CODE>`. */
 export const INCIDENT_KEY_PREFIX_390 = 'fm.m390.incident.';
 
+/** Calculator warning / incident: a figure the 390 has no box for (`Fiscal390IncidentRules.NO_BOX`). */
+export const NO_BOX_390 = 'NO_BOX';
+
+/**
+ * i18n key of a NO_BOX text, from its base key (banner or incident). With a `rate` the backend
+ * refuses to generate the file (ETP-6933), so the text says so, naming the `taxes` when the payload
+ * carries them; without a rate the figure is only left out of the boxes.
+ */
+export function noBoxTextKey390(baseKey, { rate, taxes } = {}) {
+  if (rate == null || rate === '') return baseKey;
+  return taxes ? `${baseKey}.with_taxes` : `${baseKey}.with_rate`;
+}
+
 /** AEAT PAR016: block 9 does not add up to [86] / [94] (`Fiscal390IncidentRules.BLOCK9_MISMATCH`). */
 export const BLOCK9_MISMATCH_390 = 'BLOCK9_MISMATCH';
 
@@ -78,7 +91,8 @@ export function incidentText390(item, t) {
   // The calendar lacks periods: the months by name, never the backend text.
   const incomplete = incompleteFiscalYearOf(item);
   if (incomplete) return incompleteFiscalYearText(incomplete, t);
-  const key = `${INCIDENT_KEY_PREFIX_390}${code}`;
+  const baseKey = `${INCIDENT_KEY_PREFIX_390}${code}`;
+  const key = code === NO_BOX_390 ? noBoxTextKey390(baseKey, item?.params ?? {}) : baseKey;
   const params = displayParams(item, t);
   const text = t(key, params);
   if (!text || text === key) return item?.message ?? '';

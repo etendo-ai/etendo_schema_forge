@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/shared/useRowEmailModal.jsx
 // Mocks must come before imports (Vitest hoisting)
 //
 // Regression guard (ETP-4372): the row-hover "send document by email" envelope
@@ -107,7 +108,7 @@ describe('useRowEmailModal', () => {
     expect(modal).toBeInTheDocument();
     // useNoPdf fallback -> null pdfUrl -> empty attribute
     expect(modal).toHaveAttribute('data-pdf-blob-url', '');
-    expect(modal).toHaveAttribute('data-pdf-blob-loading', 'false');
+    expect(modal).toHaveAttribute('data-pdf-blob-loading', 'undefined');
   });
 
   it('closes the modal when onClose fires', async () => {

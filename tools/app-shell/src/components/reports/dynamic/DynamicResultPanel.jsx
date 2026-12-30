@@ -77,7 +77,7 @@ export default function DynamicResultPanel({ info, years = [], state, pickers = 
             </Button>
           )}
           {onOpenLedger && info && (
-            <Button variant="ghost" className="h-9 text-sm" onClick={() => onOpenLedger(info.row, info.range, parts?.posted ?? null)} data-testid="DynamicResultPanel__openLedger">
+            <Button variant="ghost" className="h-9 text-sm" onClick={() => onOpenLedger(info.row, info.range, parts?.posted ?? null, 0, info.which === 'compared')} data-testid="DynamicResultPanel__openLedger">
               {ui('dynamicReportResultPostedLedger')}
             </Button>
           )}

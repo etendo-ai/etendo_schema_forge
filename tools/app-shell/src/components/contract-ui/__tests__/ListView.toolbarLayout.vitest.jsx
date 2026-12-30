@@ -51,11 +51,15 @@ vi.mock('@/i18n', () => ({
 // The options ListView hands to the data hook are its query output: capturing
 // them is how a tab click is proven to change what gets fetched.
 let capturedEntityOptions = null;
+// The loaded records, in the list's current order.
+let listItems = [];
+const buildListQuery = () => new URLSearchParams('_sortBy=creationDate');
 vi.mock('@/hooks/useEntity', () => ({
   useEntity: (entity, id, options) => {
     capturedEntityOptions = options;
     return {
-      items: [],
+      items: listItems,
+      buildListQuery,
       meta: null,
       loading: false,
       loadingMore: false,
@@ -77,6 +81,16 @@ vi.mock('@/components/layout/FavoritesContext', () => ({
   useFavorites: () => ({ favorites: [], toggleFavorite: vi.fn(), isFavorite: () => false }),
 }));
 
+// One stub per place, told apart by `variant` like the real test ids: `list-download-stub` in the toolbar and
+// `selection-download-stub` in the selection bar. The same DOM node across renders means it was never remounted.
+const downloadProps = {};
+vi.mock('../ListDownloadMenu.jsx', () => ({
+  default: ({ variant = 'toolbar', ...props }) => {
+    downloadProps[variant] = props;
+    const place = variant === 'selection' ? 'selection' : 'list';
+    return <div data-testid={`${place}-download-stub`} data-compact={String(!!props.compact)} />;
+  },
+}));
 vi.mock('../ReportDrawer.jsx', () => ({
   default: () => null,
 }));
@@ -182,6 +196,9 @@ afterEach(() => {
 
 beforeEach(() => {
   capturedEntityOptions = null;
+  listItems = [];
+  delete downloadProps.toolbar;
+  delete downloadProps.selection;
   vi.clearAllMocks();
   // ListView restores the active subset / view mode from browser storage; a
   // leftover from a previous test would move the active tab.
@@ -824,5 +841,143 @@ describe('ListView toolbar layout — the fit is re-measured on resize', () => {
 
     await resizeTo(EDGE);
     expect(placement()).toBe('wrapped');
+  });
+});
+
+// ─── Export (direct download): the whole list in the toolbar, the selection in its bar ───
+
+describe('ListView — Export and Print, with and without a selection', () => {
+  let rowsToSelect;
+  beforeEach(() => { rowsToSelect = [{ id: 'r1' }]; });
+
+  function SelectableTable({ onSelectionChange }) {
+    return (
+      <table data-testid="mock-table">
+        <tbody>
+          <tr>
+            <td>
+              <button type="button" data-testid="select-row" onClick={() => onSelectionChange?.(rowsToSelect)}>
+                select
+              </button>
+              <button type="button" data-testid="clear-selection" onClick={() => onSelectionChange?.([])}>
+                clear
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    );
+  }
+  const exportMenu = () => screen.queryByTestId('list-download-stub');
+  const selectionExport = () => screen.queryByTestId('selection-download-stub');
+  const selectionBar = () => within(screen.getByTestId('SelectionToolbar__620cbc'));
+  const printButton = () => within(actionsCluster()).queryByRole('button', { name: 'print' });
+
+  it('on row selection only Print leaves the toolbar, and the bar gets an Export of its own', async () => {
+    const user = userEvent.setup();
+    listItems = [{ id: 'r1' }, { id: 'r2' }];
+    renderListView({ Table: SelectableTable });
+    const mounted = exportMenu();
+    expect(actionsCluster()).toContainElement(mounted);
+    expect(printButton()).toBeInTheDocument();
+    expect(selectionExport()).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('select-row'));
+
+    expect(printButton()).not.toBeInTheDocument();
+    // Not remounted (a remount would drop a running download), and still the whole list.
+    expect(exportMenu()).toBe(mounted);
+    expect(downloadProps.toolbar.buildListQuery).toBe(buildListQuery);
+    expect(downloadProps.toolbar.getRows).toBeUndefined();
+    expect(selectionBar().getByRole('button', { name: 'print' })).toBeInTheDocument();
+    expect(selectionBar().getByTestId('selection-download-stub')).toBeInTheDocument();
+    expect(downloadProps.selection.getRows()).toEqual([{ id: 'r1' }]);
+  });
+
+  it('hands over the selected rows as the list shows them now, those no longer loaded last', async () => {
+    const user = userEvent.setup();
+    listItems = [{ id: 'r1', name: 'old' }, { id: 'r2' }, { id: 'r3' }];
+    rowsToSelect = [{ id: 'gone' }, { id: 'r3' }, { id: 'r1', name: 'old' }];
+    const { rerender } = renderListView({ Table: SelectableTable });
+    await user.click(screen.getByTestId('select-row'));
+    expect(downloadProps.selection.getRows().map((row) => row.id)).toEqual(['r1', 'r3', 'gone']);
+
+    // The list is sorted the other way and read again.
+    listItems = [{ id: 'r3' }, { id: 'r2' }, { id: 'r1', name: 'new' }];
+    rerender(<ListView {...defaultProps} Table={SelectableTable} />);
+
+    expect(downloadProps.selection.getRows()).toEqual([{ id: 'r3' }, { id: 'r1', name: 'new' }, { id: 'gone' }]);
+  });
+
+  it('keeps Export but no bulk Print in the selection bar of a read-only window', async () => {
+    const user = userEvent.setup();
+    renderListView({ Table: SelectableTable, window: { readOnly: true } });
+
+    await user.click(screen.getByTestId('select-row'));
+
+    expect(selectionBar().getByTestId('selection-download-stub')).toBeInTheDocument();
+    expect(selectionBar().queryByRole('button', { name: 'print' })).not.toBeInTheDocument();
+  });
+
+  it('keeps the tabs where they are while rows are selected, and measures again once cleared', async () => {
+    const user = userEvent.setup();
+    const live = new Set();
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback) { this.callback = callback; }
+      observe() { live.add(this); }
+      disconnect() { live.delete(this); }
+    });
+    try {
+      useLayout(NARROW);
+      renderListView({ Table: SelectableTable, subsetFilters: SUBSET_FILTERS });
+      expect(placement()).toBe('wrapped');
+
+      await user.click(screen.getByTestId('select-row'));
+      // Room for everything now, as when the selection hides Print.
+      useLayout(WIDE);
+      await act(async () => {
+        live.forEach((observer) => observer.callback([]));
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+      expect(placement()).toBe('wrapped');
+
+      await user.click(screen.getByTestId('clear-selection'));
+      expect(placement()).toBe('inline');
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
+
+  it.each([
+    ['desktop', 1280, 'too narrow', 300, 'true'],
+    ['desktop', 1280, 'wide enough', 1600, 'false'],
+    // The measurement alone would keep the label here: a phone is always compact.
+    ['phone', 500, 'wide enough', 1600, 'true'],
+  ])('%s viewport (%ipx), row %s for the actions (%ipx): Export gets compact=%s', (_label, innerWidth, _fit, rowWidth, compact) => {
+    const original = window.innerWidth;
+    window.innerWidth = innerWidth;
+    useLayout({ 'list-toolbar-main-row': rowWidth, 'list-toolbar-actions': 400 });
+    try {
+      renderListView();
+      expect(exportMenu()).toHaveAttribute('data-compact', compact);
+    } finally {
+      window.innerWidth = original;
+    }
+  });
+
+  it.each([
+    ['the hidePrint prop', { hidePrint: true }],
+    ['listViewOptions.hidePrint', { listViewOptions: { hidePrint: true } }],
+  ])('%s leaves no Export and no Print, with or without a selection', async (_label, props) => {
+    const user = userEvent.setup();
+    renderListView({ Table: SelectableTable, ...props });
+    expect(exportMenu()).not.toBeInTheDocument();
+    expect(printButton()).not.toBeInTheDocument();
+
+    await user.click(screen.getByTestId('select-row'));
+
+    expect(exportMenu()).not.toBeInTheDocument();
+    expect(selectionExport()).not.toBeInTheDocument();
+    expect(selectionBar().queryByRole('button', { name: 'print' })).not.toBeInTheDocument();
   });
 });

@@ -138,6 +138,19 @@ rm -rf "$OUT_DIR/artifacts" "$OUT_DIR/templates"
 cp -R "$REPO_ROOT/artifacts" "$OUT_DIR/artifacts"
 cp -R "$REPO_ROOT/templates" "$OUT_DIR/templates"
 
+# The printable adapter uses the same source files as the published Java manifests.
+# Keep their relative imports intact. Only these alias-free assets enter the image.
+SOURCE=tools/app-shell/src
+SHARED="$SOURCE/windows/custom/shared"
+rm -rf "$OUT_DIR/$SOURCE"
+mkdir -p "$OUT_DIR/$SHARED" "$OUT_DIR/$SOURCE/locales"
+for module in printableSources documentTemplateVariants printableStyle documentTemplateSample; do
+  cp "$REPO_ROOT/$SHARED/$module.js" "$OUT_DIR/$SHARED/"
+done
+for locale in en_US es_ES es_AR; do
+  cp "$REPO_ROOT/$SOURCE/locales/$locale.json" "$OUT_DIR/$SOURCE/locales/"
+done
+
 # 2b. Make the copied helper module resolvable in this tree.
 #
 # The canonical `templates/reports/helpers/report-html-helpers.js` imports the shared

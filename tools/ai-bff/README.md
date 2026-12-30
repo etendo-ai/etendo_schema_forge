@@ -263,6 +263,51 @@ tool failing on `args.path === undefined` while the model reports it "could not
 provide a path" — the exact ETP-5064 dead end. `test/server.test.js` fails if any
 browser tool loses its schema or goes back to `parameters`.
 
+## While a person follows the case
+
+After an escalation, or once someone from support has replied, the core reports the chat's case as `assigneeKind:
+"human"`. With native support each new user message is routed (`src/humanTurns.js`). The core says so with
+`supportHumanTurns` in `GET {support}/capabilities`; absent, false or unreadable (no native support, or a core of
+another version), every message of that chat goes to the case and the AI is silent.
+
+| Case | What happens |
+|---|---|
+| Classified `person` (timeout, error, unusable answer or unreadable case; real doubt about the topic; anything on the case's own matter, any message with a part that answers or reports to the person, and a yes/no/choice when the person spoke last) | sent to the case; silent stream with a transient `data-sent-to-team` part |
+| Only files | same, without asking the model |
+| Classified `assistant`: explicit mention of the assistant; another topic than the case's and than the exchange with the person, even vague or incomplete ("I have a problem with a supplier", "another question"); a short follow-up of what the assistant just answered that is not about the case; or a yes/no/choice when the assistant spoke last and ended with a question or offer | normal turn, nothing sent to the case; a per-turn note (after the cached prefix) tells the model to answer only that message |
+| Browser-tool continuation (last message not the user's) | never classified, sent or silenced |
+| The send fails | fixed localized "could not deliver" message; no model answer |
+| Case closed or back with the AI | normal turn |
+
+The classifier is one call to the base model (`OPENCODE_MODEL`; no tools, no reasoning, temperature 0, 6 s), with the
+case subject and the recent exchange as JSON data. Before deciding, the model states whether the message has a part
+for the person and whether it is on the case's matter; either one sends it to the person whatever the decision says. The person's replies are not in the chat: they are read from the
+case (`GET {support}/conversations/{id}/messages`, which also marks it read) and merged by time with the chat's turns;
+turns the assistant answers in such a chat carry `metadata.at` for that. One log line per decision (`human turn`:
+`decision`, `source` = `model` / `files` / `fallback`, `outcome`), never the message.
+
+A client retry (same UIMessage id) is not sent twice and keeps its decision. That memory is per process: a retry
+served by another task, or after a restart, can reach the ticket again. If the case list itself cannot be read, the
+turn goes on as a normal one, except in a chat this process already saw with a person.
+
+On a turn the assistant answers, **delivered messages are left out** of what the model, the suggestion check and the
+pre-lookup read. Delivered means both: no assistant message answered it in the chat, and the case stores it from the
+user with no AI reply after it. Both survive a reload, and a message whose answer failed or was stopped is not in the
+case, so it stays. If the case cannot be read, every unanswered earlier message is left out. In those turns
+`add_to_ticket` and `escalate_to_person` run only when the current message asks for it (or replies to the assistant's
+question about the case, or states a suggestion); otherwise they answer `not_requested`. So a failure mentioned in
+passing is offered to the user, not filed on the assistant's own initiative.
+
+The app shell shows "Sent to the team" under those messages: live from the transient part, and after a reload from
+the user messages the case stored (`markSentToTeam`, matched by content and time).
+
+Accuracy check against the real model (not part of `npm test`, it costs model calls), over the labelled
+conversations in `test/fixtures/humanTurns.labelled.json`:
+
+```sh
+OPENCODE_API_KEY=... OPENCODE_BASE_URL=... OPENCODE_MODEL=... node scripts/eval-human-turns.mjs
+```
+
 ## System prompt
 
 The BFF sends the model a server-side system prompt (`src/systemPrompt.js`,

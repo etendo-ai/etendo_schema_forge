@@ -12,7 +12,7 @@ import {
 import { ensureOpenPeriod } from '../../helpers/period-helpers.js';
 import { ensureProductSetup, PRODUCT_FIXTURE_ALPHA } from '../../helpers/product-helpers.js';
 import {
-  loginAndAssertJsreport, waitUntilCompleted, downloadAndAssertPdf,
+  loginForPrintables, waitUntilCompleted, downloadAndAssertPdf,
 } from '../../helpers/printable-helpers.js';
 
 /**
@@ -42,7 +42,7 @@ test.describe('Printable downloads — purchase flow (integration)', () => {
     // later on an unrelated UI element with a generic Playwright timeout.
     await ensureOpenPeriod();
 
-    await loginAndAssertJsreport(page);
+    await loginForPrintables(page);
 
     await test.step('Ensure vendor setup', async () => {
       await ensureVendorSetup(page, { navigateTo });
@@ -100,7 +100,7 @@ test.describe('Printable downloads — purchase flow (integration)', () => {
   // RETURN_DOC_HELPERS, same as the hook path always did.
   test('a confirmed return to vendor downloads a real PDF (movement template)', async ({ page }) => {
     await ensureOpenPeriod();
-    await loginAndAssertJsreport(page);
+    await loginForPrintables(page);
 
     await test.step('Ensure vendor setup', async () => {
       await ensureVendorSetup(page, { navigateTo });

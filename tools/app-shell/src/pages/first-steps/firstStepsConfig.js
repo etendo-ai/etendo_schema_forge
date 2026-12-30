@@ -81,12 +81,12 @@
  * step therefore brings the question back, which is exactly the escape hatch a user who
  * answered wrongly needs, and it costs no new backend field.
  *
- * ## The demo data transfer row (flag `demo-data-transfer`)
+ * ## The demo data transfer row (ETP-5364)
  *
- * Not in `FIRST_STEPS`: it lives in `demoDataTransferStep.js` and is spliced in only when the
- * backend exposes the transfer. Every helper that sizes or walks the list therefore takes the
+ * Not in `FIRST_STEPS`: it lives in `demoDataTransferStep.js` and is spliced in only once the
+ * transfer status has been read. Every helper that sizes or walks the list therefore takes the
  * transfer state (`demoDataTransferStepState(...)`) as an optional trailing argument, defaulting
- * to `NO_DEMO_DATA_TRANSFER` — the catalogue as it was before ETP-5364.
+ * to `NO_DEMO_DATA_TRANSFER` — the base catalogue.
  *
  * ## The calendar review row (ETP-5577)
  *

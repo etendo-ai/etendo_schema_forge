@@ -1,6 +1,6 @@
 // @covers tools/app-shell/src/components/reports/dynamic/dynamicDates.js
 import {
-  comparedRanges, comparisonPeriod, compareDates, compareRulesOf, endShortcutDate, endShortcutState, fiscalYearStart, ledgerStartFor, matchingEndShortcut, priorFiscalYearEnd, matchingShortcut, matchingYear, openingPeriod, periodBuckets, pickedYearPeriod,
+  bucketStart, comparedRanges, comparisonPeriod, compareDates, compareRulesOf, endShortcutDate, endShortcutState, fiscalYearStart, ledgerStartFor, matchingEndShortcut, priorFiscalYearEnd, matchingShortcut, matchingYear, openingPeriod, periodBuckets, pickedYearPeriod,
   previousCalendarBucket, previousPeriod, resultRange, samePeriodLastYear, serializePeriods, shortcutPeriod, yearContaining,
 } from '../dynamicDates.js';
 
@@ -55,6 +55,15 @@ for (const tz of ['Europe/Madrid', 'America/Argentina/Buenos_Aires']) {
       expect(shortcutPeriod('quarter', '2026-11-03')).toEqual({ dateFrom: '2026-10-01', dateTo: '2026-11-03' });
       expect(shortcutPeriod('quarter', '2026-03-31').dateFrom).toBe('2026-01-01');
       expect(() => shortcutPeriod('last12', '2026-11-03')).toThrow(/Unknown period shortcut/);
+    });
+
+    it('bucketStart: the first day of the calendar month or quarter holding the day', () => {
+      expect(bucketStart('2026-09-15', 'month')).toBe('2026-09-01');
+      expect(bucketStart('2026-09-01', 'month')).toBe('2026-09-01');
+      expect(bucketStart('2026-12-31', 'month')).toBe('2026-12-01');
+      expect(bucketStart('2026-09-30', 'quarter')).toBe('2026-07-01'); // last month of its quarter
+      expect(bucketStart('2026-12-31', 'quarter')).toBe('2026-10-01');
+      expect(bucketStart('2026-04-01', 'quarter')).toBe('2026-04-01');
     });
 
     it('names the shortcut a period matches', () => {

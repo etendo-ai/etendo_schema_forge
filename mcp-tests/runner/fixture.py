@@ -471,7 +471,8 @@ class Checklist:
 
     def tools(self) -> set[str]:
         """Every list tool the checklist reads with, offered today or not."""
-        return {e["tool"] for e in self.documents + self.master_data}
+        return ({e["tool"] for e in self.documents + self.master_data}
+                | {e["via"]["tool"] for e in self.documents if e.get("via")})
 
 
 def checklist_path(platform: str) -> Path:
@@ -511,7 +512,12 @@ def load_checklist(platform: str) -> Checklist | None:
             out.append(e)
         return tuple(out)
 
-    documents = entries("documents", ("name", "tool"), {"name", "tool", "args"})
+    documents = entries("documents", ("name", "tool"), {"name", "tool", "args", "via"})
+    for doc in documents:
+        via = doc.get("via")
+        if via is not None and (not isinstance(via, dict) or set(via) - {"field", "group", "tool", "args"}
+                                or any(not via.get(k) for k in ("field", "group", "tool"))):
+            raise ValueError(f"{where}: {doc['name']!r}: `via` needs field, group and tool (args optional).")
     master = entries("masterData", ("name", "tool", "key"),
                      {"name", "tool", "args", "key", "idPath", "baseline", "allow"})
     if not documents and not master:
@@ -530,6 +536,13 @@ def _has_marker(value: Any) -> bool:
     if isinstance(value, list):
         return any(_has_marker(v) for v in value)
     return False
+
+
+def _linked_groups(rows: list[Any], via: dict[str, Any], records: list[Any]) -> set[str]:
+    """The `via.group` values of the rows whose `via.field` names a record carrying a harness marker."""
+    marked = {_row_id(r) for r in records if _has_marker(r)}
+    return {str(r[via["group"]]) for r in rows
+            if isinstance(r, dict) and r.get(via["group"]) and str(r.get(via["field"])) in marked}
 
 
 async def assess_freshness(
@@ -557,6 +570,8 @@ async def assess_freshness(
     entity's tool, a failed read, a partial page, no allowlist yet, baseline
     rows with no baseline to tell them by, no manifest), `leftover` (only rows
     tagged with a harness marker — what `clean` means) or `ok`.
+    A document that cannot carry a marker itself may declare `via`: its rows
+    count as tagged when a row of the same group names a tagged record.
     Status: the most severe across checks, in FRESHNESS_STATUSES order —
     dirty > unverified > clean > fresh.
 
@@ -619,9 +634,22 @@ async def assess_freshness(
             rows = extract_rows(payload)
         except VerificationError:
             rows = None  # a partial page: the rows cannot all be classified
-        tagged = [r for r in rows or [] if _has_marker(r)]
-        markers += [{"entity": doc["name"], "row": _brief(r)} for r in tagged]
         prepared = known(doc["name"])
+        groups: set[str] = set()
+        via = doc.get("via")
+        if via and via["tool"] in tools and any(
+                not _has_marker(r) and _row_id(r) not in (prepared or ()) for r in rows or []):
+            linked, error = await read(via["tool"], via.get("args") or {})
+            try:
+                groups = set() if error else _linked_groups(rows, via, extract_rows(linked))
+            except VerificationError:
+                pass  # the link cannot be read: those rows stay unexplained
+
+        def made_by_harness(row: Any) -> bool:
+            return _has_marker(row) or (bool(groups) and isinstance(row, dict) and str(row.get(via["group"])) in groups)
+
+        tagged = [r for r in rows or [] if made_by_harness(r)]
+        markers += [{"entity": doc["name"], "row": _brief(r)} for r in tagged]
         if prepared is not None and count:
             # A prepared list must be read whole: a row we cannot see could be new.
             if rows is None or len(rows) != count:
@@ -629,7 +657,7 @@ async def assess_freshness(
                                   "detail": "partial page: rows outside the snapshot cannot be told apart"})
                 continue
             extra = [r for r in rows if _row_id(r) not in prepared]
-            status = "ok" if not extra else ("leftover" if all(_has_marker(r) for r in extra) else "dirty")
+            status = "ok" if not extra else ("leftover" if all(made_by_harness(r) for r in extra) else "dirty")
             documents.append({**entry, "status": status, "count": count, "extraCount": len(extra)})
             continue
         if count == 0:

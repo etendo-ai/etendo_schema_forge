@@ -135,7 +135,7 @@ builds the whole payload before replying:
 
 - a server-side export — `useCsvExport` (`export=csv|xlsx`, used by `ListExportButton` and the
   financial-account exports);
-- a walk over thousands of rows — `ReportDrawer`'s `fetchAllRecords`;
+- a walk over thousands of rows — `fetchAllRecords` (`contract-ui/listingExport.js`, used by `ReportDrawer` and the list toolbar's Export button);
 - an archive built on demand — the attachments `/zip` download.
 
 A plain list page, a single record, a selector or a file download (the bytes stream after the

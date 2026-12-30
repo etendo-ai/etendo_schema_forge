@@ -64,10 +64,8 @@ const EMPTY_STATE = Object.freeze({
 /**
  * Parses a server timestamp for display.
  *
- * The backend emits `yyyy-MM-ddTHH:mm:ss` with NO zone, because the underlying columns are
- * `timestamp without time zone` — server wall-clock, which is how the rest of Etendo treats them.
- * A date-time string without an offset is parsed as LOCAL time per the language spec, so this
- * round-trips the wall clock unchanged and never shifts it.
+ * The backend emits ISO-8601 with the server's UTC offset, so the browser shows the user's local
+ * time. A value without an offset (older backend) is parsed as local time.
  *
  * This is a full instant, not a calendar date, so `parseCalendarDate` from `lib/dateOnly.js`
  * deliberately does NOT apply here — that helper exists for date-only values, where a UTC-midnight

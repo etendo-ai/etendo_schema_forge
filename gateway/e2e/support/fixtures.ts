@@ -44,7 +44,7 @@ export function personAttributes(label: string): Record<string, unknown> {
 export async function createAddress(contactId: string, attributes: Record<string, unknown> = {}) {
   return createRecord(
     `contacts/${contactId}/location-address`,
-    resource('contacts-locationAddress', {
+    resource('contacts-location-address', {
       name: `${RUN_PREFIX}-address`,
       address_line1: 'Calle Mayor 1',
       // structured-address-for-sepa is per account: on, the street is mandatory and the server
@@ -110,7 +110,7 @@ export async function createQuotation(contactId: string, addressId: string, attr
 export async function createQuotationLine(quotationId: string, productId: string, attributes: Record<string, unknown> = {}) {
   return createRecord(
     `sales-quotation/${quotationId}/quotation-line`,
-    resource('sales-quotation-quotationLine', { ordered_quantity: 2, list_price: 25, discount: 0, ...attributes }, {
+    resource('sales-quotation-quotation-line', { ordered_quantity: 2, list_price: 25, discount: 0, ...attributes }, {
       product: ['product', productId],
     }),
   );

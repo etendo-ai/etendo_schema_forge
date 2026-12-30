@@ -89,23 +89,6 @@ async function expectInvitationResolves(request, inviteLink) {
   return body;
 }
 
-async function createStandaloneAccount(request, email) {
-  const response = await request.post('/sws/go/register', {
-    data: {
-      email,
-      name: 'Existing Invitation User',
-      password: invitationCredential,
-      language: 'en_US',
-    },
-  });
-  const responseText = await response.text();
-  expect(response.status(), responseText).toBe(201);
-  const body = JSON.parse(responseText);
-  expect(body.status).toBe('success');
-  expect(body.token).toEqual(expect.any(String));
-  return body;
-}
-
 async function loginAsAdmin(request, configuredCredentials = onboardingCredentials) {
   const credentials = configuredCredentials || {
     email: process.env.E2E_USER || 'goadmin@etendo.software',

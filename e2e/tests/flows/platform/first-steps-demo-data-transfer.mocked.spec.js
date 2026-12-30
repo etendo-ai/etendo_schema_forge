@@ -6,7 +6,7 @@ const PRODUCTIVE_ENVIRONMENT = {
   clientId: 'e2e-mock-client', clientName: 'Productive Test', plan: 'productive',
 };
 
-async function openFirstSteps(page, { enabled = true, status = 'RUNNING' } = {}) {
+async function openFirstSteps(page, { readable = true, status = 'RUNNING' } = {}) {
   await login(page);
   const transfer = {
     status,
@@ -34,9 +34,9 @@ async function openFirstSteps(page, { enabled = true, status = 'RUNNING' } = {})
     });
   });
   await page.route('**/sws/go/demo-data-transfer', (route) => route.fulfill({
-    status: enabled ? 200 : 404,
+    status: readable ? 200 : 500,
     contentType: 'application/json',
-    body: JSON.stringify(enabled ? transfer : { error: { message: 'Unknown endpoint' } }),
+    body: JSON.stringify(readable ? transfer : { error: { message: 'Internal server error' } }),
   }));
 
   await page.goto('/first-steps');
@@ -68,8 +68,8 @@ test.describe('First Steps demo data transfer', () => {
     expect(retryRequests).toEqual(['POST']);
   });
 
-  test('hides the transfer row when the backend flag returns 404', async ({ page }) => {
-    await openFirstSteps(page, { enabled: false });
+  test('hides the transfer row when its status cannot be read', async ({ page }) => {
+    await openFirstSteps(page, { readable: false });
 
     await expect(page.getByTestId('first-steps-step-demo-data-transfer')).toHaveCount(0);
     await expect(page.getByTestId('first-steps-data-transfer-retry')).toHaveCount(0);

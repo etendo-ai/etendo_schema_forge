@@ -1564,7 +1564,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
 
   // document.title (ETP-5013) — this page never set one, so the browser's
   // OWN native print (Cmd/Ctrl+P on the live preview — a different path
-  // entirely from our "PDF" button/jsreport export, which already has its
+  // entirely from our "PDF" button export, which already has its
   // own controlled footer) showed a generic app title instead of the report
   // name in its header. Only a partial fix: the date/URL/page-count in that
   // same browser print footer is the browser's own print chrome (the

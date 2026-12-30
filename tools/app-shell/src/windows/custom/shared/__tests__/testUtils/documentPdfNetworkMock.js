@@ -1,25 +1,3 @@
-// Shared network mock for the commercial-document PDF hooks (useOrderPdf,
-// usePurchaseOrderPdf, useInvoicePdf, useQuotationPdf).
-//
-// These hooks are only worth testing end-to-end: their data builders compose
-// several fetches and hand the result to jsreport, and the interesting bugs
-// (ETP-4941's product code, ETP-5125's document currency) live in that wiring,
-// not in any single unit. So the mock intercepts ONLY the network boundary
-// (`globalThis.fetch`) and lets the real
-// build*Data -> renderDocumentPdf -> renderPdf chain run, capturing the exact
-// payload jsreport would receive.
-//
-// Centralized here so a new document type does not copy a fourth near-identical
-// `mockNetwork()` into a fourth test file. Usage:
-//
-//   const jsreportCalls = [];
-//   installDocumentPdfFetchMock({
-//     headerPath: '/sales-invoice/header/',
-//     linesPath: '/sales-invoice/lines',
-//     header, lines, jsreportCalls,
-//   });
-//   // ... renderHook(...) ...
-//   expect(jsreportCalls[0].data.currencyCode).toBe('USD');
 import { vi } from 'vitest';
 
 /** A minimal `fetch` Response stand-in covering every accessor the hooks use. */
@@ -35,7 +13,7 @@ export function jsonResponse(body, ok = true) {
 
 /**
  * Replaces `globalThis.fetch` with a mock serving the header, the lines, an
- * empty session, and jsreport. Any other URL throws, so a mis-mocked fixture
+ * session and the authenticated printable service. Any other URL throws, so a mis-mocked fixture
  * fails loudly instead of silently rendering a half-empty document.
  *
  * The caller is responsible for restoring the original fetch (capture it in
@@ -46,7 +24,7 @@ export function jsonResponse(body, ok = true) {
  * @param {string} params.linesPath     URL fragment identifying the lines request
  * @param {object} params.header        header record NEO would return
  * @param {object[]} [params.lines]     line records NEO would return
- * @param {object[]} params.jsreportCalls  array the parsed jsreport bodies are pushed into
+ * @param {object[]} params.printableRequests  requests made by the real UI hooks
  * @param {object} [params.session]     session payload (defaults to `{}`)
  * @returns {import('vitest').Mock} the installed fetch mock
  */
@@ -55,7 +33,7 @@ export function installDocumentPdfFetchMock({
   linesPath,
   header,
   lines = [],
-  jsreportCalls,
+  printableRequests,
   session = {},
 }) {
   const fetchMock = vi.fn((url, opts = {}) => {
@@ -63,9 +41,10 @@ export function installDocumentPdfFetchMock({
     if (u.includes(headerPath)) return jsonResponse({ response: { data: [header] } });
     if (u.includes(linesPath)) return jsonResponse({ response: { data: lines } });
     if (u.endsWith('/session')) return jsonResponse({ response: { data: session } });
-    if (u.includes('/jsreport/api/report')) {
-      jsreportCalls.push(JSON.parse(opts.body));
-      return jsonResponse({});
+    if (u.includes('/doctemplateconfig?')) return jsonResponse({ configured: false });
+    if (u === '/api/reports/printables') {
+      printableRequests.push(JSON.parse(opts.body));
+      return Promise.resolve(new Response('%PDF', { headers: { 'Content-Type': 'application/pdf' } }));
     }
     throw new Error(`Unexpected fetch in test: ${u}`);
   });
