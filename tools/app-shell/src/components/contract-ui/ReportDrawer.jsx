@@ -1,4 +1,5 @@
 import { useRef, useEffect, useState, useCallback, useMemo } from 'react';
+import { reportFrameSandbox, printReportHtml } from '@/components/reports/reportFrame.js';
 import {
   XIcon,
   PrinterIcon,
@@ -32,13 +33,9 @@ const FORMATS = [
 // ---------------------------------------------------------------------------
 // Data fetching
 // ---------------------------------------------------------------------------
-// Empties the preview frame. A PDF blob cannot be written over, so that one is navigated away instead.
-function blankReportFrame(iframe, showingBlob) {
+// Empties the preview frame. It never holds a PDF: that view has its own frame.
+function blankReportFrame(iframe) {
   if (!iframe) return;
-  if (showingBlob) {
-    iframe.src = 'about:blank';
-    return;
-  }
   try {
     iframe.contentDocument.open();
     iframe.contentDocument.close();
@@ -115,13 +112,14 @@ export default function ReportDrawer({
     settings: listingConfig,
   }, { apiFetch, ui }), [windowName, listingConfig, title, ui, activeFilters, columns, reportRows, apiFetch]);
 
+  // Store preview HTML so we can re-render and print reliably
   const previewHtmlRef = useRef('');
-  const pdfUrl = useRef(null);
+  // The PDF view has its own frame: the preview frame is sandboxed, and a browser does not open its
+  // PDF viewer inside a sandbox. The URL is revoked when it is replaced, released or unmounted.
+  const [pdfUrl, setPdfUrl] = useState(null);
+  useEffect(() => () => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); }, [pdfUrl]);
+  const releasePdf = useCallback(() => setPdfUrl(null), []);
   const activeExport = useRef(null);
-  const releasePdf = useCallback(() => {
-    if (pdfUrl.current) URL.revokeObjectURL(pdfUrl.current);
-    pdfUrl.current = null;
-  }, []);
 
   // Fetch all records when drawer opens
   useEffect(() => {
@@ -142,7 +140,7 @@ export default function ReportDrawer({
     // Rows of a previous query must never be shown or exported as the current one's, nor its rendering.
     setReportRows(null);
     // A PDF or a late export of the previous query must not outlive it either.
-    blankReportFrame(iframeRef.current, Boolean(pdfUrl.current));
+    blankReportFrame(iframeRef.current);
     releasePdf();
     previewHtmlRef.current = '';
     activeExport.current = null;
@@ -172,8 +170,6 @@ export default function ReportDrawer({
   // format active instead of defaulting back to "Vista previa".
   useEffect(() => { if (open) setActiveFormat('preview'); }, [open]);
 
-  // Store preview HTML so we can re-render and print reliably
-
   useEffect(() => {
     if (!open) setLoading(false);
     return () => {
@@ -193,8 +189,6 @@ export default function ReportDrawer({
       previewHtmlRef.current = html;
       const iframe = iframeRef.current;
 
-      // Clicking Preview already navigated away from any native PDF viewer.
-      // Write directly, since another about:blank navigation might not fire load.
       try {
         const doc = iframe.contentDocument;
         doc.open();
@@ -259,15 +253,8 @@ export default function ReportDrawer({
       return;
     }
 
-    // Otherwise open a new window with the preview HTML for printing
-    if (previewHtmlRef.current) {
-      const printWin = window.open('', '_blank', 'width=1200,height=800');
-      if (!printWin) return;
-      printWin.document.open();
-      printWin.document.write(previewHtmlRef.current);
-      printWin.document.close();
-      printWin.onload = () => { printWin.print(); printWin.close(); };
-    }
+    // Otherwise print the preview HTML
+    if (previewHtmlRef.current) printReportHtml(previewHtmlRef.current);
   }, [activeFormat]);
 
   const handleExport = useCallback(async (format) => {
@@ -284,10 +271,8 @@ export default function ReportDrawer({
       const blob = await res.blob();
       if (activeExport.current !== request || !iframeRef.current) return;
       if (format === 'pdf') {
-        releasePdf();
-        const url = URL.createObjectURL(blob);
-        pdfUrl.current = url;
-        iframeRef.current.src = url;
+        // Typed as PDF whatever the server answered: that frame is not sandboxed.
+        setPdfUrl(URL.createObjectURL(new Blob([blob], { type: 'application/pdf' })));
         setActiveFormat('pdf');
       } else {
         saveListingFile(blob, windowName, fmt.ext);
@@ -304,8 +289,6 @@ export default function ReportDrawer({
 
   const handleFormatClick = useCallback((formatId) => {
     if (formatId === 'preview') {
-      // Escape the native PDF viewer once, before writing HTML (ETP-5300).
-      if (iframeRef.current) iframeRef.current.removeAttribute('src');
       releasePdf();
       setActiveFormat('preview');
       // Force the render effect to re-run even when activeFormat was already
@@ -418,8 +401,12 @@ export default function ReportDrawer({
             <iframe
               ref={iframeRef}
               title="Report Preview"
-              className="w-full h-full border-0"
+              sandbox={reportFrameSandbox()}
+              className={activeFormat === 'pdf' ? 'hidden' : 'w-full h-full border-0'}
             />
+            {activeFormat === 'pdf' && pdfUrl && (
+              <iframe src={pdfUrl} title="PDF Preview" className="w-full h-full border-0" />
+            )}
           </div>
         </div>
       </div>

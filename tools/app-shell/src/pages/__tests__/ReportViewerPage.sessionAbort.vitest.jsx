@@ -87,7 +87,7 @@ function stubFetch(onRender) {
 
 
 const openDrillDown = () => act(() => {
-  window.dispatchEvent(new MessageEvent('message', {
+  window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,
     data: { type: 'aging-drilldown', bpId: 'bp-42', bpName: 'Acme Corp' },
   }));
 });
