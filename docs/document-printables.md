@@ -123,7 +123,7 @@ publishes the manifest and the report-server image packages the corresponding so
 Deploy them together. Java caches manifests for one minute. During that interval a file made
 with the previous layout may be newer than the build timestamp and pass the SPA cache check.
 `printableSources.vitest.js` verifies manifest and server template parity. It shares data fixtures
-with GO's `PrintableDataTest`.
+with GO's `PrintableDataTest`, except for the server-only keys `customerTaxId` and `taxRows`.
 
 ## Criteria any change must meet
 
@@ -357,6 +357,7 @@ command.
 | D30 | A rejected quotation (`CJ`) prints one observation line "Motivo: <reason>" (`labels.rejectReason`, `quotationPdfRejectReason`): the tenant's reject reason (`rejectReason$_identifier`) when the seller has set one, else the customer's portal reason (with the "Otros" text) read from the portal's note line, which is removed from `notes` so "Motivo" never appears twice. Built in `buildQuotationData` (`quotationNotesAndRejectReason`) and its port `QuotationPrintableData.notesAndRejectReason`; the template row lives in the shared commercial template's observations block and renders only when `rejectReason` is set. **The tenant's internal reason is visible to the customer** (this PDF is the portal download and the email attachment): accepted explicitly by the user. The note's opening words in `emails_*.properties` are read by both builders. Editing the reason moves the record's `updated`, so every cached copy goes stale and re-renders (preview D16 path, portal D29, MCP D26) | ETP-6209 Part C (Jira 149518 point 5, user decision 2026-11-16) | One reason on the document the customer keeps, with the seller's own reason taking precedence once set |
 | D31 | A sales invoice prints the **TicketBAI** QR (`EM_Tbai_Url`, with the identifier `EM_Tbai_Idtbai` above it) when that URL is filled, else the VERI*FACTU QR, else none — never both, in all three print paths (SPA, `SalesInvoicePrintableData`, `print-sales-invoice`) | ETP-6598 | The systems are mutually exclusive by territory and the TicketBAI URL only exists once the invoice was sent to a Diputación, so data presence decides without reading the fiscal configuration. Same geometry as D5 (40 mm, level M, inside TicketBAI's 30–40 mm range); the URL is encoded verbatim like D1. The identifier and QR layout follow classic's `TBAI_Invoice.jrxml`. See "The sales invoice's fiscal QR" |
 | D32 | The SPA submits bounded print requests through the authenticated report API. Trusted servers own all renderer payloads. | ETP-6775 | The browser carries no renderer credentials. The server authorizes every document before rendering the batch. App, MCP and portal share the Java data builders for registered documents. |
+| D33 | The four commercial documents print the partner's tax ID and one totals row per tax ("IVA 21 %", "Retención 1 %"), falling back to the single "Impuestos" row when the breakdown is missing or does not reconcile. The data is built only in Java | issue #471, ETP-6991 | RD 1619/2012 art. 6.1 requires the recipient's tax ID, the rate and the VAT amount shown separately; a summed VAT and withholding hid both. A wrong breakdown is worse than none, hence the reconciliation check |
 
 **Normative order for any conflict: the AEAT spec > the ticket's example images > classic's
 implementation.** Applied three times in ETP-4912 (quiet zone, font size, placement).
@@ -366,6 +367,23 @@ implementation.** Applied three times in ETP-4912 (quiet zone, font size, placem
 Registered documents use `PRINTABLE_DOCUMENTS` in `printableSources.js`. Each commercial
 entry selects the shared template and its own label overrides. Movement entries supply a
 document body and label keys. The API gets record data from the matching GO builder.
+
+### Partner tax ID and tax rows of the commercial documents (issue #471, ETP-6991)
+
+The customer card prints `customerTaxId` under the name, with `labels.taxId`, only when it is filled. On a purchase order it is
+the vendor's. The totals block prints one row per entry of `taxRows`:
+
+| Stored tax | Row label (es_ES) |
+|---|---|
+| Category starting with `IVA`, `IGIC` or `IPSI` | `IVA 21 %` |
+| Withholding (`IsWithholdingTax`) | `Retención 1 %` (`labels.withholding`) |
+| Equivalence surcharge (`EM_Obspti_Isequivalentcharge`) | `Recargo de equivalencia 5,2 %` (`labels.equivalenceSurcharge`) |
+| Any other category | the stored tax name, no rate appended |
+
+GO's `NeoPrintableTaxes` merges equal labels, puts withholdings last and skips zero rows that are not a real 0 % or exempt tax.
+With no rows, rows that do not add up to grand total minus net, or a backend without the key, the template prints the single
+`labels.tax` row with `taxAmount`. The rate uses the `formatTaxRate` helper (instance separators, no trailing zeros), defined
+only for the commercial template. The JavaScript `build*Data` builders do not produce these two keys.
 
 ## The `print-*` artifact path
 
@@ -478,7 +496,7 @@ and the report-server image after changing dictionaries.
 The tax wording is deliberately generic. `labels.colTax` heads the column whose
 cell prints `taxName` — the tax's **name**, not a rate — so it reads "Impuesto",
 never "IVA%"; `labels.tax` / `labels.subtotal` read "Impuestos" /
-"Subtotal (sin impuestos)", matching the on-screen `DocumentTotalsPanel`
+"Subtotal (sin impuestos)" (`labels.tax` is now the fallback row of the breakdown, D33), matching the on-screen `DocumentTotalsPanel`
 (D15). The header's currency row is `labels.currency` + `currencyCode` (D13/D14).
 
 ## Changing a printable
