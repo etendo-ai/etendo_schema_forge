@@ -52,7 +52,7 @@ vi.mock('@generated/chart-of-accounts/custom/NewAccountModal', () => ({
 // --- Import under test ---
 
 import { useState } from 'react';
-import { render, screen, within, fireEvent, waitFor, act } from '@testing-library/react';
+import { render, renderHook, screen, within, fireEvent, waitFor, act } from '@testing-library/react';
 import { MemoryRouter, useLocation, useNavigate } from 'react-router-dom';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { toast } from 'sonner';
@@ -767,6 +767,52 @@ describe('AccountTreeView', () => {
   // now re-resolves the selected id against `indexById`, which is built from
   // the unfiltered tree and (since this same commit) also indexes virtual
   // folder nodes, not just leaves.
+  // The same filter over the flat list the server sends, for ListView's Print and Export (ETP-6745).
+  describe('useListingFilter', () => {
+    const FOLDER_430A = [{ value: '430A', name: 'Provisions', elementLevel: 'C' }];
+    // As the server answers: not in code order.
+    const ACCOUNTS = [
+      { id: 'zeta', searchKey: '43000002', name: 'Zeta', accountType: 'E', ancestors: FOLDER_430A },
+      { id: 'legacy', searchKey: '40000001', name: 'Other', accountType: 'R', parentCode4: '4000', parentCode4Name: 'Sales' },
+      { id: 'alfa', searchKey: '43000001', name: 'Alfa', accountType: 'A', ancestors: FOLDER_430A },
+      { id: 'alfa-431', searchKey: '43100001', name: 'Alfa bis', accountType: 'A', ancestors: [{ value: '431', name: 'Bills' }] },
+    ];
+    const listingFilter = (params) => renderHook(() => AccountTreeView.useListingFilter(), {
+      wrapper: ({ children }) => (
+        <MemoryRouter initialEntries={[`/chart-of-accounts?${new URLSearchParams(params)}`]}>{children}</MemoryRouter>
+      ),
+    }).result.current;
+
+    it.each([
+      ['no filter', {}],
+      ['a blank search', { q: '   ' }],
+      ['an unknown account type', { accountType: 'X' }],
+    ])('is null with %s', (_label, params) => {
+      expect(listingFilter(params)).toBeNull();
+    });
+
+    it.each([
+      ['a name', { q: 'alfa' }, ['alfa', 'alfa-431']],
+      ['the code of a folder', { q: '430a' }, ['zeta', 'alfa']],
+      ['the name of a folder without ancestors data', { q: 'sales' }, ['legacy']],
+      ['an account type', { accountType: 'A' }, ['alfa', 'alfa-431']],
+      ['a folder and an account type', { q: '430A', accountType: 'A' }, ['alfa']],
+      ['a text nothing matches', { q: 'nothing' }, []],
+    ])('by %s keeps the matching accounts in the order given', (_label, params, ids) => {
+      expect(listingFilter(params).filterRows(ACCOUNTS).map((account) => account.id)).toEqual(ids);
+    });
+
+    it.each([
+      ['one filter', { q: ' alfa ' }, [{ label: 'search', value: 'alfa' }]],
+      ['two filters', { q: 'alfa', accountType: 'A' }, [
+        { label: 'search', value: 'alfa' },
+        { label: 'accountTreeFilterType', value: 'accountTypeAsset' },
+      ]],
+    ])('names %s for the header of the listing', (_label, params, activeFilters) => {
+      expect(listingFilter(params).activeFilters).toEqual(activeFilters);
+    });
+  });
+
   describe('currentRecordForModal resolves against the unfiltered tree (ETP-5399)', () => {
     it('hands the modal the real (unfiltered) children of a selected folder while a filter is active', () => {
       renderTree(<AccountTreeView {...defaultProps} data={HIERARCHY_DATA} />);

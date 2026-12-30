@@ -320,10 +320,24 @@ describe('ReportDrawer — ETP-5300 preview re-render regression', () => {
     await waitFor(() => expect(renderCallCount()).toBeGreaterThanOrEqual(1));
 
     // Switch away from the default 'preview' format.
+    // The shown format says so through aria-pressed, never with the primary style: that one is Print's.
+    const primaryButtons = () => screen.getAllByRole('button')
+      .filter((button) => /(^|\s)bg-primary(\s|$)/.test(button.className)).map((button) => button.textContent);
+    const preview = screen.getByText('preview').closest('button');
+    expect(preview).toHaveAttribute('aria-pressed', 'true');
+    expect(primaryButtons()).toEqual(['print']);
     const pdfButton = screen.getByText('pdf').closest('button');
     await waitFor(() => expect(pdfButton).not.toBeDisabled());
+    expect(pdfButton).toHaveAttribute('aria-pressed', 'false');
+    // Excel and CSV only download: they are never the shown format.
+    for (const name of ['excel', 'csv']) {
+      expect(screen.getByText(name).closest('button')).not.toHaveAttribute('aria-pressed');
+    }
     await user.click(pdfButton);
-    await waitFor(() => expect(pdfButton.className).toMatch(/bg-primary/));
+    await waitFor(() => expect(pdfButton).toHaveAttribute('aria-pressed', 'true'));
+    expect(pdfButton).toHaveClass('bg-card', 'border');
+    expect(preview).toHaveAttribute('aria-pressed', 'false');
+    expect(primaryButtons()).toEqual(['print']);
 
     // Close the drawer. Per the fix's comment (ETP-5300, Lea's QA comment),
     // ListView always renders <ReportDrawer/> and only toggles `open` — the
@@ -336,10 +350,10 @@ describe('ReportDrawer — ETP-5300 preview re-render regression', () => {
 
     await waitFor(() => {
       const previewButton = screen.getByText('preview').closest('button');
-      expect(previewButton.className).toMatch(/bg-primary/);
+      expect(previewButton).toHaveAttribute('aria-pressed', 'true');
     });
     const pdfButtonAfterReopen = screen.getByText('pdf').closest('button');
-    expect(pdfButtonAfterReopen.className).not.toMatch(/bg-primary/);
+    expect(pdfButtonAfterReopen).toHaveAttribute('aria-pressed', 'false');
   });
 
   it('the offline preview keeps export disabled and retries the authenticated endpoint', async () => {
@@ -691,6 +705,24 @@ describe('ReportDrawer — the list query drives the refetch', () => {
     await waitFor(() => expect(screen.queryByText('loadingAllRecords')).not.toBeInTheDocument());
     expect(screen.queryByText('2 records')).not.toBeInTheDocument();
     exportButtons().forEach(b => expect(b).toBeDisabled());
+  });
+
+  it('reads again for a new filterRows, with nothing exportable until the newly filtered rows arrive', async () => {
+    const buildListQuery = query('one');
+    const onlyA = (rows) => rows.filter(row => row.id === 'A');
+    const { rerender } = render(<ReportDrawer {...PROPS} buildListQuery={buildListQuery} />);
+    await waitFor(() => exportButtons().forEach(b => expect(b).not.toBeDisabled()));
+
+    let arrive;
+    listResponses.push(new Promise((resolve) => { arrive = resolve; }));
+    rerender(<ReportDrawer {...PROPS} buildListQuery={buildListQuery} filterRows={onlyA} />);
+    await waitFor(() => expect(listUrls()).toHaveLength(2));
+    expect(screen.queryByText('2 records')).not.toBeInTheDocument();
+    exportButtons().forEach(b => expect(b).toBeDisabled());
+
+    await act(async () => { arrive(ok(['A', 'B'])); });
+    await waitFor(() => expect(screen.getByText('1 records')).toBeInTheDocument());
+    await waitFor(() => exportButtons().forEach(b => expect(b).not.toBeDisabled()));
   });
 
   it('prints the provided rows without fetching, whatever the list query says', async () => {
