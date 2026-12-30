@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import http from 'node:http';
 import { captureLog } from './captureLog.js';
 
-// Flag `support-human-turns` end to end, with a double of the core and a scripted model: the first model call of a
+// Human turns end to end, with a double of the core and a scripted model: the first model call of a
 // turn with a person on the case is the classifier's.
 
 const SESSION = '3f8fad5b-d9cb-469f-a165-70867728950e';
@@ -130,7 +130,7 @@ async function turn(t, { caps = { supportHumanTurns: true }, script = [], messag
 const user = (id, text) => ({ id, role: 'user', parts: [{ type: 'text', text }] });
 const systemOf = request => request.messages.filter(m => m.role === 'system').map(m => m.content).join('');
 
-test('flag off: every message goes to the person, with no classification and no mark', async t => {
+test('without the supportHumanTurns capability: every message goes to the person, with no classification and no mark', async t => {
   const out = await turn(t, { caps: {}, messages: [user('a', '¿cómo creo un cliente?')] });
   assert.equal(out.posts.length, 1);
   assert.equal(out.requests.length, 0);

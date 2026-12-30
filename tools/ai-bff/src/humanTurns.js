@@ -1,5 +1,5 @@
 /**
- * Flag `support-human-turns`: while a person from support holds a chat's case, not every message is for that
+ * Human turns: while a person from support holds a chat's case, not every message is for that
  * person. Each new user message is classified with one cheap call to the base model:
  *
  * - `person`: it goes to the case and the AI is silent (the answer to any failure or real doubt about the topic;

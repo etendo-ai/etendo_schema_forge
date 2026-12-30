@@ -607,7 +607,7 @@ export function useAiCopilotChat({ onOpenCopilot, menuGroups, unifiedSupport = f
       })),
     });
   }, []);
-  // Flag `support-human-turns`: the BFF says (a transient part, never stored) that the message just sent went to
+  // Human turns: the BFF says (a transient part, never stored) that the message just sent went to
   // the person from support. Those sent before a reload are recognised from the case (markSentToTeam).
   const [sentToTeamIds, setSentToTeamIds] = useState(() => new Set());
   const handleData = useCallback((part) => {

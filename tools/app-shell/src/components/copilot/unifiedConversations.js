@@ -194,8 +194,8 @@ function sentKey(text, files) {
 const timeGap = (a, b) => (a == null || b == null ? Infinity : Math.abs(a - b));
 
 /**
- * Marks (`sentToTeam`) the user's chat messages that went to the person from support (flag
- * `support-human-turns`). The source is what the case stored from the user, so the mark survives a reload;
+ * Marks (`sentToTeam`) the user's chat messages that went to the person from support (capability
+ * `supportHumanTurns`). The source is what the case stored from the user, so the mark survives a reload;
  * a message ValerIA answered there does not count. Each stored message marks one chat message at most: the
  * closest in time with the same content, so a repeated "yes" is not marked where it was said to the AI.
  * Messages already marked live claim theirs first.

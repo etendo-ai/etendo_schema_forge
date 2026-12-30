@@ -263,11 +263,12 @@ tool failing on `args.path === undefined` while the model reports it "could not
 provide a path" — the exact ETP-5064 dead end. `test/server.test.js` fails if any
 browser tool loses its schema or goes back to `parameters`.
 
-## While a person follows the case (flag `support-human-turns`)
+## While a person follows the case
 
 After an escalation, or once someone from support has replied, the core reports the chat's case as `assigneeKind:
-"human"`. Without the flag every message of that chat goes to the case and the AI is silent. With it (needs native
-support; `supportHumanTurns` in `GET {support}/capabilities`) each new user message is routed (`src/humanTurns.js`):
+"human"`. With native support each new user message is routed (`src/humanTurns.js`). The core says so with
+`supportHumanTurns` in `GET {support}/capabilities`; absent, false or unreadable (no native support, or a core of
+another version), every message of that chat goes to the case and the AI is silent.
 
 | Case | What happens |
 |---|---|
