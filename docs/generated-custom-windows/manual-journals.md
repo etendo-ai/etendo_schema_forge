@@ -450,7 +450,9 @@ callout corrected it, which hid the defect. `etendo_create` stored the journal i
 | does not exist (e.g. fiscal year not created) | today | empty | Guardar disabled until a period is chosen; API: `PeriodNotValid` |
 
 `header.fields.period.defaultExpr` covers the second row and `GlJournalHeaderHandler` the third. A date or period the
-caller sends is respected. `etendo_batch` can now create journals: it failed with "No request object set" when numbering.
+caller sends is respected; a date sent without a period gets the period that contains it (REST, batch and MCP). A period sent
+without a date differs by channel: `etendo_create` moves the date to the end of that period, while REST and batch keep today, so
+send both. `etendo_batch` can now create journals: it failed with "No request object set" when numbering.
 
 ## Journal lines through MCP — ETP-6988
 
