@@ -12,7 +12,7 @@ validated, and how to roll them back.
   - `artifacts/chart-of-accounts/**`
   - `tools/app-shell/src/windows/custom/chart-of-accounts/**`
   - `docs/generated-custom-windows/chart-of-accounts.md`
-  - `e2e/tests/flows/chart-of-accounts-lock.mocked.spec.js`
+  - `e2e/tests/flows/accounting/chart-of-accounts-tree.mocked.spec.js`
   - Covers the concrete CoA behavior: tree layout, subaccount modal flow,
     protected parent-like subaccounts, AccountCodeField, generated page wiring,
     and CoA-specific tests/docs.

@@ -271,6 +271,32 @@ describe('ReportDrawer — ETP-5300 preview re-render regression', () => {
     await waitFor(() => expect(renderCallCount()).toBeGreaterThan(beforePreview));
   });
 
+  it('sandboxes the preview iframe and shows the PDF in a separate frame typed as PDF', async () => {
+    const user = userEvent.setup();
+    mockReportService();
+    URL.createObjectURL = vi.fn(() => 'blob:generated');
+    URL.revokeObjectURL = vi.fn();
+
+    render(<ReportDrawer {...BASE_PROPS} />);
+    await waitFor(() => expect(renderCallCount()).toBeGreaterThanOrEqual(1));
+    const preview = screen.getByTitle('Report Preview');
+    expect(preview.getAttribute('sandbox')).toBe('allow-same-origin allow-modals');
+
+    await waitFor(() => expect(screen.getByText('pdf')).not.toBeDisabled());
+    await user.click(screen.getByText('pdf'));
+
+    const pdf = await screen.findByTitle('PDF Preview');
+    expect(pdf.getAttribute('src')).toBe('blob:generated');
+    // Whatever content type the server answered, the unsandboxed frame only ever gets a PDF.
+    expect(URL.createObjectURL.mock.calls[0][0].type).toBe('application/pdf');
+    // The sandboxed frame is never navigated to the blob.
+    expect(preview.getAttribute('src')).toBeNull();
+
+    await user.click(screen.getByText('preview'));
+    expect(screen.queryByTitle('PDF Preview')).not.toBeInTheDocument();
+    expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:generated');
+  });
+
   it('does not attach a late listing export to a reopened drawer', async () => {
     const user = userEvent.setup();
     mockReportService();

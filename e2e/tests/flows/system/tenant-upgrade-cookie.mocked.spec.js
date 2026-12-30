@@ -8,27 +8,19 @@ import { resolve } from 'node:path';
 import { installPlansMock, PRODUCTIVE_PLAN } from '../../helpers/plan-catalog-mock.js';
 
 /**
- * Tenant upgrade under the COOKIE session scheme (ETP-5443 follow-up).
+ * Tenant upgrade (`/upgrade`) under both session schemes.
  *
- * `tenant-upgrade.mocked.spec.js` exercises the shipped default — `login()`'s mocked
- * `GET /sws/go/session` deliberately omits `csrfToken` so `sessionCredentials`'s `mode: 'auto'`
- * resolves to `bearer` (see that file's own comment). That means it never actually proves the
- * `/upgrade` checkout works once a real backend has migrated the session to the `__Host-`
- * cookie: every write there goes through `apiFetch`, which reads the active scheme from
- * `sessionCredentials` and puts the CSRF proof in `X-Go-CSRF` — never in `Authorization` — only
- * under `mode: 'cookie'`.
+ * `sessionCredentials`'s `credentialMode` defaults to `auto`: it resolves to `cookie` when
+ * `GET /sws/go/session` answers with a `csrfToken`, and to `bearer` when it does not. `login()`'s
+ * mocked session omits `csrfToken` (bearer, the shipped default of the mocked suite);
+ * `declareCookieSession()` (see `../helpers/auth.js`) layers one on top.
  *
- * This file re-runs the same checkout surface with `declareCookieSession()` (see
- * `../helpers/auth.js`) layered on top of `login()`, so `GET /sws/go/session` answers with a
- * `csrfToken` and the whole page runs in `mode: 'cookie'` for real. It also does not seed
- * `sf_platform_token` — under the current cookie contract nothing reads that key any more (see
- * `tenant-upgrade.mocked.spec.js`'s own `seedPlatformToken` doc comment), so a spec asserting the
- * cookie path should prove it works with NO legacy key present at all, not just tolerate one.
- *
- * Bearer mode is still a supported mode of the SPA — `credentialMode` defaults to `auto` and
- * `setSessionCredentials` resolves to `bearer` whenever the session answers with no `csrfToken`
- * (see `sessionCredentials.js`'s own `resolveMode`) — so `tenant-upgrade.mocked.spec.js` stays a
- * legitimate, separate mode to cover, not a spec to delete or merge into this one.
+ * - Cookie scheme (the checkout and plan-chooser describes): every write goes through `apiFetch`,
+ *   which puts the CSRF proof in `X-Go-CSRF`, never in `Authorization`. These tests do not seed
+ *   `sf_platform_token`: under the cookie contract nothing reads that key, so the path must work
+ *   with no legacy key present at all.
+ * - Bearer scheme (the last describe, no `declareCookieSession()`): an account with no tenants
+ *   is offered free onboarding, with a leftover legacy `sf_platform_token` in the browser.
  */
 
 const CURRENT_ENV = {
@@ -38,6 +30,55 @@ const CURRENT_ENV = {
   adminUserName: 'admin',
   plan: 'free',
 };
+
+const PROVISIONING_STEPS = ['setup', 'client', 'organization', 'dataset', 'sequences', 'finalize'];
+
+/** Builds the NDJSON body the onboarding endpoint streams back. */
+function ndjsonBody() {
+  const lines = [];
+  for (const step of PROVISIONING_STEPS) {
+    lines.push(JSON.stringify({ type: 'progress', step, status: 'in_progress' }));
+    lines.push(JSON.stringify({ type: 'progress', step, status: 'done', ms: 10 }));
+  }
+  lines.push(JSON.stringify({ type: 'result', success: true, clientName: 'Acme Productive' }));
+  return `${lines.join('\n')}\n`;
+}
+
+/**
+ * Seeds a LEGACY key, on purpose, and expects it to change nothing.
+ *
+ * It used to be the account-level token `getPlatformToken()` read and handed to
+ * `buildAuthHeaders`, which puts whatever it receives into `X-Go-CSRF`. ETP-4576 —
+ * `purgeLegacyAuthStorage` deletes this key, so the value was always null and both checkout
+ * POSTs went out with no proof of intent while the environments GET beside them kept working
+ * (the browser attaches the session cookie itself and a read needs no proof). Both readers are
+ * gone: the whole flow authenticates with the `__Host-` session `login()` establishes, and
+ * `apiFetch` adds the proof on the writes. The seed stays so this file also covers the upgrade
+ * running against a browser that still has an entry left over from an older release.
+ */
+async function seedPlatformToken(page) {
+  await page.addInitScript(() => {
+    localStorage.setItem('sf_platform_token', 'e2e-platform-token');
+  });
+}
+
+/** Mocks the onboarding endpoint and records every request body, to assert that nothing was sent. */
+async function installOnboardingMock(page) {
+  const requests = [];
+  await page.route('**/sws/go/onboarding{/**,}**', async (route) => {
+    const request = route.request();
+    if (request.method() !== 'POST') return route.fallback();
+
+    requests.push(JSON.parse(request.postData() || '{}'));
+
+    return route.fulfill({
+      status: 200,
+      contentType: 'application/x-ndjson',
+      body: ndjsonBody(),
+    });
+  });
+  return requests;
+}
 
 async function installEnvironmentsMock(page, environments) {
   await page.route('**/sws/go/environments{/**,}**', async (route) => {
@@ -287,5 +328,30 @@ test.describe('Tenant upgrade — choosing among several catalog plans', () => {
     expect(requests).toHaveLength(1);
     expect(requests[0].body.planKey).toBe(YEARLY_PLAN.planKey);
     expect(JSON.stringify(requests[0].body)).not.toMatch(/priceId|displayPrice|490/i);
+  });
+});
+
+/**
+ * Bearer session: no `declareCookieSession()` here, so `login()`'s `GET /sws/go/session` has no
+ * `csrfToken` and the page runs in `mode: 'bearer'`. An account with no tenants must be sent to
+ * free onboarding, never to a checkout.
+ */
+test.describe('Tenant upgrade — an account with no tenants yet', () => {
+  test.beforeEach(async ({ page }) => {
+    await seedPlatformToken(page);
+    await login(page);
+    await installEnvironmentsMock(page, []);
+  });
+
+  test('offers free onboarding instead of a checkout', async ({ page }) => {
+    const requests = await installOnboardingMock(page);
+    await gotoUpgrade(page);
+
+    await expect(page.getByTestId('upgrade-first-tenant-free')).toBeVisible();
+    await expect(page.getByTestId('upgrade-checkout')).toHaveCount(0);
+
+    await page.getByTestId('upgrade-first-tenant-free-continue').click();
+    await expect(page).toHaveURL(/\/onboarding$/);
+    expect(requests).toHaveLength(0);
   });
 });
