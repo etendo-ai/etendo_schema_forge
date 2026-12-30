@@ -49,7 +49,7 @@ import RunStatusPill from './acct-process-monitor/RunStatusPill.jsx';
  * `capability` key is visual gating only. No feature flag since GA (ETP-6425).
  */
 
-/** A server wall-clock instant, or an em dash when the run has not reached that point yet. */
+/** An instant in the user's local time, or an em dash when the run has not reached that point yet. */
 function Timestamp({ value, locale, 'data-testid': dataTestId }) {
   const parsed = parseRunTimestamp(value);
   if (!parsed) {
