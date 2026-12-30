@@ -95,8 +95,8 @@ let splitAnswer;
 const LEDGER = {
   kind: 'rows',
   rows: [
-    { value: '700', dateacct: '2026-09-14T22:00:00.000Z', fact_acct_group_id: 'G1', groupbyname: 'Acme', amtacctdr: 0, amtacctcr: 1050 },
-    { value: '700', dateacct: '2026-10-01T22:00:00.000Z', fact_acct_group_id: 'G2', groupbyname: 'Beta', amtacctdr: 50, amtacctcr: 0 },
+    { value: '700', dateacct: '2026-09-15 00:00:00', fact_acct_group_id: 'G1', groupbyname: 'Acme', amtacctdr: 0, amtacctcr: 1050 },
+    { value: '700', dateacct: '2026-10-02 00:00:00', fact_acct_group_id: 'G2', groupbyname: 'Beta', amtacctdr: 50, amtacctcr: 0 },
   ],
   openingRows: [{ value: '700', openingtotal: -200 }],
 };
@@ -621,7 +621,7 @@ describe('DynamicReportView — drill-down (F9)', () => {
   it('the entry panel names the entry, its date and document, and totals debit and credit (ETP-6722 obs 3)', async () => {
     entryAnswer = {
       kind: 'rows',
-      rows: ENTRY.rows.map((r) => ({ ...r, entry_no: '1042', dateacct: '2026-09-14T22:00:00.000Z', documentno: 'INV-7' })),
+      rows: ENTRY.rows.map((r) => ({ ...r, entry_no: '1042', dateacct: '2026-09-15 00:00:00', documentno: 'INV-7' })),
     };
     await openLedger();
     fireEvent.click((await screen.findAllByTestId('DynamicDrillPanel__openEntry'))[0]);
@@ -2314,7 +2314,7 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
 
   describe('the ledger of an account', () => {
     const lines = (rowsOfLedger, opening) => ({ kind: 'rows', rows: rowsOfLedger, openingRows: [{ value: '213', openingtotal: opening }] });
-    const LINE = { value: '213', dateacct: '2026-09-14T22:00:00.000Z', fact_acct_group_id: 'G1', groupbyname: 'Acme', amtacctdr: 1500, amtacctcr: 0 };
+    const LINE = { value: '213', dateacct: '2026-09-15 00:00:00', fact_acct_group_id: 'G1', groupbyname: 'Acme', amtacctdr: 1500, amtacctcr: 0 };
 
     it('reads from Desde to Hasta with the opening entry, and its closing matches the amount clicked', async () => {
       ledgerAnswer = () => lines([LINE], -500); // -500 + 1500 = 1000 = the 213 amount

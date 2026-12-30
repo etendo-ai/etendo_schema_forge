@@ -72,7 +72,7 @@ export function entryParams(queryParams, factAcctGroupId) {
   return { acctSchemaId, orgId, factAcctGroupId };
 }
 
-/** The calendar day of a SQL `date` read through `/query` (ETP-6513: one definition, shared with the export). */
+/** The calendar day of a SQL date or timestamp read through `/query` (ETP-6513: one definition, shared with the export). */
 export { sqlDateDay };
 
 const num = (v) => Number(v) || 0;
