@@ -235858,7 +235858,7 @@
       ]
     },
     "d662d14030fac3baa877a952c407845b671ac76cf66c642a820067d5b864d82a": {
-      "checksum": "9312d08e9e0b124d1416c8e6e19a1d69068b2c02b127b51d6d276fb64956f47d",
+      "checksum": "aa974fbb1714b12181c4b88a4411347b2d94099efac6f8db99a50faab80c9a5b",
       "params": [
         "79FC23AB84F04384B4B7CCCADCDD2942"
       ],
@@ -236312,7 +236312,7 @@
           "callout_class": null,
           "columnname": "C_Costcenter_ID",
           "defaultvalue": null,
-          "displaylogic": "@ACCT_DIMENSION_DISPLAY@",
+          "displaylogic": null,
           "displaylogic_server": null,
           "displaylogicgrid": null,
           "entity_alias": null,

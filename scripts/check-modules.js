@@ -9,9 +9,9 @@
 //   --all-envs  the main checkout plus every environment under <main>/../.worktrees
 //
 // Policy (scripts/modules-policy.json, mirrored by the tables in README.md):
-//   base  — etendo_schema_forge, schema_forge_core, com.etendoerp.go: develop or main;
+//   base  — etendo_core, etendo_schema_forge, schema_forge_core, com.etendoerp.go: develop or main;
 //           feature/* cut from develop, hotfix/* cut from main.
-//   epic  — etendo_core + the modules "fixed on epic": the epic branch, or a feature/hotfix cut from it.
+//   epic  — the repos "fixed on epic" (today none): the epic branch, or a feature/hotfix cut from it.
 //   usual — modules outside the epic: same as base.
 //
 // "Cut from X" is judged by content, not by name: X's own commits (commits of X that no other base

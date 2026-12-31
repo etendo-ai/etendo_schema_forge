@@ -54,8 +54,8 @@ listed here. This skill carries what is specific to Etendo GO and to this machin
    The GO module carries `ETGO_SF_FIELD` rows that point at columns from other modules.
    If one of those modules is behind, `update.database` fails on a missing `AD_COLUMN`
    or smartbuild fails on a missing getter. The rule:
-   - **`etendo_core`** is the only repo still on the epic (today `epic/ETP-3504`): it is on
-     the epic branch, **pulled to its latest commit**, or on a branch cut from it.
+   - **`etendo_core`** is on `develop`, **pulled to its latest commit**, or on a
+     `feature/ETP-XXXX` cut from `origin/develop` (it left the epic on 2026-12-29).
    - **The modules that used to follow the epic** (`com.etendoerp.psd2.bank.integration`,
      `com.etendoerp.db.extended`, `com.etendoerp.go.localization.es.data`,
      `com.etendoerp.go.template`, `com.etendoerp.sif.general`, `com.etendoerp.verifactu`,

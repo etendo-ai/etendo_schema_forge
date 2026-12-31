@@ -109,7 +109,7 @@ Things to know:
 
 - Repos not named at creation are **frozen APFS copies** of the main checkout. Commit only in repos you named (`--module` / `--repo`).
 - Lifecycle commands (`up`, `stop`, `sync`, `export`, `./gradlew`) run **inside** the environment. Only `worktree` / `worktree rm` run from the main checkout.
-- Modules must match what `com.etendoerp.go` expects (`develop`, pulled to its latest commit; only `etendo_core` is still on `epic/ETP-3504`), otherwise `update.database` fails on a missing `AD_COLUMN`.
+- Modules must match what `com.etendoerp.go` expects (`develop`, pulled to its latest commit, `etendo_core` included), otherwise `update.database` fails on a missing `AD_COLUMN`.
 - Pushing NEO config (`sf-push-neo`) lives only in the environment's DB until `local-env export`.
 - The bundled PostgreSQL has **no pgvector**: vector search in the CommandPalette does not work there.
 - Skip the SPA for one run: `local-env up --skip-plugin=etendo-go`.
@@ -121,23 +121,25 @@ Full reference: [`docs/local-env-plugin.md`](docs/local-env-plugin.md) (plugin h
 
 #### 1. Etendo Core and modules
 
-Start from a working Etendo Core on the epic branch and verify it compiles and runs:
+Start from a working Etendo Core on `develop` and verify it compiles and runs:
 
 ```bash
 cd /path/to/etendo_core
-git checkout epic/ETP-3504
+git checkout develop
 ```
 
 **Branch model.** Two kinds of repos:
 
-1. **Base repos** (`etendo_schema_forge`, `schema_forge_core`, `com.etendoerp.go`): sit on `main` (= production) or `develop` (= experimental/staging). Work goes through `feature/ETP-XXXX` cut from `develop`.
-2. **Everything else** (`etendo_core` and all the module repos): `etendo_core` is still positioned on the epic `epic/ETP-3504` (ask the team if it moved) and is the only **"fixed on epic"** repo in the tables below. The module repos already moved to the usual `main`/`develop` model: the epic reached their `develop`, and they live under GitHub `etendo-ai`.
+1. **Base repos** (`etendo_core`, `etendo_schema_forge`, `schema_forge_core`, `com.etendoerp.go`): sit on `main` (= production) or `develop` (= experimental/staging). Work goes through `feature/ETP-XXXX` cut from `develop`.
+2. **Module repos**: same `main`/`develop` model. The epic `epic/ETP-3504` reached their `develop`, and they live under GitHub `etendo-ai`.
+
+No repo is **"fixed on epic"** today: `etendo_core`, the last one, moved to `develop` on 2026-12-29.
 
 #### Base repos
 
 | Repo (remote) | Target branch | Notes (as of 2026-10-21, after `git fetch`) |
 |---|---|---|
-| `etendo-ai/etendo_core` | — | **Not a base repo for now: fixed on epic** (see the module table below) |
+| `etendo-ai/etendo_core` | `main` / `develop` | epic has 0 commits ahead (2026-12-31); the full pipeline (`.github/workflows/full-pipeline.yml`) checks out `main` |
 | `etendo-ai/etendo_schema_forge` | `main` / `develop` | epic has 0 commits ahead: nothing is epic-only |
 | `etendo-ai/schema_forge_core` | `main` / `develop` | epic is 36 commits ahead of `develop` |
 | `etendo-ai/com.etendoerp.go` (in `modules/`) | `main` / `develop` | epic has 0 commits ahead; use `develop`, or `feature/ETP-XXXX` cut from `origin/develop` |
@@ -146,11 +148,10 @@ git checkout epic/ETP-3504
 
 #### Module repos
 
-Branch state of every module repo on the remote. **Fixed on epic** = the repo's work lives on `epic/ETP-3504` and does not go beyond it (yet); today that is only `etendo_core`. The epic modules reached `develop` and now follow the usual model (the "ahead" column says `0 (epic reached develop)` for them). "Ahead" = commits on the epic not in `develop`. "CI list" = where CI clones the module from source: `SF+GO` = `etendo_schema_forge/pipelines/extra-modules.txt` and the GO job's `jenkinsExtraModules.txt`; `GO` = only the latter. Anything not in those lists is resolved as a published JAR.
+Branch state of every module repo on the remote. **Fixed on epic** = the repo's work lives on `epic/ETP-3504` and does not go beyond it (yet); today there is none. The epic modules reached `develop` and now follow the usual model (the "ahead" column says `0 (epic reached develop)` for them). "Ahead" = commits on the epic not in `develop`. "CI list" = where CI clones the module from source: `SF+GO` = `etendo_schema_forge/pipelines/extra-modules.txt` and the GO job's `jenkinsExtraModules.txt`; `GO` = only the latter. Anything not in those lists is resolved as a published JAR.
 
 | Module | Remote | `main` | `develop` | Epic ahead of `develop` | CI list | Policy |
 |---|---|---|---|---|---|---|
-| `etendo_core` (Etendo Core) | GitHub etendo-ai | yes | yes | +118 (vs `main`: +124) | pipeline pin (`pipelines/Jenkinsfile`, `TODO: Remove this block`) | fixed on epic |
 | `com.etendoerp.sif.general` | GitHub etendo-ai | yes | yes | 0 (epic reached `develop`) | SF+GO | usual model (left the epic: its work is on `develop`) |
 | `com.smf.ticketbai` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | SF+GO | usual model (left the epic: its work is on `develop`) |
 | `com.etendoerp.verifactu` | GitHub etendo-ai | no | yes | 0 (epic reached `develop`) | SF+GO | usual model (left the epic: its work is on `develop`) |
@@ -184,13 +185,13 @@ Branch state of every module repo on the remote. **Fixed on epic** = the repo's 
 | `org.openbravo.module.remittance.template` | Bitbucket koodu_software | no (`master`) | yes (= `master`) | no epic | none | usual model; dependency of `org.openbravo.module.remittance` (`build.gradle`, 3.2.0), not modified by the epic, so CI resolves it as the published JAR even when the remittance module is built from source |
 | `com.etendoerp.automated.remittance` | GitHub etendo-ai | yes | yes (= `main`) | 0 (epic reached `develop`; historical, before that: epic cut at `d441d3b`, 3.2.0; ETP-6247 adding +1 once its PR merged) | GO | usual model (left the epic: its work is on `develop`), **checkout required**: ETP-6247 adds the public method `RemittanceProcessHookImpl.settleOnDueDate(Remittance)` (settles a processed remittance's payments on its due date) and the remittance type parameter `ETAR_SETTLE_ON_DUEDATE`. `com.etendoerp.go` calls that method from the remittance `markCollected` step (`RemittanceStatusAction`), so **GO does not compile against the published 3.2.0 JAR**: the method exists only on the module's `feature/ETP-6247` branch until its PR merges. CI must build the module from source (GO's `jenkinsExtraModules.txt` already lists it). *(Historical, before the epic reached `develop`: the PR targeted `epic/ETP-3504`, and CI cloned the PR branch when it existed, else the epic; the method was to land on the epic. Check `jenkinsExtraModules.txt` for the branch CI uses today.)* The checkout stays required until a version containing the method is published and `com.etendoerp.go`'s `build.gradle` floor `com.etendoerp:automated.remittance:[3.2.0,)` is raised to it. Its version is not bumped by ETP-6247; it is bumped when the module is published. Already a dependency because ETP-6148 references its `EM_Etar_*` columns from the `remittance` spec |
 
-Rule: **a "fixed on epic" repo (today only `etendo_core`) must be on the epic branch, pulled to its latest commit** (or on a branch cut from it); every module repo follows the usual model: `develop` (or `main`), pulled to its latest commit (or a `feature/*` / `hotfix/*` cut from the right base). If a module lags, `update.database` fails on a missing `AD_COLUMN` that an `ETGO_SF_FIELD` row references, or smartbuild fails on a missing getter. This table is a snapshot: when a repo's epic work merges into `develop`/`main`, it leaves the "fixed on epic" group (the 25 epic modules did, and now sit on `develop` under GitHub etendo-ai).
+Rule: **a "fixed on epic" repo (today none) must be on the epic branch, pulled to its latest commit** (or on a branch cut from it); every other repo follows the usual model: `develop` (or `main`), pulled to its latest commit (or a `feature/*` / `hotfix/*` cut from the right base). If a module lags, `update.database` fails on a missing `AD_COLUMN` that an `ETGO_SF_FIELD` row references, or smartbuild fails on a missing getter. This table is a snapshot: when a repo's epic work merges into `develop`/`main`, it leaves the "fixed on epic" group (the 25 epic modules did, and now sit on `develop` under GitHub etendo-ai).
 
 **Your own branches.** You will usually be on a `feature/*` or `hotfix/*` branch, not on the base branch itself. It must have been cut from the right base:
 
 | Repo kind | `feature/*` cut from | `hotfix/*` cut from |
 |---|---|---|
-| Fixed on epic (`etendo_core`) | `epic/ETP-3504` | `epic/ETP-3504` |
+| Fixed on epic (today none) | the epic | the epic |
 | Base repos and every module | `develop` | `main` |
 
 **Check everything with one command** (from this repo):
@@ -206,13 +207,13 @@ make check-modules ROOT=../../.worktrees/ETP-1234,../../.worktrees/ETP-5640   # 
 make check-modules ALL_ENVS=1                                            # main checkout + every ../.worktrees/*
 ```
 
-To move the base repos and the fixed-on-epic repos to their branch: `develop` for base repos and `epic/ETP-3504` for the fixed-on-epic repos (today only `etendo_core`) by default; usual modules are left alone, so they stay on whatever branch they are on (`develop` for the former epic modules). Repos with uncommitted changes are skipped, never stashed; no feature branch is created. Every repo is processed even if another one fails; the run ends with a report listing all failures in full.
+To move the base repos and the fixed-on-epic repos to their branch: `develop` for base repos and `epic/ETP-3504` for the fixed-on-epic repos (today none) by default; usual modules are left alone, so they stay on whatever branch they are on (`develop` for the former epic modules). Repos with uncommitted changes are skipped, never stashed; no feature branch is created. Every repo is processed even if another one fails; the run ends with a report listing all failures in full.
 
 ```bash
-make checkout-modules                              # checkout only (BASE_MOD=develop, EPIC_MOD=epic/ETP-3504, the latter applies to etendo_core)
+make checkout-modules                              # checkout only (BASE_MOD=develop; EPIC_MOD only applies to fixed-on-epic repos, today none)
 make checkout-modules PULL=1                       # checkout, then pull --ff-only
 make checkout-modules PULL=1 BASE_MOD=main         # base repos to main instead of develop
-make checkout-modules PULL=1 EPIC_MOD=epic/XYZ FETCH=0 ONLY=com.etendoerp.go
+make checkout-modules PULL=1 FETCH=0 ONLY=com.etendoerp.go
 ```
 
 `ROOT` is the Etendo root of the checkout to inspect (the directory that has `modules/`): the main checkout by default, or any local-env environment. Each root gets its own report. Inside an environment, repos that are real worktrees (`.git` file) are judged like the main checkout; repos that are **frozen copies** (own `.git` directory, made by `local-env worktree` for every repo you did not name) are reported with an extra note, because they never follow the main checkout.
@@ -292,7 +293,7 @@ for d in */; do d=${d%/}; [ -e "$d/.git" ] || continue; git -C "$d" fetch -q ori
     "$([ -n "$u" ] && git -C "$d" rev-list --count HEAD.."$u" || echo '?')"; done
 ```
 
-Only `etendo_core` is still on the epic; the module repos follow `develop`/`main`. If that changes again, a repo whose branch is `epic/*` in a healthy checkout is the source of truth. SWS must be configured from the Client window for the pipeline to reach the backend.
+`etendo_core` and the module repos follow `develop`/`main`. If that changes again, a repo whose branch is `epic/*` in a healthy checkout is the source of truth. SWS must be configured from the Client window for the pipeline to reach the backend.
 
 #### 2. Clone Schema Forge (and optionally the core)
 
@@ -343,7 +344,7 @@ ETENDO_SOURCE_DIR=../src
 ### Expected directory structure
 
 ```
-etendo_core/                     ← branch: epic/ETP-3504
+etendo_core/                     ← develop
 ├── modules/
 │   ├── com.etendoerp.go/        ← develop
 │   ├── com.etendoerp.go.template/   ← develop

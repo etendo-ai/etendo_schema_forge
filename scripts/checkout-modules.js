@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// checkout-modules.js — move every base repo and every "fixed on epic" repo (today only etendo_core) to its base branch.
+// checkout-modules.js — move every base repo and every "fixed on epic" repo (today none) to its base branch.
 //
 // Usage: node scripts/checkout-modules.js [--pull] [--no-fetch] [--base-mod=<branch>] [--epic-mod=<branch>]
 //                                         [--only=<name>[,<name>]] [--root=<path>]
@@ -12,8 +12,8 @@
 //   --root=<path>    another Etendo checkout or local-env environment (default: the main checkout)
 //
 // Target branch (scripts/modules-policy.json, mirrored by the README tables):
-//   base  — etendo_schema_forge, schema_forge_core, com.etendoerp.go: --base (develop)
-//   epic  — the repos fixed on epic (today only etendo_core; the modules moved to develop): --epic (epic/ETP-3504)
+//   base  — etendo_core, etendo_schema_forge, schema_forge_core, com.etendoerp.go: --base (develop)
+//   epic  — the repos fixed on epic (today none): --epic (epic/ETP-3504)
 //   usual — not touched.
 //
 // Per repo: SKIP when optional and not cloned, or when there are uncommitted changes (never stashed or
