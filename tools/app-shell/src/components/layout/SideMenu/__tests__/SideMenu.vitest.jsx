@@ -112,15 +112,6 @@ vi.mock('@/components/ui/tooltip.jsx', () => ({
   TooltipContent: ({ children }) => <span style={{ display: 'none' }}>{children}</span>,
 }));
 
-vi.mock('@/components/ui/popover.jsx', async () => {
-  const React = await import('react');
-  return {
-    Popover: ({ children }) => <>{children}</>,
-    PopoverTrigger: React.forwardRef(({ children, asChild }, ref) => <span ref={ref}>{children}</span>),
-    PopoverContent: ({ children }) => <div style={{ display: 'none' }}>{children}</div>,
-  };
-});
-
 vi.mock('@/components/ui/dropdown-menu.jsx', async () => {
   const React = await import('react');
   return {
@@ -878,6 +869,31 @@ describe('SideMenu', () => {
       expect(trigger).toBeInTheDocument();
       fireEvent.mouseLeave(trigger);
       vi.advanceTimersByTime(200);
+    });
+
+    it('a pointer click on a collapsed group icon keeps the hover-opened submenu open', async () => {
+      const user = userEvent.setup();
+      render(<SideMenu {...defaultProps} expanded={false} />);
+      const trigger = screen.getByLabelText('Sales');
+      await user.hover(trigger);
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      await user.click(trigger);
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
+      expect(screen.getByText('Sales Order')).toBeInTheDocument();
+    });
+
+    it('Enter and Space still toggle the collapsed group submenu', async () => {
+      const user = userEvent.setup();
+      render(<SideMenu {...defaultProps} expanded={false} />);
+      const trigger = screen.getByLabelText('Sales');
+      for (const key of ['{Enter}', ' ']) {
+        trigger.focus();
+        await user.keyboard(key);
+        expect(trigger).toHaveAttribute('aria-expanded', 'true');
+        trigger.focus();
+        await user.keyboard(key);
+        expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      }
     });
 
     it('a collapsed active group popover highlights only the active sub-item', () => {
