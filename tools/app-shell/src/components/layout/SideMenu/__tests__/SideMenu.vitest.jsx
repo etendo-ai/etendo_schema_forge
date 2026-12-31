@@ -880,6 +880,11 @@ describe('SideMenu', () => {
       await user.click(trigger);
       expect(trigger).toHaveAttribute('aria-expanded', 'true');
       expect(screen.getByText('Sales Order')).toBeInTheDocument();
+      // Closed with the pointer still on the icon: no new mouseenter, so the click itself must open it.
+      await user.keyboard('{Escape}');
+      expect(trigger).toHaveAttribute('aria-expanded', 'false');
+      await user.click(trigger);
+      expect(trigger).toHaveAttribute('aria-expanded', 'true');
     });
 
     it('Enter and Space still toggle the collapsed group submenu', async () => {

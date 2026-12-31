@@ -198,7 +198,7 @@ function CollapsedGroupPopover({
           onMouseLeave={scheduleClose}
           onClick={(event) => {
             // Hover already opened it: a pointer click must not toggle it closed. Keyboard clicks
-            // (detail 0) still toggle.
+            // and the walkthrough's `el.click()` (both detail 0) still toggle.
             if (event.detail === 0) return;
             event.preventDefault(); // skips Radix's own toggle
             cancelClose();
