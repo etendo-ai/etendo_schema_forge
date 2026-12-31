@@ -458,6 +458,16 @@ function createReportPool() {
 }
 
 /**
+ * ETP-6239 / ETP-6783: a bad `periods` keeps its message; any other render failure is a fixed code.
+ * follow-up: Use the shared report id and error helpers in the dev report plugin
+ */
+function renderErrorBody(e, ReportRendererError) {
+  if (e?.name === 'ReportPeriodsError') return { status: e.status, body: { error: e.message, code: e.code } };
+  if (e instanceof ReportRendererError) return { status: 502, body: { error: 'REPORT_RENDER_FAILED', code: 'REPORT_RENDER_FAILED' } };
+  return { status: 500, body: { error: 'RENDER_FAILED', code: 'RENDER_FAILED' } };
+}
+
+/**
  * ETP-6080: throws ReportAuthError(403) when the role cannot read the requested
  * org. Only SQL reports are checked (assertReportOrgAccess skips one whose SQL
  * never reads `__ORGID__`), so NEO and document reports open no pool at all.
@@ -871,8 +881,10 @@ export default function reportApiPlugin(options = {}) {
               }));
             } finally { await pool.end(); }
           } catch (e) {
+            // ETP-6783: a fixed code; the cause (SQL, DB message) stays in the log, as in the report server.
+            console.error('[report-api] selector:', e?.message);
             res.statusCode = 500;
-            res.end(JSON.stringify({ error: e.message }));
+            res.end(JSON.stringify({ error: 'SELECTOR_FAILED', code: 'SELECTOR_FAILED' }));
           }
           return;
         }
@@ -883,8 +895,9 @@ export default function reportApiPlugin(options = {}) {
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify(listReports()));
           } catch (e) {
+            console.error('[report-api] reports:', e?.message);
             res.statusCode = 500;
-            res.end(JSON.stringify({ error: e.message }));
+            res.end(JSON.stringify({ error: 'INTERNAL_ERROR', code: 'INTERNAL_ERROR' }));
           }
           return;
         }
@@ -947,6 +960,7 @@ export default function reportApiPlugin(options = {}) {
             sendPrintError(res, e);
             return;
           }
+          // `dynamicLabels` (ETP-6618): an interactive view's export names its filters as the panel does. Mirrors the report-server.
           const { format = 'html', limit, params: sentParams = {}, locale = 'en_US', dynamicLabels = false } = request;
           const params = resolveRenderParams(ARTIFACTS_DIR, reportId, sentParams);
 
@@ -1159,16 +1173,12 @@ export default function reportApiPlugin(options = {}) {
             const xlsxOptions = format === 'xlsx' && xlsxSheetOptionsFor ? xlsxSheetOptionsFor(contract, perFormatTemplatePath === templatePath ? perFormatTemplateFile : 'template.hbs') : null;
             res.end(xlsxOptions ? await applyXlsxSheetOptions(body, xlsxOptions) : format === 'csv' ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body);
           } catch (e) {
-            if (e instanceof ReportRendererError) {
-              res.statusCode = 502;
-              res.setHeader('Content-Type', 'application/json');
-              res.end(JSON.stringify({ error: 'REPORT_RENDER_FAILED', code: 'REPORT_RENDER_FAILED' }));
-              return;
-            }
-            // ETP-6239: a bad `periods` value is the caller's, not a server failure.
-            res.statusCode = e?.name === 'ReportPeriodsError' ? e.status : 500;
+            // ETP-6239 / ETP-6783: a bad `periods` is the caller's; anything else is a fixed code (cause in the log).
+            if (e?.name !== 'ReportPeriodsError') console.error('[report-api] render:', e?.message);
+            const { status, body: errorBody } = renderErrorBody(e, ReportRendererError);
+            res.statusCode = status;
             res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(e?.name === 'ReportPeriodsError' ? { error: e.message, code: e.code } : { error: e.message }));
+            res.end(JSON.stringify(errorBody));
           }
           return;
         }

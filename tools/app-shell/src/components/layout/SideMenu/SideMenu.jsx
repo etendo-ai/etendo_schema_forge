@@ -196,6 +196,14 @@ function CollapsedGroupPopover({
           data-testid={`menu-group-${group.replace(/\s+/g, '-').toLowerCase()}`}
           onMouseEnter={() => { cancelClose(); setOpen(true); }}
           onMouseLeave={scheduleClose}
+          onClick={(event) => {
+            // Hover already opened it: a pointer click must not toggle it closed. Keyboard clicks
+            // and the walkthrough's `el.click()` (both detail 0) still toggle.
+            if (event.detail === 0) return;
+            event.preventDefault(); // skips Radix's own toggle
+            cancelClose();
+            setOpen(true);
+          }}
           className={cn(
             'flex h-10 w-10 items-center justify-center rounded-lg transition-colors',
             isGroupActive

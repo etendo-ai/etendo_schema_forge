@@ -1,12 +1,12 @@
 {
-  "_comment": "Source of truth for scripts/check-modules.js. Keep in sync with the 'Base repos' and 'Module repos' tables in README.md (CLAUDE.md requires updating both when a module is added or changes kind). Only etendo_core is still fixed on the epic; the modules whose epic work reached develop are 'usual' (develop/main).",
+  "_comment": "Source of truth for scripts/check-modules.js. Keep in sync with the 'Base repos' and 'Module repos' tables in README.md (CLAUDE.md requires updating both when a module is added or changes kind). No repo is fixed on the epic today; the modules whose epic work reached develop are 'usual' (develop/main).",
   "epic": "epic/ETP-3504",
   "repos": [
     { "name": "etendo_schema_forge", "kind": "base", "location": "self", "remote": "etendo-ai/etendo_schema_forge" },
     { "name": "schema_forge_core", "kind": "base", "location": "root", "envDir": "SCHEMA_FORGE_CORE", "remote": "etendo-ai/schema_forge_core", "optional": true },
     { "name": "com.etendoerp.go", "kind": "base", "location": "modules", "remote": "etendo-ai/com.etendoerp.go" },
 
-    { "name": "etendo_core", "kind": "epic", "location": "etendo-root", "remote": "etendo-ai/etendo_core" },
+    { "name": "etendo_core", "kind": "base", "location": "etendo-root", "remote": "etendo-ai/etendo_core" },
 
     { "name": "com.etendoerp.sif.general", "kind": "usual", "location": "modules", "remote": "etendo-ai/com.etendoerp.sif.general" },
     { "name": "com.smf.ticketbai", "kind": "usual", "location": "modules", "remote": "etendo-ai/com.smf.ticketbai" },
