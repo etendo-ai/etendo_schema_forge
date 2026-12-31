@@ -658,7 +658,7 @@ lives in `flowSchema.js` as `DEFAULT_NAV_PATH_SPEED_MS`.
 |---|---|
 | `sidebar-expand` | Opens the collapsed side menu. Only present while collapsed → use `optional: true`. |
 | `sidebar-collapse` | Collapses the open side menu. |
-| `menu-group-<group>` | A section header. `<group>` is the menu group name, spaces → dashes, lowercased (`People` → `menu-group-people`). Toggles — pair with `skipIf`. Present in **both** menu states: expanded it is the inline group header, collapsed it is the icon button that opens the group as a hover popover. It used to exist only when expanded, which made a `menu-group-*` hop work purely by accident — the preceding `sidebar-expand` hop had already expanded the menu. |
+| `menu-group-<group>` | A section header. `<group>` is the menu group name, spaces → dashes, lowercased (`People` → `menu-group-people`). Toggles — pair with `skipIf`. Present in **both** menu states: expanded it is the inline group header, collapsed it is the icon button that opens the group as a hover popover (there the runner's synthetic click toggles it, but a real mouse or touch click only opens it, ETP-6993). It used to exist only when expanded, which made a `menu-group-*` hop work purely by accident — the preceding `sidebar-expand` hop had already expanded the menu. |
 | `menu-item-<slug>` | A window entry. `<slug>` is the item's slug, else its name with spaces → dashes, lowercased. |
 
 Group names come from `tools/app-shell/src/menu.json`; check there rather than
