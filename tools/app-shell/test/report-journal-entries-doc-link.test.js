@@ -558,6 +558,8 @@ describe('report-journal-entries — entry-number fragment parity guard (ETP-651
     const fragment = SQL.slice(SQL.indexOf(BEGIN), SQL.indexOf(END));
     assert.match(fragment, /entry_years AS/);
     assert.match(fragment, /entry_numbers AS MATERIALIZED/);
-    assert.match(fragment, /ROW_NUMBER\(\) OVER \(PARTITION BY k\.c_acctschema_id, k\.c_year_id ORDER BY k\.dateacct, k\.fact_acct_group_id\)/);
+    // COLLATE "C" on the DISTINCT and on the numbering order: byte-wise sorts keep the entry numbering fast.
+    assert.match(fragment, /SELECT DISTINCT fa\.fact_acct_group_id COLLATE "C" AS fact_acct_group_id, fa\.dateacct/);
+    assert.match(fragment, /ROW_NUMBER\(\) OVER \(PARTITION BY k\.c_acctschema_id, k\.c_year_id ORDER BY k\.dateacct, k\.fact_acct_group_id COLLATE "C"\)/);
   });
 });

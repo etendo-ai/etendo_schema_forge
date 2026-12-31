@@ -21,7 +21,8 @@ function deferredRequest() {
 }
 
 const flushDebounce = () => act(async () => { vi.advanceTimersByTime(QUERY_DEBOUNCE_MS); });
-const render = (params, opts) => renderHook(({ p }) => useReportQuery('profit-loss', p, { locale: 'es_ES', ...opts }), { initialProps: { p: params } });
+// `o`: options that change between renders, on top of the fixed `opts`.
+const render = (params, opts) => renderHook(({ p, o }) => useReportQuery('profit-loss', p, { locale: 'es_ES', ...opts, ...o }), { initialProps: { p: params } });
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -299,6 +300,46 @@ describe('useReportQuery - kept answers (cache) and refresh', () => {
     await go(at(2));
     await go(at(1));
     expect(apiFetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  describe('fold', () => {
+    const sentBody = (i) => JSON.parse(apiFetchMock.mock.calls[i][1].body);
+    const switchFold = async (hook, fold) => {
+      hook.rerender({ p: READY, o: { fold } });
+      await flushDebounce();
+    };
+
+    it('sends fold: true in the body only when asked', async () => {
+      answerByProduct();
+      const { go } = await start(at(1));
+      expect(sentBody(0)).not.toHaveProperty('fold');
+      render(READY, { fold: true });
+      await flushDebounce();
+      expect(sentBody(1)).toEqual({ params: READY, locale: 'es_ES', fold: true });
+      await go(at(2));
+      expect(sentBody(2)).not.toHaveProperty('fold');
+    });
+
+    it('a rows answer to a fold request is complete: unfolding sends nothing', async () => {
+      apiFetchMock.mockResolvedValue(json({ kind: 'rows', rows: ['all'] }));
+      const hook = await start(READY, { fold: true });
+      expect(sentBody(0).fold).toBe(true);
+      await switchFold(hook, false);
+      expect(apiFetchMock).toHaveBeenCalledTimes(1);
+      expect(hook.result.current.data.rows).toEqual(['all']);
+    });
+
+    it('an entries answer is not complete: unfolding asks once, and folding again shows the full answer', async () => {
+      apiFetchMock.mockResolvedValueOnce(json({ kind: 'entries', entries: [{ key: 'G1|2026-02-10' }] }))
+        .mockResolvedValue(json({ kind: 'rows', rows: ['full'] }));
+      const hook = await start(READY, { fold: true });
+      await switchFold(hook, false);
+      expect(apiFetchMock).toHaveBeenCalledTimes(2);
+      expect(sentBody(1)).not.toHaveProperty('fold');
+      await switchFold(hook, true);
+      expect(apiFetchMock).toHaveBeenCalledTimes(2);
+      expect(hook.result.current.data).toEqual({ kind: 'rows', rows: ['full'] });
+    });
   });
 
   describe('narrow', () => {

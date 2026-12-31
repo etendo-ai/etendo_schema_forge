@@ -1091,6 +1091,18 @@ describe('DynamicReportView — period columns (ETP-6239)', () => {
       await waitFor(() => expect(screen.queryByTestId('DynamicReportView__hiddenNote')).toBeNull());
     });
 
+    it('a cut compared period alone gets the *, its title and the note (ETP-6995)', async () => {
+      await renderPeriods(); // no bucket is flagged partial, but November is read to the 3rd
+      await toMonths();
+      expect(screen.queryByTestId('DynamicReportView__partialNote')).toBeNull();
+      choose('DynamicReportPanel__compare', 'previous');
+      await waitFor(() => expect(screen.getByTestId('DynamicReportView__partialNote')).toBeInTheDocument());
+      const starred = screen.getAllByTestId('DynamicReportTable__comparedLabel').filter((el) => el.textContent.includes('*'));
+      expect(starred.map((el) => el.textContent)).toEqual(['(oct 26*)']);
+      expect(starred[0]).toHaveAttribute('title', 'dynamicReportPartialPeriods');
+      expect(groupLabels().some((l) => l.endsWith('*'))).toBe(false);
+    });
+
     it('the partial note and the * show only when a bucket is partial', async () => {
       queryAnswer = (params) => periodAnswer(params, { partialIdx: params.columns === 'month' ? 5 : undefined });
       renderView();

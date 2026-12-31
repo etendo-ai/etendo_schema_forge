@@ -79,21 +79,80 @@ describe('columnModel', () => {
   it('says what Comparado is compared against: the compared month / quarter, or the range for the Total', () => {
     expect(model().map((g) => g.comparedLabel)).toEqual(['', '', '', '']);
     // Same period last year: the same month, a year back. The total group names the compared dates.
-    expect(model({ mode: 'sly' }).map((g) => g.comparedLabel)).toEqual(['jul 25', 'ago 25', expect.stringMatching(/^sept? 25$/), '15/07/2025 – 30/09/2025']);
+    expect(model({ mode: 'sly' }).map((g) => g.comparedLabel)).toEqual(['jul 25*', 'ago 25', expect.stringMatching(/^sept? 25$/), '15/07/2025 – 30/09/2025']);
     // Previous period: the previous calendar month; the total, the single D3 range.
-    expect(model({ mode: 'prev' }).map((g) => g.comparedLabel)).toEqual(['jun 26', 'jul 26', 'ago 26', '15/06/2026 – 31/08/2026']);
-    expect(model({ mode: 'sly', locale: 'en_US' }).map((g) => g.comparedLabel).slice(0, 2)).toEqual(['Jul 25', 'Aug 25']);
+    expect(model({ mode: 'prev' }).map((g) => g.comparedLabel)).toEqual(['jun 26*', 'jul 26', 'ago 26', '15/06/2026 – 31/08/2026']);
+    expect(model({ mode: 'sly', locale: 'en_US' }).map((g) => g.comparedLabel).slice(0, 2)).toEqual(['Jul 25*', 'Aug 25']);
   });
 
   it('labels a compared quarter with the quarter prefix, and the Total mode with the compared dates', () => {
     const quarters = { periods: buckets('quarter'), grain: 'quarter' };
-    expect(model({ ...quarters, mode: 'sly' })[0].comparedLabel).toBe('T3 25');
-    expect(model({ ...quarters, mode: 'prev' })[0].comparedLabel).toBe('T2 26');
-    expect(model({ ...quarters, mode: 'prev', locale: 'en_US', quarterPrefix: 'Q' })[0].comparedLabel).toBe('Q2 26');
+    expect(model({ ...quarters, mode: 'sly' })[0].comparedLabel).toBe('T3 25*');
+    expect(model({ ...quarters, mode: 'prev' })[0].comparedLabel).toBe('T2 26*');
+    expect(model({ ...quarters, mode: 'prev', locale: 'en_US', quarterPrefix: 'Q' })[0].comparedLabel).toBe('Q2 26*');
     const total = model({ periods: buckets('total'), grain: 'total', mode: 'prev', locale: 'en_US' });
     // Previous period in Total mode: the same number of days (77), ending the day before the range; en-US dates, as the chip.
     expect(total[0].comparedLabel).toBe('04/28/2026 – 07/14/2026');
     expect(model({ periods: buckets('total'), grain: 'total', mode: 'sly' })[0].comparedLabel).toBe('15/07/2025 – 30/09/2025');
+  });
+
+  // ETP-6995: the "*" follows what the COMPARED range covers, not the current column's flag.
+  describe('the compared period is marked when it is cut', () => {
+    const firstOf = (dateFrom, dateTo, grain, mode, rules = null) => {
+      const periods = periodBuckets({ dateFrom, dateTo }, grain, { rules }).buckets;
+      const [g] = columnModel({ periods, grain, mode, locale: 'es_ES', quarterPrefix: 'T', totalLabel: 'T', rules }).slice(-2);
+      return [g.partial, g.comparedPartial, g.comparedLabel.endsWith('*')];
+    };
+    const CUT = [true, true, true];
+    const ONLY_CURRENT = [true, false, false];
+
+    it.each([
+      ['month', 'sly', '2026-12-01', '2026-12-28', CUT],
+      ['month', 'prev', '2026-12-01', '2026-12-28', CUT],
+      ['quarter', 'sly', '2026-10-01', '2026-12-28', CUT],
+      ['quarter', 'prev', '2026-10-01', '2026-12-28', CUT],
+      ['month', 'sly', '2026-03-01', '2026-03-30', CUT],
+      ['month', 'prev', '2026-03-01', '2026-03-30', ONLY_CURRENT], // reads all of February
+      ['quarter', 'sly', '2026-10-01', '2026-12-30', CUT],
+      ['quarter', 'prev', '2026-10-01', '2026-12-30', ONLY_CURRENT], // reads all of Q3
+      ['month', 'sly', '2026-07-15', '2026-07-31', CUT],
+      ['month', 'prev', '2026-07-15', '2026-07-31', CUT],
+      ['quarter', 'sly', '2026-08-01', '2026-09-30', CUT],
+      ['quarter', 'prev', '2026-08-01', '2026-09-30', CUT],
+      ['month', 'prev', '2026-03-28', '2026-03-30', CUT], // compared with 28/02 alone: still a P&L, not a balance
+    ])('%s %s %s..%s', (grain, mode, dateFrom, dateTo, expected) => {
+      expect(firstOf(dateFrom, dateTo, grain, mode)).toEqual(expected);
+    });
+
+    const rules = {
+      modes: { sly: 'sameDateLastYear', prev: 'previousFiscalYearClose' },
+      years: [{ startDate: '2025-04-06', endDate: '2026-04-05' }, { startDate: '2026-04-06', endDate: '2027-04-05' }],
+    };
+
+    it('a balance at a date: the one-day range of a month end is whole, a mid-month fiscal close is not', () => {
+      expect(firstOf('2026-05-01', '2026-05-31', 'month', 'sly', rules)).toEqual([false, false, false]);
+      expect(firstOf('2026-05-01', '2026-05-31', 'month', 'prev', rules)).toEqual([false, true, true]);
+      expect(firstOf('2026-07-01', '2026-09-30', 'quarter', 'sly', rules)).toEqual([false, false, false]);
+    });
+
+    // A balance at a date reads the same day wherever its bucket starts.
+    it.each([['month', 'sly'], ['month', 'prev'], ['quarter', 'sly'], ['quarter', 'prev']])('a balance starting mid-%s (%s) stars no compared label', (grain, mode) => {
+      const calendar = { ...rules, years: [{ startDate: '2025-01-01', endDate: '2025-12-31' }, { startDate: '2026-01-01', endDate: '2026-12-31' }] };
+      const periods = periodBuckets({ dateFrom: '2026-07-15', dateTo: '2026-09-30' }, grain, { rules: calendar }).buckets;
+      const groups = columnModel({ periods, grain, mode, locale: 'es_ES', quarterPrefix: 'T', totalLabel: 'T', rules: calendar }).slice(0, -1);
+      expect(groups[0].partial).toBe(true);
+      expect(groups.map((g) => [g.comparedPartial, g.comparedLabel.includes('*')])).toEqual(groups.map(() => [false, false]));
+    });
+
+    it('a balance with a mid-month close and a cut Hasta is still marked', () => {
+      expect(firstOf('2026-05-01', '2026-05-20', 'month', 'prev', rules)).toEqual([true, true, true]);
+      expect(firstOf('2026-05-01', '2026-05-20', 'month', 'sly', rules)).toEqual([true, true, true]);
+    });
+
+    it('the range and Total mode are never marked', () => {
+      const all = [...model({ mode: 'prev' }).slice(-1), ...model({ periods: buckets('total'), grain: 'total', mode: 'prev' })];
+      expect(all.map((g) => [g.comparedPartial, g.comparedLabel.includes('*')])).toEqual([[false, false], [false, false]]);
+    });
   });
 
   it('the last N buckets for screen and PDF, every bucket for export', () => {

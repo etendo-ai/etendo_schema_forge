@@ -566,7 +566,7 @@ describe('report-trial-balance — period columns, PDF (ETP-6293)', () => {
 
   it('a comparison adds Comparado with the compared label, Var. and Var. % to each period', () => {
     const html = renderPeriods('template.hbs', { mode: 'sly' });
-    assert.match(html, /Comparado<span class="cmp-against">ene 25</);
+    assert.match(html, /Comparado<span class="cmp-against">ene 25\*</);
     assert.match(html, /Comparado<span class="cmp-against">feb 25</);
     assert.match(html, /50,50/);
   });
@@ -613,7 +613,7 @@ describe('report-trial-balance — period columns, Excel and CSV (ETP-6293)', ()
 
   it('Excel: a comparison names the compared period in the header', () => {
     const heads = [...renderPeriods('template-excel.hbs', { mode: 'sly' }).matchAll(/<th>([^<]*)/g)].map((m) => m[1]);
-    assert.ok(heads.includes('ene 26 Comparado (ene 25)'), heads.join('|'));
+    assert.ok(heads.includes('ene 26 Comparado (ene 25*)'), heads.join('|'));
   });
 
   it('CSV: header, row and total row per period', () => {
@@ -623,7 +623,7 @@ describe('report-trial-balance — period columns, Excel and CSV (ETP-6293)', ()
 
   it('CSV: a comparison adds Comparado (period), Var. and Var. % per period', () => {
     const header = renderPeriods('template-csv.hbs', { mode: 'sly' }).split('\n')[0];
-    assert.match(header, /^Nº Cuenta;Nombre;Nivel;ene 26;ene 26 Comparado \(ene 25\);ene 26 Var\.;ene 26 Var\. %;feb 26;/);
+    assert.match(header, /^Nº Cuenta;Nombre;Nivel;ene 26;ene 26 Comparado \(ene 25\*\);ene 26 Var\.;ene 26 Var\. %;feb 26;/);
   });
 });
 

@@ -1,7 +1,8 @@
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicJournalView.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicReportPanel.jsx
 // @covers tools/app-shell/src/components/reports/dynamic/DynamicDrillPanel.jsx
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { toJournalEntries } from '@etendo-ai/schema-forge-cli/src/report-grouping.js';
 import { clearSessionIdentity } from '@/lib/sessionIdentity.js';
 
 // Mocks follow DynamicReportView.vitest.jsx: the request boundary (useApiFetch), i18n and the picker/date stubs.
@@ -410,5 +411,136 @@ describe('DynamicJournalView — whole-entry balance and partial note', () => {
     renderView();
     await loaded();
     expect(screen.queryByTestId('DynamicJournalView__partialNote')).toBeNull();
+  });
+});
+
+describe('DynamicJournalView — folded list (journals over 20,000 rows)', () => {
+  // G1 comes on two days: two entries that share the group id.
+  const FOLD_ROWS = [
+    ...ROWS,
+    L('G1', '2026-04-01', 3, {}, 7, 0, ['600', 'Compras']),
+    L('G1', '2026-04-01', 3, {}, 0, 7, ['400', 'Proveedores']),
+  ];
+  const fold = (list) => ({ kind: 'entries', entries: toJournalEntries(list).map(({ lines, ...entry }) => entry) });
+  /** Answers the list folded when asked to, and the lines of a group or the whole journal as rows. */
+  const foldedRoute = (url, init) => {
+    if (!url.endsWith('/report-journal-entries/query')) return route(url, init);
+    const { params, fold: folded } = JSON.parse(init.body);
+    const id = params.factAcctGroupId;
+    if (id) return Promise.resolve(json({ kind: 'rows', rows: rows.filter((r) => r.fact_acct_group_id === id) }));
+    return Promise.resolve(json(folded ? fold(rows) : { kind: 'rows', rows }));
+  };
+  /** Holds the next journal request matching `match` until the returned function answers it. */
+  const holdRequest = (match) => {
+    let answer;
+    apiFetchMock.mockImplementation((url, init) => (url.endsWith('/report-journal-entries/query') && match(JSON.parse(init.body))
+      ? new Promise((resolve) => { answer = resolve; })
+      : foldedRoute(url, init)));
+    return (response) => act(async () => { answer(response); });
+  };
+  const sent = () => apiFetchMock.mock.calls.filter(([u]) => u === '/api/reports/report-journal-entries/query').map(([, i]) => JSON.parse(i.body));
+  const lineRequests = () => sent().filter((b) => b.params.factAcctGroupId);
+  const lines = () => screen.queryAllByTestId('DynamicJournalView__line');
+  const toggle = (i) => fireEvent.click(screen.getAllByTestId('DynamicJournalView__toggle')[i]);
+  /** Longer than the query debounce, so "no request" means none is coming. */
+  const settle = () => act(() => new Promise((resolve) => { setTimeout(resolve, 400); }));
+  const renderFolded = async () => {
+    rows = FOLD_ROWS;
+    apiFetchMock.mockImplementation(foldedRoute);
+    renderView();
+    await loaded();
+    expect(sent()[0].fold).toBe(true); // otherwise the mock answered rows and nothing below is about folding
+  };
+
+  it('asks for the folded list, also after a filter change', async () => {
+    renderView();
+    await loaded();
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+    await waitFor(() => expect(sent().at(-1).params.bPartnerId).toBe('B1'));
+    expect(sent().map((b) => b.fold)).toEqual(sent().map(() => true));
+  });
+
+  it('shows entries, totals, warning, search and grouping as with rows, with no line request', async () => {
+    await renderFolded();
+    expect(entryKeys()).toEqual(['G1|2026-02-10', 'G2|2026-03-05', 'G1|2026-04-01']);
+    expect(screen.getAllByTestId('DynamicJournalView__entry')[0]).toHaveTextContent('Factura de Venta F-1AcmeAlquiler');
+    expect(screen.getByTestId('DynamicJournalView__totalDebit')).toHaveTextContent('157,00');
+    expect(screen.getByTestId('DynamicJournalView__totalCredit')).toHaveTextContent('147,00');
+    expect(screen.getByTestId('DynamicJournalView__totals')).toHaveTextContent('journalEntryCount:3');
+    expect(screen.getByTestId('DynamicJournalView__unbalancedWarning')).toHaveTextContent('journalUnbalancedWarningOne');
+    fireEvent.change(screen.getByTestId('DynamicJournalView__search'), { target: { value: 'beta' } });
+    expect(entryKeys()).toEqual(['G2|2026-03-05']);
+    fireEvent.change(screen.getByTestId('DynamicJournalView__search'), { target: { value: '' } });
+    fireEvent.change(screen.getByTestId('DynamicReportPanel__groupBy'), { target: { value: 'month' } });
+    expect(screen.getAllByTestId('DynamicJournalView__group')).toHaveLength(3);
+    await settle();
+    expect(lines()).toHaveLength(0);
+    expect(lineRequests()).toHaveLength(0);
+  });
+
+  it('opening an entry asks for its lines with the current params and shows only those of its day', async () => {
+    await renderFolded();
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__bPartnerId'));
+    await waitFor(() => expect(sent().at(-1).params.bPartnerId).toBe('B1'));
+    await loaded();
+    const listParams = sent().at(-1).params;
+    toggle(0);
+    await waitFor(() => expect(lines()).toHaveLength(2));
+    expect(lines()[0]).toHaveTextContent('430');
+    expect(lines()[1]).toHaveTextContent('700');
+    await settle();
+    expect(lineRequests()).toHaveLength(1);
+    expect(lineRequests()[0].params).toEqual({ ...listParams, factAcctGroupId: 'G1' });
+  });
+
+  it('"expand all" asks once for the whole journal; "collapse all" asks nothing', async () => {
+    await renderFolded();
+    const before = sent().length;
+    const answer = holdRequest((body) => !body.fold);
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__expandAll'));
+    await settle();
+    expect(sent()).toHaveLength(before + 1);
+    expect(sent().at(-1)).not.toHaveProperty('fold');
+    expect(lineRequests()).toHaveLength(0);
+    await answer(json({ kind: 'rows', rows: FOLD_ROWS }));
+    expect(lines()).toHaveLength(6);
+    fireEvent.click(screen.getByTestId('DynamicReportPanel__collapseAll'));
+    await settle();
+    expect(lines()).toHaveLength(0);
+    expect(sent()).toHaveLength(before + 1);
+  });
+
+  it('shows the line request loading and then failing inside the table, keeping the list', async () => {
+    await renderFolded();
+    const answer = holdRequest((body) => body.params.factAcctGroupId);
+    toggle(0);
+    const table = within(screen.getByTestId('DynamicJournalView__table'));
+    expect(await table.findByTestId('DynamicDrillPanel__loading')).toBeInTheDocument();
+    await waitFor(() => expect(lineRequests()).toHaveLength(1));
+    await answer(json({ error: 'boom' }, { ok: false, status: 500 }));
+    expect(table.getByTestId('DynamicDrillPanel__error')).toBeInTheDocument();
+    expect(entryKeys()).toHaveLength(3);
+  });
+
+  it('refresh with an entry open asks for the list and then for its lines again', async () => {
+    await renderFolded();
+    toggle(0);
+    await waitFor(() => expect(lines()).toHaveLength(2));
+    const before = sent().length;
+    fireEvent.click(screen.getByTestId('DynamicReportView__refresh'));
+    await waitFor(() => expect(sent()).toHaveLength(before + 2));
+    expect(sent().slice(before).map((b) => b.params.factAcctGroupId)).toEqual([undefined, 'G1']);
+    await waitFor(() => expect(lines()).toHaveLength(2));
+  });
+
+  it('exports the open entry keys as with rows, without fold', async () => {
+    await renderFolded();
+    toggle(0);
+    fireEvent.click(screen.getByTestId('DynamicReportView__export-pdf'));
+    await waitFor(() => expect(apiFetchMock.mock.calls.some(([u]) => u.endsWith('/render'))).toBe(true));
+    const body = JSON.parse(apiFetchMock.mock.calls.find(([u]) => u.endsWith('/render'))[1].body);
+    expect(body.params.expandedEntries).toBe('G1|2026-02-10');
+    expect(body).not.toHaveProperty('fold');
+    expect(body.params).not.toHaveProperty('fold');
   });
 });
