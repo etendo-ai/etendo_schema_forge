@@ -123,8 +123,26 @@ describe('report-journal-entries — dc_priority CASE expression (ETP-5376)', ()
     const clause = SQL.slice(idx + 'ORDER BY'.length).trim();
     const columns = clause.split(',').map((c) => c.trim());
 
-    assert.deepEqual(columns, ['dateacct', 'fact_acct_group_id', 'dc_priority', 'min_seqno'],
-      'expected the final ORDER BY to be dateacct, fact_acct_group_id, dc_priority, min_seqno — in that order');
+    // COLLATE "C": byte-wise sort of the entry ids, the linguistic default collation makes this sort slow.
+    assert.deepEqual(columns, ['dateacct', 'fact_acct_group_id COLLATE "C"', 'dc_priority', 'min_seqno'],
+      'expected the final ORDER BY to be dateacct, fact_acct_group_id COLLATE "C", dc_priority, min_seqno — in that order');
+  });
+
+  it('selects and groups the je CTE entry ids byte-wise', () => {
+    // COLLATE "C" keeps the entry grouping fast; SELECT and GROUP BY must carry it together.
+    const je = SQL.slice(0, SQL.indexOf('/* entry-number:begin */'));
+    assert.match(je, /fa\.fact_acct_group_id COLLATE "C" AS fact_acct_group_id/);
+    assert.match(je, /GROUP BY fa\.fact_acct_group_id COLLATE "C", fa\.dateacct, fa\.c_acctschema_id, fa\.acctvalue/);
+  });
+
+  it('partitions the entry_partial windows byte-wise', () => {
+    // COLLATE "C" keeps the window sorts fast.
+    const partitions = findAllOccurrences(SQL, 'PARTITION BY je.fact_acct_group_id');
+    assert.ok(partitions.length >= 2, 'expected the debit and credit entry_partial windows');
+    for (const idx of partitions) {
+      assert.ok(SQL.startsWith('PARTITION BY je.fact_acct_group_id COLLATE "C",', idx),
+        `window at ${idx} must partition by je.fact_acct_group_id COLLATE "C"`);
+    }
   });
 });
 
@@ -139,7 +157,14 @@ describe('report-journal-entries — whole-entry balance CTE', () => {
   it('sums fact_acct filtered only by client and group id', () => {
     assert.match(cte, /SUM\(fa\.amtacctdr\) AS full_dr/);
     assert.match(cte, /SUM\(fa\.amtacctcr\) AS full_cr/);
-    assert.match(cte, /FROM fact_acct fa WHERE fa\.ad_client_id IN \('__CLIENT_ID__'\) AND fa\.fact_acct_group_id IN \(SELECT je\.fact_acct_group_id FROM je\)/);
+    // COLLATE "default" in the IN: je ids carry "C", and without it PostgreSQL cannot use the fact_acct_group index.
+    assert.match(cte, /FROM fact_acct fa WHERE fa\.ad_client_id IN \('__CLIENT_ID__'\) AND fa\.fact_acct_group_id IN \(SELECT je\.fact_acct_group_id COLLATE "default" FROM je\)/);
+  });
+
+  it('selects and groups its entry ids byte-wise', () => {
+    // COLLATE "C" keeps the grouping fast; only the index lookup stays on the default collation.
+    assert.match(cte, /SELECT fa\.fact_acct_group_id COLLATE "C" AS fact_acct_group_id,/);
+    assert.match(cte, /GROUP BY fa\.fact_acct_group_id COLLATE "C"/);
   });
 
   it('carries none of the line, org or schema filter placeholders', () => {

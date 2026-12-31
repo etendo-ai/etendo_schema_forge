@@ -28,6 +28,9 @@ const CACHE_MAX_ROWS = 40000;
 /** Rows of an answer: every top-level array (`rows`, `openingRows`, the aging report's `data`...). */
 const sizeOf = (data) => Object.values(data ?? {}).reduce((n, v) => n + (Array.isArray(v) ? v.length : 0), 0);
 
+/** Where an answer without lines (`entries`, ETP-6932) is kept, apart from the full one for the same params. */
+const foldedKey = (key) => `${key}|fold`;
+
 /** The answers of one open report, the least recently used first. */
 function createAnswerCache() {
   const entries = new Map(); // key -> { scope, params, data, asOf, size }
@@ -48,10 +51,12 @@ function createAnswerCache() {
       }
     },
     /** The answer kept for `key`, or one `narrow` can cut down to `params`; null = ask the server. */
-    find(key, { scope, params, narrow }) {
-      const exact = entries.get(key);
-      if (exact) {
-        use(key, exact);
+    find(key, { scope, params, narrow, fold }) {
+      // The full answer first: it also serves a folded request.
+      const exactKey = [key, fold && foldedKey(key)].find((k) => k && entries.has(k));
+      if (exactKey) {
+        const exact = entries.get(exactKey);
+        use(exactKey, exact);
         return exact;
       }
       if (!narrow) return null;
@@ -90,12 +95,15 @@ function createAnswerCache() {
  * one that covers the new params (`narrowReport.js`), or return null. Only for a view that offers `refresh`: the data is
  * as old as `asOf` says.
  *
+ * ETP-6932: `fold` accepts a long journal without its lines: `{ kind: 'entries', entries }` instead of `rows`. Only the
+ * server decides when. An answer with `rows` is complete, so turning `fold` off then sends nothing.
+ *
  * Returns `{ data, asOf, loading, error, errorCode, settled, refresh, refreshes }`: `asOf` is when the data shown was
  * answered (ms), `refresh()` drops what is kept and asks again, `refreshes` counts those calls; `error` is a displayable message (a network failure
  * carries its own translated one), `errorCode` the class (`network`, `org_access_denied`, `http_500`),
  * `settled` a counter that moves once per answered request (success or failure), never on abort.
  */
-export function useReportQuery(reportId, params, { locale, limit, enabled = true, required = REQUIRED_QUERY_PARAMS, debounceMs = QUERY_DEBOUNCE_MS, endpoint = null, cache = false, narrow = null } = {}) {
+export function useReportQuery(reportId, params, { locale, limit, enabled = true, required = REQUIRED_QUERY_PARAMS, debounceMs = QUERY_DEBOUNCE_MS, endpoint = null, cache = false, narrow = null, fold = false } = {}) {
   const apiFetch = useApiFetch('');
   // Read when the request fires, like the params: a view rebuilds the object on every render.
   const endpointRef = useRef(endpoint);
@@ -125,7 +133,7 @@ export function useReportQuery(reportId, params, { locale, limit, enabled = true
     const scope = JSON.stringify([reportId, endpointUrl, locale, limit]);
     const key = `${scope}|${paramsKey}`;
     const sent = paramsRef.current;
-    const kept = cache ? answers.find(key, { scope, params: sent, narrow: narrowRef.current }) : null;
+    const kept = cache ? answers.find(key, { scope, params: sent, narrow: narrowRef.current, fold }) : null;
     if (kept) {
       setState((s) => ({ data: kept.data, asOf: kept.asOf, loading: false, error: null, errorCode: null, settled: s.settled + 1 }));
       return undefined;
@@ -138,7 +146,7 @@ export function useReportQuery(reportId, params, { locale, limit, enabled = true
         const res = await apiFetch(target?.url ?? `/api/reports/${reportId}/query`, {
           method: 'POST',
           baseUrl: target?.baseUrl ?? '',
-          body: JSON.stringify(target?.body ? target.body(paramsRef.current, { locale, limit }) : { params: paramsRef.current, locale, limit }),
+          body: JSON.stringify(target?.body ? target.body(paramsRef.current, { locale, limit }) : { params: paramsRef.current, locale, limit, ...(fold && { fold }) }),
           signal: controller.signal,
         });
         const body = await res.json().catch(() => null);
@@ -149,7 +157,7 @@ export function useReportQuery(reportId, params, { locale, limit, enabled = true
         }
         const data = target?.select ? target.select(body) : body;
         const asOf = Date.now();
-        if (cache) answers.put(key, { scope, params: sent, data, asOf });
+        if (cache) answers.put(data?.entries ? foldedKey(key) : key, { scope, params: sent, data, asOf });
         setState((s) => ({ data, asOf, loading: false, error: null, errorCode: null, settled: s.settled + 1 }));
       } catch (err) {
         if (controller.signal.aborted || err?.name === 'AbortError') return;
@@ -166,7 +174,7 @@ export function useReportQuery(reportId, params, { locale, limit, enabled = true
       clearTimeout(timer);
       controller.abort();
     };
-  }, [apiFetch, reportId, paramsKey, locale, limit, canRun, debounceMs, endpointUrl, cache, answers, refreshes]);
+  }, [apiFetch, reportId, paramsKey, locale, limit, canRun, debounceMs, endpointUrl, cache, fold, answers, refreshes]);
 
   return { ...state, refresh, refreshes };
 }

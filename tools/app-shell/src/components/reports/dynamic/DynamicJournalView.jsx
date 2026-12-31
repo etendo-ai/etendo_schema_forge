@@ -14,9 +14,9 @@ import {
 } from '@etendo-ai/schema-forge-cli/src/report-grouping.js';
 import { docTypeLabel } from '@etendo-ai/schema-forge-cli/src/report-i18n.js';
 import DynamicReportPanel from './DynamicReportPanel.jsx';
-import DynamicDrillPanel from './DynamicDrillPanel.jsx';
+import DynamicDrillPanel, { Status } from './DynamicDrillPanel.jsx';
 import DynamicReportLayout from './DynamicReportLayout.jsx';
-import { LEDGER_REPORT_ID } from './drillDown.js';
+import { ENTRY_REPORT_ID, LEDGER_REPORT_ID } from './drillDown.js';
 import { narrowJournal } from './narrowReport.js';
 import { useReportQuery } from './useReportQuery.js';
 import { useReportLayout } from './useReportLayout.js';
@@ -69,8 +69,42 @@ function journalChips({ state, ui, label, fmt, orgName, multiOrg, pickers, lists
   ].filter(Boolean);
 }
 
+function LineRows({ lines }) {
+  return lines.map((line, i) => (
+    <tr key={`${line.account_no}-${i}`} className="border-b border-border/20 text-muted-foreground" data-testid="DynamicJournalView__line">
+      <td className={cell} />
+      <td className={cell} />
+      <td className={cell} colSpan={2}>{line.account_no}</td>
+      <td className={cell} colSpan={2}>{line.account_name}</td>
+      <td className={num}>{Number(line.amtacctdr) ? amount(line.amtacctdr) : ''}</td>
+      <td className={num}>{Number(line.amtacctcr) ? amount(line.amtacctcr) : ''}</td>
+    </tr>
+  ));
+}
+
+/** ETP-6932: the lines of an open entry whose list came without them. `query` is the list's: `{ params, locale, loading, enabled }`. */
+function FetchedLines({ entry, query }) {
+  const { data, loading, error, errorCode } = useReportQuery(ENTRY_REPORT_ID, { ...query.params, factAcctGroupId: entry.factAcctGroupId }, { locale: query.locale, enabled: query.enabled, debounceMs: 0 });
+  // One group id can hold several days, each its own entry.
+  const lines = toJournalEntries(data?.rows ?? []).find((e) => e.key === entry.key)?.lines ?? [];
+  const waiting = loading || query.loading;
+  return (
+    <>
+      <LineRows lines={lines} data-testid="LineRows__journal" />
+      {(error || (!lines.length && (waiting || data))) && (
+        <tr>
+          <td className={cell} />
+          <td className={cell} colSpan={7}>
+            <Status loading={waiting} error={error} errorCode={errorCode} empty={!lines.length} data-testid="Status__journal" />
+          </td>
+        </tr>
+      )}
+    </>
+  );
+}
+
 /** One entry: its header row (caret, number, date, document, contact, description, totals) and, open, its lines. */
-function EntryRows({ entry, open, onToggle, onOpenEntry, dateText, ui }) {
+function EntryRows({ entry, open, onToggle, onOpenEntry, dateText, linesQuery, ui }) {
   const no = entry.entryNo ?? '';
   const Caret = open ? CaretDownIcon : CaretRightIcon;
   return (
@@ -114,22 +148,15 @@ function EntryRows({ entry, open, onToggle, onOpenEntry, dateText, ui }) {
         <td className={num}>{amount(entry.debit)}</td>
         <td className={num}>{amount(entry.credit)}</td>
       </tr>
-      {open && entry.lines.map((line, i) => (
-        <tr key={`${entry.key}-${i}`} className="border-b border-border/20 text-muted-foreground" data-testid="DynamicJournalView__line">
-          <td className={cell} />
-          <td className={cell} />
-          <td className={cell} colSpan={2}>{line.account_no}</td>
-          <td className={cell} colSpan={2}>{line.account_name}</td>
-          <td className={num}>{Number(line.amtacctdr) ? amount(line.amtacctdr) : ''}</td>
-          <td className={num}>{Number(line.amtacctcr) ? amount(line.amtacctcr) : ''}</td>
-        </tr>
-      ))}
+      {open && (entry.lines
+        ? <LineRows lines={entry.lines} data-testid="LineRows__journal" />
+        : <FetchedLines entry={entry} query={linesQuery} data-testid="FetchedLines__journal" />)}
     </>
   );
 }
 
 /** The entry list: group rows with subtotals, the entries up to `limit`, and the period totals. */
-function JournalTable({ groups, by, groupLabelOf, limit, fold, onToggle, onOpenEntry, dateText, totals, ui }) {
+function JournalTable({ groups, by, groupLabelOf, limit, fold, onToggle, onOpenEntry, dateText, linesQuery, totals, ui }) {
   let left = limit;
   return (
     <table className="w-full text-sm" data-testid="DynamicJournalView__table">
@@ -149,6 +176,7 @@ function JournalTable({ groups, by, groupLabelOf, limit, fold, onToggle, onOpenE
                   onToggle={onToggle}
                   onOpenEntry={onOpenEntry}
                   dateText={dateText}
+                  linesQuery={linesQuery}
                   ui={ui}
                   data-testid="EntryRows__journal" />
               ))}
@@ -234,7 +262,11 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
     // eslint-disable-next-line react-hooks/exhaustive-deps -- the filter values are listed as `filterValues`
   }), [defaults.acctSchemaId, state.orgId, state.dateFrom, state.dateTo, hasRange, filterValues]);
 
-  const { data: queried, loading, error, errorCode, settled, asOf, refresh } = useReportQuery(report.id, queryParams, { locale, cache: true, narrow: narrowJournal });
+  const [fold, setFold] = useState(() => ({ base: JOURNAL_EXPAND_NONE, flipped: new Set() }));
+  const allOpen = fold.base === JOURNAL_EXPAND_ALL;
+  // A long list comes without its lines (ETP-6932): an open entry asks for its own, "expand all" for the whole answer.
+  const { data: queried, loading, error, errorCode, settled, asOf, refresh } = useReportQuery(report.id, queryParams, { locale, cache: true, narrow: narrowJournal, fold: !allOpen });
+  const linesQuery = { params: queryParams, locale, loading, enabled: !loading && !allOpen };
   const reversed = Boolean(state.dateFrom && state.dateTo && state.dateFrom > state.dateTo);
   const data = reversed ? null : queried;
   const telemetry = useReportTelemetry(report.id, { source, paramsKey: JSON.stringify(queryParams), settled, errorCode });
@@ -244,10 +276,9 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
   // On screen only (no request): the search, the order and the open entries.
   const [text, setText] = useState('');
   const [sort, setSort] = useState('date:asc');
-  const [fold, setFold] = useState(() => ({ base: JOURNAL_EXPAND_NONE, flipped: new Set() }));
   const [limit, setLimit] = useState(PAGE);
   // The document type as printed (`docTypeLabel`), so the search matches what the row shows.
-  const all = useMemo(() => toJournalEntries(data?.rows ?? []).map((e) => ({ ...e, documentType: docTypeLabel(e.docBaseType, e.isReturn, e.documentType, locale) })), [data, locale]);
+  const all = useMemo(() => (data?.entries ?? toJournalEntries(data?.rows ?? [])).map((e) => ({ ...e, documentType: docTypeLabel(e.docBaseType, e.isReturn, e.documentType, locale) })), [data, locale]);
   const listed = useMemo(() => {
     const [by, dir] = sort.split(':');
     return sortJournalEntries(searchJournalEntries(all, text, amount), by, dir);
@@ -397,6 +428,7 @@ export default function DynamicJournalView({ report, onBack, selectedOrgId, role
             onToggle={toggleEntry}
             onOpenEntry={openEntry}
             dateText={dateText}
+            linesQuery={linesQuery}
             totals={totals}
             ui={ui}
             data-testid="JournalTable__journal" />
