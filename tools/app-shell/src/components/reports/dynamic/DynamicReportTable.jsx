@@ -234,7 +234,7 @@ export default function DynamicReportTable({ rows, groups, mode, expanded, onTog
                 <th key={`${g.pos}-${a.field}-${c}`} scope="col" className={cn(th, 'text-right whitespace-nowrap', i === 0 && 'border-l border-border-subtle')}>
                   {subLabels[c]}{c === 'compared' && g.comparedLabel ? ' ' : ''}
                   {c === 'compared' && g.comparedLabel && (
-                    <span className="block text-xs font-normal" data-testid="DynamicReportTable__comparedLabel">({g.comparedLabel})</span>
+                    <span className="block text-xs font-normal" title={g.comparedPartial ? ui('dynamicReportPartialPeriods') : undefined} data-testid="DynamicReportTable__comparedLabel">({g.comparedLabel})</span>
                   )}
                 </th>
               ))))}

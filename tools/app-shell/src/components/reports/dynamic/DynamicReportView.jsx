@@ -290,7 +290,7 @@ export default function DynamicReportView({ report, onBack, selectedOrgId, roleO
   const reference = compare && tableGroups === groups ? groups.find((g) => g.pos === 0)?.compared : null;
   const referenceLabel = compare && !reference ? (atDate.compareOptions ?? COMPARISONS.map(([value, key]) => [value, ui(key)])).find(([value]) => value === state.compare)?.[1] : null;
   const hiddenCount = answered.hiddenCount + modeHiddenCount(answered.periods, answered.grain, mode);
-  const hasPartial = tableGroups.some((g) => g.partial);
+  const hasPartial = tableGroups.some((g) => g.partial || g.comparedPartial);
 
   // Folding: a base (the level, expand all, collapse all) plus the rows the user flipped since,
   // applied to every result, so rows a new filter brings in follow the base.

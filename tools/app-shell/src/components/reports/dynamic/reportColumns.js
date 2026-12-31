@@ -1,6 +1,6 @@
-import { formatCalendarDate, formatCalendarMonthShort, formatCalendarQuarterShort } from '@/lib/dateOnly.js';
+import { formatCalendarDate, formatCalendarMonthShort, formatCalendarQuarterShort, parseCalendarDate, todayCalendarISO } from '@/lib/dateOnly.js';
 import { buildPeriodValues, EXPORT_MAX_BUCKETS, SCREEN_PERIODS } from '@etendo-ai/schema-forge-cli/src/report-periods.js';
-import { comparedRanges, serializePeriods } from './dynamicDates.js';
+import { bucketStart, comparedRanges, serializePeriods } from './dynamicDates.js';
 
 /**
  * ETP-6239 — the columns of the interactive report: one group per period (bucket 0, the range,
@@ -68,36 +68,48 @@ export function amountKinds(amountColumn, mode, compareMovements = false) {
 /**
  * The column groups of a result. `periods` are the answer's (`{idx, dateFrom, dateTo, partial}`),
  * `grain` the `columns` the answer was asked with. Each group: `pos` (its index in `row.cells`),
- * `label` (short, `*` when partial), `partial`, `current` (its range), `compared` (the range the
- * comparison reads, null without one), `comparedLabel` (what Comparado is compared against: the
- * compared month / quarter's short label, or for the Total group and Total mode the compared
- * range's dates; '' without a comparison) and `columns` (the sub-columns it shows).
+ * `label` (short, `*` when partial), `partial`, `comparedPartial` (the compared month / quarter is
+ * not whole), `current` (its range), `compared` (the range the comparison reads, null without one),
+ * `comparedLabel` (what Comparado is compared against: the compared month / quarter's short label,
+ * `*` when partial, or for the Total group and Total mode the compared range's dates; '' without a
+ * comparison) and `columns` (the sub-columns it shows).
  * With `amountColumns` (the contract's, ETP-6084) each group also carries `amounts`: `{ field, labelKey, columns }` per amount
  * column, and `columns` is their sub-columns in order. Without it a group has the single amount column of the P&L.
  */
 export function columnModel({ periods, grain, mode, locale, quarterPrefix, totalLabel, amountColumns = null, compareMovements = false, rules = null }) {
   const lang = (locale || 'en_US').replace('_', '-');
   const short = (p) => (grain === 'quarter' ? formatCalendarQuarterShort(p.dateFrom, quarterPrefix) : formatCalendarMonthShort(p.dateFrom, lang));
-  const comparedLabelOf = (p, compared) => {
+  // ETP-6995: the compared range ends before its month (quarter) does, or the bucket starts inside one. A balance at
+  // a date (`rules`) ignores where the bucket starts. Not `compared.from`: that balance compares a single day.
+  const comparedPartialOf = (p, compared) => {
+    if (!compared || grain === 'total' || p.idx === 0) return false;
+    const after = parseCalendarDate(compared.to);
+    after.setDate(after.getDate() + 1);
+    const days = rules ? [todayCalendarISO(after)] : [p.dateFrom, todayCalendarISO(after)];
+    return days.some((day) => bucketStart(day, grain) !== day);
+  };
+  const comparedLabelOf = (p, compared, partial) => {
     if (!compared) return '';
     if (grain === 'total' || p.idx === 0) {
       // A balance at a date compares a single day (ETP-6083): one date, not "d – d".
       return compared.from === compared.to ? formatCalendarDate(compared.to, lang) : `${formatCalendarDate(compared.from, lang)} – ${formatCalendarDate(compared.to, lang)}`;
     }
-    return short({ dateFrom: compared.from });
+    return `${short({ dateFrom: compared.from })}${partial ? '*' : ''}`;
   };
   const groups = (periods || []).map((p, pos) => {
     const partialMark = p.partial ? '*' : '';
     const label = p.idx === 0 ? totalLabel : `${short(p)}${partialMark}`;
     const compared = mode === 'none' ? null : comparedRanges(p, grain, rules)[mode];
+    const comparedPartial = comparedPartialOf(p, compared);
     const amounts = amountColumns?.map((a) => ({ field: a.field, labelKey: a.labelKey, columns: amountKinds(a, mode, compareMovements) }));
     return {
       pos,
       label,
       partial: Boolean(p.partial),
       current: { from: p.dateFrom, to: p.dateTo },
+      comparedPartial,
       compared,
-      comparedLabel: comparedLabelOf(p, compared),
+      comparedLabel: comparedLabelOf(p, compared, comparedPartial),
       amounts,
       columns: amounts ? amounts.flatMap((a) => a.columns) : plainColumns(mode),
     };

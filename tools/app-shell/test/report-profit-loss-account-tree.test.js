@@ -1140,8 +1140,8 @@ describe('profit-loss exports — readable layout (ETP-6722)', () => {
     const meta = { ...META_BASE, labels: LABELS.en_US, params: {}, notes };
     const html = hb.compile(readFileSync(resolve(ARTIFACT_DIR, 'template-excel.hbs'), 'utf8'))({ meta, rows: ROWS });
     const note = LABELS.en_US.periodPartial;
-    assert.match(html, /<tr><td><\/td><\/tr><tr><td>\* Month or quarter incomplete within the chosen range\.<\/td><\/tr>\s*<\/tbody>/);
-    assert.doesNotMatch(renderExcel({ compareTo: false }), /Month or quarter incomplete/);
+    assert.match(html, /<tr><td><\/td><\/tr><tr><td>\* Incomplete month or quarter\.<\/td><\/tr>\s*<\/tbody>/);
+    assert.doesNotMatch(renderExcel({ compareTo: false }), /Incomplete month or quarter/);
     const built = buildJsreportHelpersString(HELPERS_CODE);
     const names = [...built.matchAll(/^function\s+(\w+)\s*\(/gm)].map((m) => m[1]);
     const helpers = new Function(`${built}\nreturn { ${names.join(', ')} };`)();
