@@ -27725,7 +27725,7 @@
     "dynamicReportQuarterPrefix": "Q",
     "dynamicReportHiddenPeriods": "{count} earlier periods are not shown. Excel and CSV include every period.",
     "dynamicReportHiddenPeriodsOne": "{count} earlier period is not shown. Excel and CSV include every period.",
-    "dynamicReportPartialPeriods": "* Month or quarter incomplete within the chosen range.",
+    "dynamicReportPartialPeriods": "* Incomplete month or quarter.",
     "dynamicReportExportTooLong": "Excel and CSV take up to 24 months or 8 quarters. Shorten the period to export them.",
     "dynamicReportHidePanel": "Hide filters panel",
     "dynamicReportShowPanel": "Show filters panel",
