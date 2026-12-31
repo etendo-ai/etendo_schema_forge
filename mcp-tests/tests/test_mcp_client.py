@@ -167,6 +167,22 @@ class DescribeServerTest(unittest.TestCase):
         self.assertEqual(out["catalogue"]["toolCount"], 2)
 
 
+class CallToolErrorTest(unittest.TestCase):
+    def _error(self, text):
+        async def answer(_name, _args):
+            return SimpleNamespace(isError=True, content=[SimpleNamespace(type="text", text=text)])
+
+        with self.assertRaises(mcp_client.VerificationError) as caught:
+            asyncio.run(mcp_client.call_tool(SimpleNamespace(call_tool=answer), "create_contact", {}))
+        return caught.exception
+
+    def test_a_vendor_quota_told_in_the_error_text_reads_as_a_429(self):
+        throttled = self._error("Rate limited by upstream API, please retry later")
+        self.assertEqual(getattr(throttled, "status_code", None), 429)
+        # An ordinary refusal that mentions a rate is not throttling.
+        self.assertIsNone(getattr(self._error("exchange rate is required"), "status_code", None))
+
+
 class RowsAtTest(unittest.TestCase):
     """`expectEffect.rowsAt` (ETP-5848): rows under a key the list shapes do not cover."""
 

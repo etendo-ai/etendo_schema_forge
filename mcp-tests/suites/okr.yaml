@@ -2136,7 +2136,8 @@ probes:
 
   # Q4 feature (ETP-5840): a foreign-currency document takes the exchange rate of the conversion range
   # in force on its reference date. The expected rate is read from the same range the server uses
-  # (EUR -> USD in the seed), so the check holds whatever rate the environment carries.
+  # (EUR -> USD, the one that covers today: there is one per synced day), so the check holds
+  # whatever rate the environment carries.
   - id: f-foreign-currency-invoice
     category: flow
     mode: write
@@ -2146,7 +2147,10 @@ probes:
         setup:
           - *customer
           - tool: etendo_list
-            args: { spec: conversion-rates, filters: { currency: "102", toCurrency: "100" }, fields: [multipleRateBy] }
+            args: { spec: conversion-rates,
+                    filters: { currency: "102", toCurrency: "100",
+                               validFromDate: { lte: "{{today}}" }, validToDate: { gte: "{{today}}" } },
+                    fields: [multipleRateBy] }
             saveAs: rate
         expectEffect:
           tool: etendo_list
