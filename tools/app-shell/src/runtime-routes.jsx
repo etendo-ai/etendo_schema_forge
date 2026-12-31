@@ -1,4 +1,5 @@
-import { Suspense, lazy } from 'react';
+import { Suspense } from 'react';
+import { lazyWithPreloadRecovery } from '@/lib/lazyWithPreloadRecovery.js';
 import { Navigate } from 'react-router-dom';
 import { LogoutRoute } from '@etendo-ai/app-shell-core/auth';
 import { useLogout } from './auth/useLogout.js';
@@ -21,25 +22,25 @@ import ArtifactViewerPage from './pages/ArtifactViewerPage.jsx';
 import { useSupportSession } from './hooks/useSupportSession.js';
 import { isSupportRestrictedRoute } from './lib/supportSession.js';
 
-const OnboardingPage = lazy(() => import('./pages/OnboardingPage.jsx'));
-const SmartScanPage = lazy(() => import('./pages/SmartScanPage.jsx'));
-const OAuth2ClientsPage = lazy(() => import('./pages/OAuth2ClientsPage.jsx'));
-const ApiKeysPage = lazy(() => import('./pages/ApiKeysPage.jsx'));
-const DocumentTemplatesPage = lazy(() => import('./pages/DocumentTemplatesPage.jsx'));
-const RolesOverviewPage = lazy(() => import('./pages/RolesOverviewPage.jsx'));
-const AcctProcessMonitorPage = lazy(() => import('./pages/AcctProcessMonitorPage.jsx'));
-const AuthorizePage = lazy(() => import('./pages/AuthorizePage.jsx'));
-const AppStorePage = lazy(() => import('./pages/AppStorePage.jsx'));
-const UpgradePage = lazy(() => import('./pages/UpgradePage.jsx'));
-const AccountSettingsPage = lazy(() => import('./pages/AccountSettingsPage.jsx'));
-const MyCompaniesPage = lazy(() => import('./pages/MyCompaniesPage.jsx'));
-const InviteAcceptancePage = lazy(() => import('./pages/InviteAcceptancePage.jsx'));
+const OnboardingPage = lazyWithPreloadRecovery(() => import('./pages/OnboardingPage.jsx'));
+const SmartScanPage = lazyWithPreloadRecovery(() => import('./pages/SmartScanPage.jsx'));
+const OAuth2ClientsPage = lazyWithPreloadRecovery(() => import('./pages/OAuth2ClientsPage.jsx'));
+const ApiKeysPage = lazyWithPreloadRecovery(() => import('./pages/ApiKeysPage.jsx'));
+const DocumentTemplatesPage = lazyWithPreloadRecovery(() => import('./pages/DocumentTemplatesPage.jsx'));
+const RolesOverviewPage = lazyWithPreloadRecovery(() => import('./pages/RolesOverviewPage.jsx'));
+const AcctProcessMonitorPage = lazyWithPreloadRecovery(() => import('./pages/AcctProcessMonitorPage.jsx'));
+const AuthorizePage = lazyWithPreloadRecovery(() => import('./pages/AuthorizePage.jsx'));
+const AppStorePage = lazyWithPreloadRecovery(() => import('./pages/AppStorePage.jsx'));
+const UpgradePage = lazyWithPreloadRecovery(() => import('./pages/UpgradePage.jsx'));
+const AccountSettingsPage = lazyWithPreloadRecovery(() => import('./pages/AccountSettingsPage.jsx'));
+const MyCompaniesPage = lazyWithPreloadRecovery(() => import('./pages/MyCompaniesPage.jsx'));
+const InviteAcceptancePage = lazyWithPreloadRecovery(() => import('./pages/InviteAcceptancePage.jsx'));
 const DevLifecyclePage = import.meta.env.DEV
-  ? lazy(() => import('./pages/DevLifecyclePage.jsx')) : null;
-const CustomFieldsSettingsPage = lazy(() => import('./pages/CustomFieldsSettingsPage.jsx'));
-const PortalPage = lazy(() => import('./pages/PortalPage.jsx'));
-const PortalDecisionPage = lazy(() => import('./pages/PortalDecisionPage.jsx'));
-const SupportAccessPage = lazy(() => import('./pages/SupportAccessPage.jsx'));
+  ? lazyWithPreloadRecovery(() => import('./pages/DevLifecyclePage.jsx')) : null;
+const CustomFieldsSettingsPage = lazyWithPreloadRecovery(() => import('./pages/CustomFieldsSettingsPage.jsx'));
+const PortalPage = lazyWithPreloadRecovery(() => import('./pages/PortalPage.jsx'));
+const PortalDecisionPage = lazyWithPreloadRecovery(() => import('./pages/PortalDecisionPage.jsx'));
+const SupportAccessPage = lazyWithPreloadRecovery(() => import('./pages/SupportAccessPage.jsx'));
 
 const LOADING_FALLBACK = <div className="p-8 text-muted-foreground">Loading...</div>;
 

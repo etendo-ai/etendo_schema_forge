@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { Suspense, useState, useCallback, useEffect, useMemo, useRef } from 'react';
+import { lazyWithPreloadRecovery } from '@/lib/lazyWithPreloadRecovery.js';
 import { toast } from 'sonner';
 import { useAuthOptional } from '@etendo-ai/app-shell-core/auth';
 import {
@@ -20,7 +21,7 @@ import { useApiFetch } from '@/auth/useApiFetch.js';
 
 // ETP-5598 — loaded on demand: the modal is imported by every list (ListView), and
 // react-pdf/pdfjs is only needed once a PDF blob is actually previewed.
-const PdfViewer = lazy(() => import('@/windows/custom/shared/PdfViewer.jsx'));
+const PdfViewer = lazyWithPreloadRecovery(() => import('@/windows/custom/shared/PdfViewer.jsx'));
 
 // ETP-4226 — default send policy: editable To/CC recipients everywhere unless
 // the window's `decisions.json → window.sendDocument` override says otherwise.

@@ -1,4 +1,5 @@
-import { useEffect, useRef, useState, lazy, Suspense } from 'react';
+import { useEffect, useRef, useState, Suspense } from 'react';
+import { lazyWithPreloadRecovery } from '@/lib/lazyWithPreloadRecovery.js';
 import { useNavigate } from 'react-router-dom';
 import {
   UploadSimpleIcon,
@@ -8,7 +9,7 @@ import {
   XIcon,
 } from '@phosphor-icons/react';
 
-const LazyUploadedFileViewer = lazy(() => import('@/windows/custom/shared/UploadedFileViewer.jsx'));
+const LazyUploadedFileViewer = lazyWithPreloadRecovery(() => import('@/windows/custom/shared/UploadedFileViewer.jsx'));
 import { useUI } from '@/i18n';
 import { useCopilot } from '@/components/CopilotContext';
 import { getOcrDocType } from './ocrDocTypes';
