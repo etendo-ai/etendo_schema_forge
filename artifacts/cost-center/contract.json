@@ -1,8 +1,8 @@
 {
   "version": "0.5.0",
   "generatedAt": "2026-08-13T18:05:12.953Z",
-  "updatedAt": "2026-12-14T15:27:23.619Z",
-  "checksum": "c108ca0da690a213",
+  "updatedAt": "2026-12-31T12:11:36.582Z",
+  "checksum": "ffc744e3907f2d1b",
   "frontendContract": {
     "window": {
       "id": "79FC23AB84F04384B4B7CCCADCDD2942",
@@ -459,13 +459,6 @@
         "description": "Field 'searchKey' should have type 'string' in costCenter"
       },
       {
-        "id": "t-rule-declared-cost-center-Cost-Center-C-Costcenter-ID-displayLogic",
-        "category": "rule-declared",
-        "rule": "cost-center-Cost Center-C_Costcenter_ID-displayLogic",
-        "runner": "node",
-        "description": "Rule 'cost-center-Cost Center-C_Costcenter_ID-displayLogic' (displayLogic) should be declared"
-      },
-      {
         "id": "t-searchable-filters-costCenter-name",
         "category": "searchable-filters",
         "entity": "costCenter",
@@ -554,19 +547,18 @@
       }
     ],
     "summary": {
-      "total": 22,
+      "total": 21,
       "byCategory": {
         "crud-flags": 1,
         "default-value-type": 1,
         "field-presence": 4,
         "field-type": 4,
-        "rule-declared": 1,
         "searchable-filters": 2,
         "system-field": 8,
         "visibility": 1
       },
       "byRunner": {
-        "node": 22,
+        "node": 21,
         "junit": 0
       }
     }

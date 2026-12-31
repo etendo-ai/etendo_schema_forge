@@ -20,7 +20,7 @@ Maintain the flat Cost Center master used as an accounting dimension for cost al
 
 ## Reactive behavior and dependencies
 - No cross-entity dependencies are exposed in the form — `Organization` and `Client` are system-derived from context (`fromConfig`) and never shown to the user.
-- No callouts, validation rules, or display logic beyond the AD's own `@ACCT_DIMENSION_DISPLAY@` display-logic flag on the internal id field (system-only, not user-visible).
+- No callouts, validation rules, or display logic.
 - (Client, Search Key) uniqueness is enforced by the existing DB constraint that Etendo Classic already validates — no additional frontend or backend validation was added for this window.
 - Inactive-record filtering in document-level selectors (e.g. a Cost Center picker on another document) relies entirely on the standard `NeoSelectorService` default (`Active=Y`); this window does not implement or override selector behavior.
 
@@ -44,7 +44,7 @@ Maintain the flat Cost Center master used as an accounting dimension for cost al
 - `artifacts/cost-center/generated/web/cost-center/index.jsx` implements a generated single-entity list/detail flow for `costCenter`.
 - `artifacts/cost-center/generated/web/cost-center/CostCenterForm.jsx` shows the editable Search Key, Name, Description, and Active fields.
 - `artifacts/cost-center/generated/web/cost-center/CostCenterTable.jsx` shows the Search Key/Name/Active list columns.
-- `artifacts/cost-center/contract.json` defines one `costCenter` entity, no child entities, GET/POST/PUT/PATCH/DELETE endpoints, supported filters for `searchKey` and `name`, and a 22-test manifest covering field presence, types, and visibility.
+- `artifacts/cost-center/contract.json` defines one `costCenter` entity, no child entities, GET/POST/PUT/PATCH/DELETE endpoints, supported filters for `searchKey` and `name`, and a 21-test manifest covering field presence, types, and visibility.
 - `artifacts/cost-center/decisions.json` classifies `searchKey`/`name`/`description`/`active` as `editable`, `organization`/`client`/`id`/audit fields as `system`, and `summaryLevel` as `discarded` with rationale.
 
 ## Theme roles
