@@ -78,10 +78,11 @@ describe('report-general-ledger — dc_priority CASE expression (ETP-5376)', () 
     const clause = SQL.slice(idx + 'ORDER BY'.length).trim();
     const columns = clause.split(',').map((c) => c.trim());
 
+    // COLLATE "C": byte-wise sort of the entry ids, the linguistic default collation makes this sort slow.
     assert.deepEqual(
       columns,
-      ['je.value', 'je.name', 'je.dateacct', 'je.fact_acct_group_id', 'je.dc_priority', 'je.seqno'],
-      'expected the final ORDER BY to be je.value, je.name, je.dateacct, je.fact_acct_group_id, je.dc_priority, je.seqno — in that order'
+      ['je.value', 'je.name', 'je.dateacct', 'je.fact_acct_group_id COLLATE "C"', 'je.dc_priority', 'je.seqno'],
+      'expected the final ORDER BY to be je.value, je.name, je.dateacct, je.fact_acct_group_id COLLATE "C", je.dc_priority, je.seqno — in that order'
     );
   });
 
