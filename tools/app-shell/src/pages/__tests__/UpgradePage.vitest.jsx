@@ -1,6 +1,7 @@
 // @covers tools/app-shell/src/pages/UpgradePage.jsx
 // @covers tools/app-shell/src/components/upgrade/PlanCatalog.jsx
 // @covers tools/app-shell/src/lib/upgrade/upgradeTracking.js
+import { installMemoryLocalStorage } from '@/test/localStorage.js';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -943,6 +944,24 @@ describe('UpgradePage — plan catalog', () => {
     await user.click(signIn);
     expect(localStorage.getItem('sf_onboarding_initial_view')).toBe('login');
     expect(logoutMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('still signs out to the login view when localStorage is absent', async () => {
+    const user = userEvent.setup();
+    logoutMock.mockClear();
+    installFetch({
+      environments: [{ clientName: EXISTING_TENANT }],
+      plans: () => jsonResponse({ error: { message: 'Invalid or expired token' } }, { ok: false, status: 401 }),
+    });
+    await renderUpgradePage();
+    const signIn = screen.getByTestId('upgrade-plans-sign-in-again');
+    Object.defineProperty(globalThis, 'localStorage', { value: undefined, configurable: true, writable: true });
+    try {
+      await user.click(signIn);
+      expect(logoutMock).toHaveBeenCalledTimes(1);
+    } finally {
+      installMemoryLocalStorage();
+    }
   });
 
   describe('a catalog re-read on the Payment step', () => {

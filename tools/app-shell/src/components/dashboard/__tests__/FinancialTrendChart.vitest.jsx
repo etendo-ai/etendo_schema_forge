@@ -1,4 +1,6 @@
+// @covers tools/app-shell/src/components/dashboard/FinancialTrendChart.jsx
 import { render, screen, fireEvent } from '@testing-library/react';
+import { installMemoryLocalStorage } from '@/test/localStorage.js';
 import userEvent from '@testing-library/user-event';
 
 // Mock react-router-dom
@@ -279,6 +281,22 @@ describe('FinancialTrendChart', () => {
     );
     // Should render without error (bar mode from localStorage)
     expect(container).toBeTruthy();
+  });
+
+  it('renders with the default type and toggles without localStorage', async () => {
+    Object.defineProperty(globalThis, 'localStorage', { value: undefined, configurable: true, writable: true });
+    const user = userEvent.setup();
+    try {
+      const { container } = render(
+        <FinancialTrendChart labels={SAMPLE_LABELS} values={SAMPLE_VALUES} currencyLabel="EUR" />
+      );
+      expect(container.querySelector('#trend-income-fill')).toBeTruthy();
+      expect(container.querySelector('#bar-income-gradient')).toBeNull();
+      await user.click(container.querySelectorAll('button')[1]);
+      expect(container.querySelector('#bar-income-gradient')).toBeTruthy();
+    } finally {
+      installMemoryLocalStorage();
+    }
   });
 
   it('handles zero growth when activity only started in the last month', () => {

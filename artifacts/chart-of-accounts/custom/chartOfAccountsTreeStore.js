@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { safeGetItem, safeSetItem } from '@/lib/safeStorage.js';
 
 /**
  * chartOfAccountsTreeStore — window-local state shared by the three siblings ListView
@@ -27,7 +28,7 @@ export const EXPANDED_STORAGE_KEY = 'sf.chartOfAccounts.expandedFolderIds';
 
 function loadPersistedExpanded() {
   try {
-    const raw = localStorage.getItem(EXPANDED_STORAGE_KEY);
+    const raw = safeGetItem(EXPANDED_STORAGE_KEY);
     if (!raw) return new Set();
     const ids = JSON.parse(raw);
     return Array.isArray(ids) ? new Set(ids) : new Set();
@@ -37,12 +38,8 @@ function loadPersistedExpanded() {
 }
 
 function persistExpanded(expanded) {
-  try {
-    localStorage.setItem(EXPANDED_STORAGE_KEY, JSON.stringify(Array.from(expanded)));
-  } catch {
-    // Storage unavailable (private mode, quota, etc.) — expand/collapse still works
-    // in-memory for this session, it just won't persist across reloads.
-  }
+  // Without storage the write is a no-op: expand/collapse still works in memory for the session.
+  safeSetItem(EXPANDED_STORAGE_KEY, JSON.stringify(Array.from(expanded)));
 }
 
 function initialState() {

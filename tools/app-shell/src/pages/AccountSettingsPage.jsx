@@ -13,6 +13,7 @@ import { ChangePasswordDialog } from '@/components/ChangePasswordDialog.jsx';
 import { SecuritySection } from '@/components/account/SecuritySection.jsx';
 import { useLogout } from '@/auth/useLogout.js';
 import { trackAccountSubscriptionMovedClicked } from '@/lib/myCompanies/telemetry.js';
+import { safeSetItem } from '@/lib/safeStorage.js';
 
 /**
  * Account settings (ETP-5115).
@@ -92,8 +93,8 @@ export default function AccountSettingsPage() {
   // token stops working, so staying on the page would only produce a confusing 401 on the next
   // action. Whether that is still wanted now the action lives among several is an open question.
   const handlePasswordChanged = () => {
-    localStorage.setItem('sf_onboarding_initial_view', 'login');
-    localStorage.setItem('sf_onboarding_notice', 'password-changed');
+    safeSetItem('sf_onboarding_initial_view', 'login');
+    safeSetItem('sf_onboarding_notice', 'password-changed');
     logout();
   };
 
@@ -101,7 +102,7 @@ export default function AccountSettingsPage() {
   // server-side, so this cannot loop back into another 401. Never done automatically: the user
   // reads why before being taken away from the page they asked for.
   const handleSignInAgain = () => {
-    localStorage.setItem('sf_onboarding_initial_view', 'login');
+    safeSetItem('sf_onboarding_initial_view', 'login');
     logout();
   };
 

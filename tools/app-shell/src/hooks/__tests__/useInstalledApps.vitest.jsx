@@ -1,8 +1,12 @@
 /**
  * Tests for the mock installed-apps store: installApp, uninstallApp,
  * isInstalled, and the useInstalledApps subscription hook.
+ *
+ * @covers tools/app-shell/src/hooks/useInstalledApps.js
  */
 
+import { afterEach, vi } from 'vitest';
+import { installMemoryLocalStorage } from '@/test/localStorage.js';
 import { renderHook, act } from '@testing-library/react';
 import {
   installApp,
@@ -136,5 +140,28 @@ describe('installed-apps store', () => {
       );
       removeSpy.mockRestore();
     });
+  });
+});
+
+describe('installed-apps store without storage', () => {
+  afterEach(() => installMemoryLocalStorage());
+
+  it.each([
+    ['the write throws', () => vi.spyOn(globalThis.localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    })],
+    ['localStorage is absent', () => Object.defineProperty(globalThis, 'localStorage', {
+      value: undefined, configurable: true, writable: true,
+    })],
+  ])('installApp does not throw and still announces the change when %s', (_name, breakStorage) => {
+    breakStorage();
+    const onChange = vi.fn();
+    window.addEventListener('etendo:installed-apps-changed', onChange);
+    try {
+      expect(() => installApp('mem-only')).not.toThrow();
+      expect(onChange).toHaveBeenCalledTimes(1);
+    } finally {
+      window.removeEventListener('etendo:installed-apps-changed', onChange);
+    }
   });
 });

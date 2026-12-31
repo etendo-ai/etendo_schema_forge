@@ -1,3 +1,6 @@
+// @covers tools/app-shell/src/hooks/useAppStoreUnlock.js
+import { afterEach, vi } from 'vitest';
+import { installMemoryLocalStorage } from '@/test/localStorage.js';
 import { renderHook, act } from '@testing-library/react';
 import {
   useAppStoreUnlock,
@@ -243,5 +246,44 @@ describe('useAppStoreUnlock', () => {
       expect(isAppStoreUnlocked()).toBe(true);
       dispose();
     });
+  });
+});
+
+describe('useAppStoreUnlock without storage', () => {
+  beforeEach(() => {
+    installMemoryLocalStorage();
+    lockAppStore();
+  });
+  afterEach(() => installMemoryLocalStorage());
+
+  it('does not throw when the write is denied', () => {
+    const setItem = vi.spyOn(globalThis.localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('denied', 'SecurityError');
+    });
+    const onChange = vi.fn();
+    window.addEventListener('etendo:app-store-unlocked-changed', onChange);
+    renderHook(() => useAppStoreUnlock());
+    expect(() => act(() => { unlockAppStore(); })).not.toThrow();
+    // The write path really ran (state was locked) and the change event still fired.
+    expect(setItem).toHaveBeenCalledWith('etendo.appStoreUnlocked', '1');
+    expect(onChange).toHaveBeenCalled();
+    window.removeEventListener('etendo:app-store-unlocked-changed', onChange);
+  });
+
+  it('does not throw when localStorage is absent', () => {
+    const { result } = renderHook(() => useAppStoreUnlock());
+    act(() => { unlockAppStore(); });
+    expect(result.current).toBe(true);
+    Object.defineProperty(globalThis, 'localStorage', { value: undefined, configurable: true, writable: true });
+    expect(() => act(() => { lockAppStore(); })).not.toThrow();
+    expect(result.current).toBe(false);
+    expect(() => act(() => { unlockAppStore(); })).not.toThrow();
+  });
+
+  it('reads the default at module load when localStorage is absent', async () => {
+    Object.defineProperty(globalThis, 'localStorage', { value: undefined, configurable: true, writable: true });
+    vi.resetModules();
+    const fresh = await import('../useAppStoreUnlock');
+    expect(fresh.isAppStoreUnlocked()).toBe(false);
   });
 });
