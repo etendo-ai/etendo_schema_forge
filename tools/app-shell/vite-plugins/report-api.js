@@ -28,6 +28,7 @@ const { REPORT_UI_STRINGS, pickLabel, buildContractLabels } = await loadReportCl
 const { resolveGrouping, buildNestedGroups, buildAccountReportTree, buildRenderAccountTree, buildRenderChartTree, foldOpeningBalance, foldAggregateRows, buildRenderJournal = () => null, buildRenderLedger = () => null, buildRenderTaxes = () => null } =
   await loadReportCli('report-grouping');
 const { applyPlaceholders } = await loadReportCli('report-sql');
+const { reportPgTypes } = await loadReportCli('report-db');
 const { filterAndTransformParams } = await loadReportCli('report-filters');
 const { hydrateDocumentBranding, resolveCompanyLogoDataUrl } = await loadReportCli('report-branding');
 
@@ -299,18 +300,7 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
 
   // Document type: multiple queries (header + lines + taxes)
   if (contract.type === 'document' && contract.sql?.header) {
-    const gradlePath = findGradleProps();
-    if (!gradlePath) throw new Error('gradle.properties not found');
-    const gradle = parseGradleProps(gradlePath);
-    const pg = await import('pg');
-    const pool = new pg.default.Pool({
-      host: gradle['bbdd.host'] || 'localhost',
-      port: parseInt(gradle['bbdd.port']) || 5432,
-      user: gradle['bbdd.user'],
-      password: gradle['bbdd.password'],
-      database: gradle['bbdd.sid'],
-      max: 3,
-    });
+    const pool = createReportPool();
 
     try {
       const clientId = session.clientId;
@@ -372,19 +362,7 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
   }
 
   // Connect to DB
-  const gradlePath = findGradleProps();
-  if (!gradlePath) throw new Error('gradle.properties not found');
-  const gradle = parseGradleProps(gradlePath);
-
-  const pg = await import('pg');
-  const pool = new pg.default.Pool({
-    host: gradle['bbdd.host'] || 'localhost',
-    port: parseInt(gradle['bbdd.port']) || 5432,
-    user: gradle['bbdd.user'],
-    password: gradle['bbdd.password'],
-    database: gradle['bbdd.sid'],
-    max: 3,
-  });
+  const pool = createReportPool();
 
   // __PLACEHOLDER__ substitution and SQL scoping live in the shared module
   // (report-sql.js) so the production report-server applies the IDENTICAL
@@ -459,8 +437,9 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
 }
 
 /**
- * A pg pool on the Etendo DB from gradle.properties (same settings as
- * fetchReportData's). Synchronous: handleReportQuery calls it without await.
+ * A pg pool on the Etendo DB from gradle.properties, for every report query
+ * of this engine. SQL dates come back as text, as in the report server
+ * (ETP-6100). Synchronous: handleReportQuery calls it without await.
  */
 function createReportPool() {
   const gradlePath = findGradleProps();
@@ -474,6 +453,7 @@ function createReportPool() {
     password: gradle['bbdd.password'],
     database: gradle['bbdd.sid'],
     max: 3,
+    types: reportPgTypes,
   });
 }
 
@@ -497,6 +477,29 @@ async function checkRenderOrgAccess(reportId, session, params) {
     await assertReportOrgAccess(pool, session, { contract, params });
   } finally {
     await pool.end();
+  }
+}
+
+/**
+ * ETP-6786: refuses a selector the session's role cannot read, before any DB access. NEO's
+ * `myreportaccess` lists the readable selector types (`selectors`), decided in com.etendoerp.go;
+ * a missing list or an unanswered check refuses. Same rule as the report server's
+ * `assertSelectorAccess`, kept here until the published CLI package exports it.
+ */
+async function assertSelectorAccess(session, type, etendoBase) {
+  const refuse = (status, code) => Object.assign(new Error(code), { status, code });
+  let data;
+  try {
+    const res = await fetch(`${etendoBase}/sws/neo/myreportaccess`, { headers: session.forwardHeaders });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = await res.json();
+    const result = body?.result ?? body;
+    data = typeof result === 'string' ? JSON.parse(result) : result;
+  } catch {
+    throw refuse(502, 'REPORT_ACCESS_UNAVAILABLE');
+  }
+  if (!Array.isArray(data?.selectors) || !data.selectors.includes(type)) {
+    throw refuse(403, 'SELECTOR_ACCESS_DENIED');
   }
 }
 
@@ -574,8 +577,11 @@ export default function reportApiPlugin(options = {}) {
           let session;
           try {
             session = await resolveReportSession(req.headers, { method: req.method, etendoBase: etendoUrl });
+            await assertSelectorAccess(session, type, etendoUrl);
           } catch (e) {
-            const { status, body } = reportAuthErrorBody(e);
+            const { status, body } = e.code === 'SELECTOR_ACCESS_DENIED' || e.code === 'REPORT_ACCESS_UNAVAILABLE'
+              ? { status: e.status, body: { error: e.message, code: e.code } }
+              : reportAuthErrorBody(e);
             res.statusCode = status;
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify(body));
@@ -583,11 +589,7 @@ export default function reportApiPlugin(options = {}) {
           }
 
           try {
-            const gradlePath = findGradleProps();
-            if (!gradlePath) throw new Error('gradle.properties not found');
-            const gradle = parseGradleProps(gradlePath);
-            const pg = await import('pg');
-            const pool = new pg.default.Pool({ host: gradle['bbdd.host'] || 'localhost', port: parseInt(gradle['bbdd.port']) || 5432, user: gradle['bbdd.user'], password: gradle['bbdd.password'], database: gradle['bbdd.sid'], max: 2 });
+            const pool = createReportPool();
             try {
               // ETP-5460: clientId is always resolved by this point
               // (resolveReportSession already rejected the request with 401

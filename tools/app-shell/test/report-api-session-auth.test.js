@@ -40,6 +40,9 @@ const GROUPS_CORE_SKIP = typeof (await loadReportCli('report-groups').catch(() =
 // ETP-6942: the same for the groups format as the default of a grouped listing's render.
 const RENDER_DEFAULT_CORE_SKIP = typeof (await loadReportCli('report-query')).resolveRenderParams !== 'function'
   && 'core without resolveRenderParams (run with LOCAL_CORE=1)';
+// ETP-6100: the same for the pool option that keeps SQL dates as text.
+const DATE_TEXT_CORE_SKIP = !(await loadReportCli('report-db')).reportPgTypes
+  && 'core without reportPgTypes (run with LOCAL_CORE=1)';
 
 const PLUGIN_SRC = readFileSync(
   fileURLToPath(new URL('../vite-plugins/report-api.js', import.meta.url)),
@@ -93,7 +96,13 @@ let fetchCalls;
 let originalFetch;
 let sessionFetchCount;
 
-function stubFetch({ sessionOk = true, sessionStatus = 200, roleOrgs = ['0'] } = {}) {
+const SELECTOR_TYPES = [
+  'bpartner', 'bpartner-customer', 'bpartner-vendor', 'product', 'product-all', 'product-stockable',
+  'warehouse', 'product-category', 'project', 'costcenter', 'org', 'account', 'accounting',
+  'acctschema', 'year', 'currency', 'tax', 'tax-category',
+];
+
+function stubFetch({ sessionOk = true, sessionStatus = 200, roleOrgs = ['0'], selectors = SELECTOR_TYPES } = {}) {
   fetchCalls = [];
   sessionFetchCount = 0;
   originalFetch = globalThis.fetch;
@@ -114,6 +123,9 @@ function stubFetch({ sessionOk = true, sessionStatus = 200, roleOrgs = ['0'] } =
           csrfToken: VALID_CSRF,
         }),
       };
+    }
+    if (urlStr.includes('/sws/neo/myreportaccess')) {
+      return { ok: true, status: 200, json: async () => ({ result: JSON.stringify({ selectors }) }) };
     }
     if (urlStr.includes('/api/report')) {
       return {
@@ -290,6 +302,41 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       // /sws/go/session at all (see report-auth.js) — and by extension no
       // downstream DB query is attempted either.
       assert.equal(sessionFetchCount, 0, 'no cookie must mean no request to Etendo, and no DB query');
+    });
+  });
+
+  describe('selector role access (ETP-6786)', () => {
+    async function get(type) {
+      const res = makeRes();
+      await loadMiddleware()(
+        makeReq('GET', `/sws/report-selectors/${type}?q=`, null, validSessionHeaders('GET')),
+        res,
+        () => { throw new Error('selector route did not match'); },
+      );
+      return res;
+    }
+
+    for (const type of SELECTOR_TYPES) {
+      it(`${type}: 403 with no role, 403 without access, let through with access`, async () => {
+        for (const selectors of [[], SELECTOR_TYPES.filter((t) => t !== type)]) {
+          globalThis.fetch = originalFetch;
+          stubFetch({ selectors });
+          const res = await get(type);
+          assert.equal(res.statusCode, 403);
+          assert.equal(JSON.parse(res.body).code, 'SELECTOR_ACCESS_DENIED');
+        }
+        globalThis.fetch = originalFetch;
+        stubFetch({ selectors: [type] });
+        assert.notEqual((await get(type)).statusCode, 403);
+      });
+    }
+
+    it('answers 502 when the access check fails', async () => {
+      const stubbed = globalThis.fetch;
+      globalThis.fetch = async (url, init) => (String(url).includes('myreportaccess')
+        ? { ok: false, status: 500, json: async () => ({}) }
+        : stubbed(url, init));
+      assert.equal((await get('org')).statusCode, 502);
     });
   });
 
@@ -501,12 +548,16 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       let savedGradleProps;
       let tmpDir;
       let poolQueries;
+      let poolConfigs;
 
       beforeEach(async () => {
         pgModule = await import('pg');
         originalPool = pgModule.default.Pool;
         poolQueries = [];
+        poolConfigs = [];
         pgModule.default.Pool = class FakePool {
+          constructor(config) { poolConfigs.push(config); }
+
           async query(sql) {
             poolQueries.push(sql);
             return { rows: [{ org_logo_id: LOGO_ID }] };
@@ -562,6 +613,16 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
           assert.equal(calls.length, 1, `image calls: ${calls.map((c) => c.url).join(', ')}`);
           assert.equal(calls[0].url, `${CONFIGURED}/sws/neo/image/${LOGO_ID}`);
           assert.equal(calls[0].init.headers.Cookie, VALID_SESSION_COOKIE);
+        });
+      }
+
+      for (const reportId of ['report-order-not-shipped', 'print-sales-order']) {
+        it(`${reportId} reads SQL timestamps as text, not as a Date`, { skip: DATE_TEXT_CORE_SKIP }, async () => {
+          await getData(reportId);
+          assert.ok(poolConfigs.length > 0, 'expected the render to open a pool');
+          for (const { types } of poolConfigs) {
+            assert.equal(types?.getTypeParser(1114, 'text')('2026-01-05 00:00:00'), '2026-01-05 00:00:00');
+          }
         });
       }
 

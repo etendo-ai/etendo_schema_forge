@@ -41,12 +41,12 @@ const TREE = [
   { node_id: 'C1', parentId: 'E1', elementlevel: 'C', value: '70', name: 'Ventas de mercaderías', amount: 1000, amount_ref: 0, sign: 'C' },
   { node_id: 'S1', parentId: 'C1', elementlevel: 'S', value: '700', name: 'Ventas nacionales', amount: 1000, amount_ref: 0, sign: 'C' },
 ];
-// pg sends a SQL date as the server's local midnight in UTC: 15 September in Madrid.
+// /query returns SQL dates as text (ETP-6100).
 const LEDGER = {
   kind: 'rows',
   rows: [
-    { value: '700', dateacct: '2026-09-14T22:00:00.000Z', fact_acct_group_id: 'G1', groupbyname: 'Acme', amtacctdr: 0, amtacctcr: 1050 },
-    { value: '700', dateacct: '2026-10-01T22:00:00.000Z', fact_acct_group_id: 'G2', groupbyname: 'Beta', amtacctdr: 50, amtacctcr: 0 },
+    { value: '700', dateacct: '2026-09-15 00:00:00', fact_acct_group_id: 'G1', groupbyname: 'Acme', amtacctdr: 0, amtacctcr: 1050 },
+    { value: '700', dateacct: '2026-10-02 00:00:00', fact_acct_group_id: 'G2', groupbyname: 'Beta', amtacctdr: 50, amtacctcr: 0 },
   ],
   openingRows: [{ value: '700', openingtotal: -200 }],
 };

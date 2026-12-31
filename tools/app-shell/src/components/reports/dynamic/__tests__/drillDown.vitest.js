@@ -28,10 +28,8 @@ describe('drillDown', () => {
     expect(entryParams(VIEW, 'G1')).toEqual({ acctSchemaId: 'S1', orgId: 'O1', factAcctGroupId: 'G1' });
   });
 
-  it('a SQL date from pg is the server day, east or west of UTC', () => {
-    expect(sqlDateDay('2026-09-14T22:00:00.000Z')).toBe('2026-09-15'); // Madrid midnight
-    expect(sqlDateDay('2026-09-15T03:00:00.000Z')).toBe('2026-09-15'); // Buenos Aires midnight
-    expect(sqlDateDay('2026-09-15T00:00:00.000Z')).toBe('2026-09-15'); // UTC
+  it('a SQL date or timestamp text is read as its calendar day', () => {
+    expect(sqlDateDay('2026-09-15 00:00:00')).toBe('2026-09-15');
     expect(sqlDateDay('2026-09-15')).toBe('2026-09-15');
     expect(sqlDateDay(null)).toBe('');
   });
@@ -53,8 +51,8 @@ describe('drillDown', () => {
 
   it('the search looks at description, dimensions and day, ignoring case', () => {
     const rows = [
-      { groupbyname: 'Acme', bpname: null, dateacct: '2026-09-14T22:00:00.000Z' },
-      { groupbyname: 'Pago', productname: 'Tornillo', dateacct: '2026-10-01T22:00:00.000Z' },
+      { groupbyname: 'Acme', bpname: null, dateacct: '2026-09-15 00:00:00' },
+      { groupbyname: 'Pago', productname: 'Tornillo', dateacct: '2026-10-02 00:00:00' },
     ];
     expect(filterLedgerRows(rows, '  ')).toBe(rows);
     expect(filterLedgerRows(rows, 'ACME')).toEqual([rows[0]]);

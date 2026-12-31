@@ -1241,11 +1241,9 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
         // dateDisplay is a plain dd/MM/yyyy string (the shared report helpers'
         // formatDate, fixed 'en-GB' formatting) — display-only, for the modal
         // title. factAcctGroupId alone uniquely identifies the accounting entry,
-        // so it is never turned into a dateFrom/dateTo filter value: `pg` returns
-        // fact_acct.dateacct as a native JS Date, and an earlier version embedded
-        // it unformatted in the postMessage — Handlebars then emitted its
-        // Date.toString() ("Wed Aug 26 2026 ...") verbatim, which the JE query
-        // rejected as an invalid date literal after truncation (ETP-5013).
+        // so it is never turned into a dateFrom/dateTo filter value: an earlier
+        // version embedded the raw dateacct in the postMessage, and the JE query
+        // rejected it as an invalid date literal (ETP-5013).
         setDrillDownEntry({ id: e.data.factAcctGroupId, dateDisplay: e.data.dateDisplay || '' });
       } else if (e.data?.type === 'navigate-invoice' && e.data.invoiceId) {
         // Opens the invoice in a real new tab instead of an embedded modal —
@@ -1788,9 +1786,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
               baseParams={params}
               targetReportId="report-journal-entries"
               // factAcctGroupId alone uniquely identifies the entry — no dateFrom/
-              // dateTo needed, and none passed: the GL row's date arrives as a
-              // native JS Date from `pg`, so a raw value would round-trip badly
-              // (see the postMessage handler above for the exact failure).
+              // dateTo needed, and none passed (see the postMessage handler above).
               extraParams={{ factAcctGroupId: drillDownEntry.id }}
               // The PREVIEW (and its PDF/Excel/CSV downloads) must render the entry
               // COMPLETE and balanced (every account line, debit === credit) — any
