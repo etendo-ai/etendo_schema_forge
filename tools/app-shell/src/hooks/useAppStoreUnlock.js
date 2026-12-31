@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react';
-import { safeGetItem, safeSetItem, safeRemoveItem } from '@/lib/safeStorage.js';
+import { safeGetItem, safeSetItem, safeRemoveItem } from '../lib/safeStorage.js';
 
 /**
  * "Play Store" easter-egg lock.
