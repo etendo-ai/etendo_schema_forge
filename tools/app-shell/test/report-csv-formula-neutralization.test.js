@@ -218,6 +218,14 @@ describe('formatDate keeps the calendar day under a negative UTC offset', () => 
       });
     });
 
+    it(`${label}: a SQL timestamp text renders its day, whatever its time or year`, () => {
+      const formatDate = getFn();
+      withTZ(TZ_MINUS_3, () => {
+        assert.equal(formatDate('2026-06-10 23:59:59.123'), '10/06/2026');
+        assert.equal(formatDate('0031-05-12 00:00:00'), '12/05/0031'); // new Date() rejects this year
+      });
+    });
+
     it(`${label}: empty and invalid input keep their behaviour`, () => {
       const formatDate = getFn();
       assert.equal(formatDate(null), '');

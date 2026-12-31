@@ -1596,10 +1596,8 @@ describe('ReportViewerPage — gl-entry-drilldown dialog (ETP-5013)', () => {
 
   // The template sends `dateDisplay` — an ALREADY-FORMATTED dd/MM/yyyy string
   // produced by the shared report `formatDate` helper — not the raw column.
-  // `pg` hands back fact_acct.dateacct as a native JS Date, so interpolating it
-  // unformatted made Handlebars emit Date.toString() ("Wed Aug 26 2026 ...")
-  // into the postMessage literal, which then broke the JE date filter and made
-  // the modal title show a bogus year (ETP-5013).
+  // Interpolating the raw column once broke the JE date filter and made the
+  // modal title show a bogus year (ETP-5013).
   function postGlEntryDrilldown(data = { factAcctGroupId: 'fag-77', dateDisplay: '26/08/2026' }) {
     act(() => {
       window.dispatchEvent(new MessageEvent('message', { origin: window.location.origin,

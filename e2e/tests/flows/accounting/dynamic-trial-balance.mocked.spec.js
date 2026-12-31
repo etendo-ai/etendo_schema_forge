@@ -48,7 +48,7 @@ const DIMENSION = node('S1|bp1', 'S1', 'S', '7000', 'Acme', { account_id: 'S1', 
 
 const LEDGER = {
   kind: 'rows',
-  rows: [{ value: '7000', dateacct: '2026-09-14T22:00:00.000Z', fact_acct_group_id: 'G1', groupbyname: 'Acme', amtacctdr: 0, amtacctcr: 1050 }],
+  rows: [{ value: '7000', dateacct: '2026-09-15 00:00:00', fact_acct_group_id: 'G1', groupbyname: 'Acme', amtacctdr: 0, amtacctcr: 1050 }],
   openingRows: [{ value: '7000', openingtotal: 0 }],
 };
 
