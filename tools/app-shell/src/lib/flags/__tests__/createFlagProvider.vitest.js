@@ -5,7 +5,7 @@ import {
   createFlagProvider, resolvePollSeconds, initFeatureFlags, resolveRemoteFlagProvider, buildDatadogFlagOptions,
   createFlagSdkLogger,
 } from '../bootstrap.js';
-import { PAGE_HELP_SUGGESTIONS } from '../flag-keys.js';
+import { PUBLIC_API_KEYS as SAMPLE_FLAG } from '../flag-keys.js';
 
 vi.mock('@/lib/observability.js', () => ({ track: vi.fn(), addFeatureFlagEvaluation: vi.fn(), reset: vi.fn(), identify: vi.fn(), group: vi.fn() }));
 const env = { VITE_CONFIGCAT_SDK_KEY: 'configcat-sdk-1', VITE_CONFIGCAT_POLL_SECONDS: '15' };
@@ -74,11 +74,11 @@ describe('remote provider selection', () => {
   it('local overrides beat Datadog without loading its SDK', async () => {
     const { loader } = datadogLoaderStub();
     const provider = await createFlagProvider({
-      env: { ...datadogEnv, VITE_FEATURE_FLAGS: JSON.stringify({ [PAGE_HELP_SUGGESTIONS]: true }) }, logger, datadogLoader: loader,
+      env: { ...datadogEnv, VITE_FEATURE_FLAGS: JSON.stringify({ [SAMPLE_FLAG]: true }) }, logger, datadogLoader: loader,
     });
     await OpenFeature.setProviderAndWait(provider);
     expect(loader).not.toHaveBeenCalled();
-    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(true);
+    expect(OpenFeature.getClient().getBooleanValue(SAMPLE_FLAG, false)).toBe(true);
   });
 
   it('surfaces a failing Datadog SDK import to initFeatureFlags, which degrades to defaults', async () => {
@@ -95,7 +95,7 @@ describe('Datadog startup failures degrade to declared defaults', () => {
     const warn = vi.fn();
     await expect(initFeatureFlags({ env: datadogEnv, logger: { warn } })).resolves.toBe('none');
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('falling back to declared defaults'), expect.any(Error));
-    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(false);
+    expect(OpenFeature.getClient().getBooleanValue(SAMPLE_FLAG, false)).toBe(false);
   });
 
   it('returns none when Datadog readiness hangs past the bounded timeout', async () => {
@@ -116,7 +116,7 @@ describe('Datadog startup failures degrade to declared defaults', () => {
     expect(await ready).toBe('none');
     expect(constructed).toHaveBeenCalledWith(expect.objectContaining({ applicationId: 'rum-app' }));
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('falling back to declared defaults'), expect.any(Error));
-    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(false);
+    expect(OpenFeature.getClient().getBooleanValue(SAMPLE_FLAG, false)).toBe(false);
   });
 });
 
@@ -146,17 +146,17 @@ describe('an incomplete Datadog credential set', () => {
     expect(datadogLoader).not.toHaveBeenCalled();
     expect(configCatLoader).not.toHaveBeenCalled();
     expect(OpenFeature.getProviderMetadata().name).not.toMatch(/datadog|ConfigCat/i);
-    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, true)).toBe(false);
+    expect(OpenFeature.getClient().getBooleanValue(SAMPLE_FLAG, true)).toBe(false);
   });
 });
 
 describe('ConfigCat control plane selection', () => {
   it('local boolean overrides take priority without loading a remote SDK', async () => {
     const loader = vi.fn();
-    const provider = await createFlagProvider({ env: { ...env, VITE_FEATURE_FLAGS: JSON.stringify({ [PAGE_HELP_SUGGESTIONS]: true }) }, loader, logger });
+    const provider = await createFlagProvider({ env: { ...env, VITE_FEATURE_FLAGS: JSON.stringify({ [SAMPLE_FLAG]: true }) }, loader, logger });
     await OpenFeature.setProviderAndWait(provider);
     expect(loader).not.toHaveBeenCalled();
-    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(true);
+    expect(OpenFeature.getClient().getBooleanValue(SAMPLE_FLAG, false)).toBe(true);
   });
 
   it('uses safe defaults when ConfigCat is not configured', async () => {
@@ -164,7 +164,7 @@ describe('ConfigCat control plane selection', () => {
     const provider = await createFlagProvider({ env: {}, loader, logger });
     await OpenFeature.setProviderAndWait(provider);
     expect(loader).not.toHaveBeenCalled();
-    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(false);
+    expect(OpenFeature.getClient().getBooleanValue(SAMPLE_FLAG, false)).toBe(false);
   });
 
   it('creates ConfigCat with the SDK key and bounded polling options', async () => {
@@ -182,7 +182,7 @@ describe('ConfigCat control plane selection', () => {
     const ready = initFeatureFlags({ env: {}, logger });
     await vi.advanceTimersByTimeAsync(10000);
     expect(await ready).toBe('none');
-    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(false);
+    expect(OpenFeature.getClient().getBooleanValue(SAMPLE_FLAG, false)).toBe(false);
   });
 
   it.each([undefined, '', 'bad', '0', '-1'])('uses a finite default poll interval for %s', value => {
@@ -244,7 +244,7 @@ async function providerWithTransport(transport) {
 function assignments() {
   return new Response(JSON.stringify({ data: { type: 'precomputed-configuration', attributes: {
     createdAt: '2026-11-04T00:00:00Z', flags: {
-      [PAGE_HELP_SUGGESTIONS]: { allocationKey: 'allocation', variationKey: 'on', variationType: 'BOOLEAN', variationValue: true, reason: 'TARGETING_MATCH', doLog: false },
+      [SAMPLE_FLAG]: { allocationKey: 'allocation', variationKey: 'on', variationType: 'BOOLEAN', variationValue: true, reason: 'TARGETING_MATCH', doLog: false },
     },
   } } }), { status: 200, headers: { 'Content-Type': 'application/json' } });
 }
@@ -259,9 +259,9 @@ describe('Datadog assignments cannot cross account or company boundaries', () =>
     const provider = await providerWithTransport(transport);
     await OpenFeature.setContext({ targetingKey: 'a@example.test', clientId: 'company-a' });
     await OpenFeature.setProviderAndWait(provider);
-    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(true);
+    expect(OpenFeature.getClient().getBooleanValue(SAMPLE_FLAG, false)).toBe(true);
     await OpenFeature.setContext(nextContext);
-    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(false);
+    expect(OpenFeature.getClient().getBooleanValue(SAMPLE_FLAG, false)).toBe(false);
     expect(transport).toHaveBeenCalledTimes(2);
   });
 
@@ -272,7 +272,7 @@ describe('Datadog assignments cannot cross account or company boundaries', () =>
     await OpenFeature.setContext(context);
     await OpenFeature.setProviderAndWait(provider);
     await OpenFeature.setContext({ ...context });
-    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(true);
+    expect(OpenFeature.getClient().getBooleanValue(SAMPLE_FLAG, false)).toBe(true);
   });
 });
 
@@ -289,7 +289,7 @@ describe('a slow flag service degrades quietly', () => {
     expect(consoleError).not.toHaveBeenCalled();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('[flags]'), expect.objectContaining({ name: 'TimeoutError' }));
     expect(OpenFeature.getProviderStatus()).toBe('ERROR');
-    expect(OpenFeature.getClient().getBooleanValue(PAGE_HELP_SUGGESTIONS, false)).toBe(false);
+    expect(OpenFeature.getClient().getBooleanValue(SAMPLE_FLAG, false)).toBe(false);
   });
 
   it('keeps routing errors that are not transport failures to the error log', () => {

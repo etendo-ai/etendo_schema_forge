@@ -72,7 +72,6 @@ const PENDING_CHECKOUT_NAME = 'sf_pending_checkout_tenant_name';
 const PENDING_CHECKOUT_ACTION = 'sf_pending_checkout_action';
 /** Checkout-submitted timestamp, so durationMs survives the Stripe redirect. */
 const PENDING_CHECKOUT_STARTED_AT = 'sf_pending_checkout_started_at';
-const PENDING_CHECKOUT_DATA_TRANSFER = 'sf_pending_checkout_data_transfer';
 /** ETP-6363 — the plan bought, for marketing's `purchase` once the payment is confirmed. */
 const PENDING_CHECKOUT_PLAN = 'sf_pending_checkout_plan';
 
@@ -170,31 +169,12 @@ async function resetFirstStepsAfterProvisioning(apiFetch, purchaseId) {
   }
 }
 
-function readPendingDataTransfer(storage) {
-  try {
-    const selection = JSON.parse(storage.getItem(PENDING_CHECKOUT_DATA_TRANSFER) || 'null');
-    return normalizeDataTransfer(selection);
-  } catch {
-    return null;
-  }
-}
-
-function normalizeDataTransfer(selection) {
+/** The transfer selection the server recorded with the purchase, or null when it has none. */
+function recordedDataTransfer(purchase) {
+  const selection = purchase?.dataTransfer;
   if (!selection || typeof selection.products !== 'boolean'
     || typeof selection.contacts !== 'boolean') return null;
   return { products: selection.products, contacts: selection.contacts };
-}
-
-function purchaseDataTransfer(purchase, explicitFallback) {
-  const recorded = normalizeDataTransfer(purchase?.dataTransfer);
-  if (recorded) return recorded;
-  if (purchase?.dataTransferEnabled === true) return null;
-  return normalizeDataTransfer(explicitFallback);
-}
-
-function isMissingRecordedSelection(purchase) {
-  return purchase?.dataTransferEnabled === true
-    && !normalizeDataTransfer(purchase.dataTransfer);
 }
 
 async function waitForCheckoutPayment({ baseUrl, requestId }) {
@@ -271,7 +251,6 @@ async function resumeCheckoutProvisioning({
     storage.removeItem(PENDING_CHECKOUT_NAME);
     storage.removeItem(PENDING_CHECKOUT_ACTION);
     storage.removeItem(PENDING_CHECKOUT_STARTED_AT);
-    storage.removeItem(PENDING_CHECKOUT_DATA_TRANSFER);
     window.history.replaceState({}, '', '/upgrade');
     onExistingProvisioning(purchase);
     return;
@@ -281,12 +260,9 @@ async function resumeCheckoutProvisioning({
 
   // A purchase without a persisted demo source (productive origin) never carries a transfer.
   const hasPersistedDemoSource = Boolean(String(status?.demoClientId ?? '').trim());
-  // The recorded purchase is authoritative when it has a selection. An explicit local choice
-  // remains available for older/flag-off purchases, where the backend does not persist it.
-  const selectedTransfer = hasPersistedDemoSource
-    ? purchaseDataTransfer(purchase, readPendingDataTransfer(storage))
-    : null;
-  onTransferWarning(hasPersistedDemoSource && isMissingRecordedSelection(purchase));
+  // Only the selection recorded with the purchase counts: the server copies nothing else.
+  const selectedTransfer = hasPersistedDemoSource ? recordedDataTransfer(purchase) : null;
+  onTransferWarning(hasPersistedDemoSource && !selectedTransfer);
   onPendingProvisioning({
     clientName: status.clientName || tenantName,
     paymentToken: requestId,
@@ -303,7 +279,6 @@ async function resumeCheckoutProvisioning({
   window.history.replaceState({}, '', '/upgrade');
   if (selectedTransfer) onDataTransfer(selectedTransfer);
   onReady();
-  storage.removeItem(PENDING_CHECKOUT_DATA_TRANSFER);
 }
 
 function CheckoutSteps({ ui, checkoutStep, highestReachedStep, enabled, onStepChange }) {
@@ -632,7 +607,6 @@ export default function UpgradePage() {
   const [pendingProvisioning, setPendingProvisioning] = useState(null);
   const [recoveryPurchase, setRecoveryPurchase] = useState(null);
   const [dataTransfer, setDataTransfer] = useState(DEFAULT_DATA_TRANSFER);
-  const [dataTransferChosen, setDataTransferChosen] = useState(false);
   const [transferWarning, setTransferWarning] = useState(false);
 
   const syncProvisionedEnvironment = async clientId => {
@@ -735,14 +709,11 @@ export default function UpgradePage() {
       setFormError('upgradeCheckoutCreationFailed');
       return;
     }
-    // Only a purchase with a persisted demo source carries a transfer; the recorded selection
-    // stays authoritative over the local choice.
+    // Only a purchase with a persisted demo source carries a transfer, and only the selection
+    // the server recorded with it.
     const hasPersistedDemoSource = Boolean(String(purchase?.demoClientId ?? '').trim());
-    const chosenTransfer = dataTransferChosen ? dataTransfer : null;
-    const selectedTransfer = hasPersistedDemoSource
-      ? purchaseDataTransfer(purchase, chosenTransfer)
-      : null;
-    setTransferWarning(hasPersistedDemoSource && isMissingRecordedSelection(purchase));
+    const selectedTransfer = hasPersistedDemoSource ? recordedDataTransfer(purchase) : null;
+    setTransferWarning(hasPersistedDemoSource && !selectedTransfer);
     setResumingPurchaseId(purchase.purchaseId);
     setProvisioningPurchaseId(purchase.purchaseId);
     setForm(previous => ({ ...previous, tenantName: purchase.clientName, upgradeAction: 'create-productive' }));
@@ -943,7 +914,6 @@ export default function UpgradePage() {
       sessionStorage.removeItem(PENDING_CHECKOUT_NAME);
       sessionStorage.removeItem(PENDING_CHECKOUT_ACTION);
       sessionStorage.removeItem(PENDING_CHECKOUT_STARTED_AT);
-      sessionStorage.removeItem(PENDING_CHECKOUT_DATA_TRANSFER);
       // Remove Stripe's return parameters so a reload does not reuse a stale checkout URL.
       window.history.replaceState({}, '', '/upgrade');
       return undefined;
@@ -977,7 +947,6 @@ export default function UpgradePage() {
       onPendingProvisioning: setPendingProvisioning,
       onDataTransfer: selection => {
         setDataTransfer(selection);
-        setDataTransferChosen(true);
       },
       onTransferWarning: setTransferWarning,
       onRecovery: purchase => {
@@ -1058,10 +1027,6 @@ export default function UpgradePage() {
         value: Number(selectedPlan.displayPrice),
         currency: selectedPlan.currency,
       }));
-      // An explicit empty selection survives the Stripe redirect without restoring the demo
-      // transfer defaults when the purchase starts in a productive environment.
-      sessionStorage.setItem(PENDING_CHECKOUT_DATA_TRANSFER,
-        JSON.stringify(includeDataTransfer ? dataTransfer : {}));
       window.location.assign(session.checkoutUrl);
     } catch (error) {
       if (error?.code === UPGRADE_ERROR_CODES.purchaseSelectionChanged) {
@@ -1315,13 +1280,9 @@ export default function UpgradePage() {
           selectedPlan={selectedPlan}
           dataTransfer={dataTransfer}
           onDataTransferChange={(key, checked) => {
-            setDataTransferChosen(true);
             setDataTransfer(previous => ({ ...previous, [key]: checked }));
           }}
-          onContinue={() => {
-            setDataTransferChosen(true);
-            advanceCheckoutStep('payment');
-          }}
+          onContinue={() => advanceCheckoutStep('payment')}
           includeDataTransfer={includeDataTransfer}
           data-testid="AddonsStep__58bad7" />
       )}

@@ -27,6 +27,7 @@ import { CreatableSearchSelect } from '@/components/contract-ui/CreatableSearchS
 import { SearchPopup, SEARCH_POPUP_PAGE_SIZE } from '@/components/contract-ui/SearchPopup.jsx';
 import { ViewToggle } from '@/components/contract-ui/ListView.jsx';
 import { attachReportActionBridge } from '@/components/reports/reportActionBridge.js';
+import { reportFrameSandbox, printReportHtml } from '@/components/reports/reportFrame.js';
 import { useSetPageMeta } from '@/components/layout/PageMetaContext';
 import { useFavorites } from '@/components/layout/FavoritesContext';
 
@@ -36,7 +37,7 @@ import { fetchMyReportAccess } from '@/lib/rolesApi.js';
 import { useFeatureFlag, DYNAMIC_REPORTS, DYNAMIC_BALANCE_REPORTS, TREASURY_AGING_REPORTS, DYNAMIC_STOCK_REPORT } from '@/lib/flags';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import { DYNAMIC_TAX_REPORT_CAPABILITY, isCapabilityVisible } from '@/lib/capabilityVisibility.js';
-import { opensDynamicView, classicRenderParams } from '@/components/reports/dynamic/dynamicReports.js';
+import { opensDynamicView, classicRenderParams, markClassicViewer } from '@/components/reports/dynamic/dynamicReports.js';
 import { ReportOpeningContext, newReportSessionId } from '@/components/reports/dynamic/reportTelemetry.js';
 import { CATEGORY_LABELS } from '@/components/reports/reportCategories.js';
 import { cn } from '@/lib/utils';
@@ -1012,7 +1013,8 @@ function ReportSidebar({ report, params, onChange, onSubmit, onReset, loading, r
 
 // ETP-6783: fixed codes the render endpoint answers with no message.
 const GENERIC_RENDER_ERROR_CODES = new Set([
-  'RENDER_FAILED', 'INTERNAL_ERROR', 'REPORT_NOT_FOUND', 'INVALID_BODY',
+  'RENDER_FAILED', 'REPORT_RENDER_FAILED', 'INTERNAL_ERROR', 'REPORT_NOT_FOUND', 'INVALID_BODY',
+  'INVALID_PRINT_REQUEST', 'PRINT_REQUEST_TOO_LARGE', 'REPORT_SERVICE_UNAVAILABLE',
   'ORG_CHECK_FAILED', 'REPORT_ACCESS_UNAVAILABLE', 'SESSION_BACKEND_UNAVAILABLE',
 ]);
 
@@ -1077,9 +1079,11 @@ function DrillDownViewer({ report, token, baseParams, bpId, bpName, targetReport
   // (some of its lines dropped). Deliberately NOT applied to "Open in new tab"
   // (drillParams, unmodified) — that link is meant to carry the user's own
   // filters over for context/continuity, same as every other drill-down (ETP-5013).
-  const renderParams = isolateParams.length
+  const isolatedParams = isolateParams.length
     ? { ...drillParams, ...Object.fromEntries(isolateParams.map((k) => [k, ''])) }
     : drillParams;
+  // `report` describes the drilled report only when there is no other target.
+  const renderParams = targetReportId ? isolatedParams : markClassicViewer(report, isolatedParams);
 
   const writeToIframe = (html) => {
     const iframe = iframeRef.current;
@@ -1168,7 +1172,7 @@ function DrillDownViewer({ report, token, baseParams, bpId, bpName, targetReport
         {error && (
           <div className="absolute inset-0 flex items-center justify-center text-destructive text-sm px-8 text-center">{error}</div>
         )}
-        <iframe ref={iframeRef} title={ui('detailReport')} className="w-full h-full border-0" />
+        <iframe ref={iframeRef} title={ui('detailReport')} sandbox={reportFrameSandbox()} className="w-full h-full border-0" />
       </div>
     </div>
   );
@@ -1226,6 +1230,8 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
 
   useEffect(() => {
     const handler = (e) => {
+      // The report bridge posts from this app; anything from another origin is not ours.
+      if (e.origin !== window.location.origin) return;
       if (e.data?.type === 'aging-drilldown' && e.data.bpId) {
         setDrillDownBp({ id: e.data.bpId, name: e.data.bpName || '' });
       } else if (e.data?.type === 'trial-balance-drilldown' && e.data.accountId) {
@@ -1346,7 +1352,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
       next[p.name] = '';
     }
     // ETP-6618: a Tax Report answered with the dynamic view alone still prints (see classicRenderParams).
-    return classicRenderParams(report, next);
+    return markClassicViewer(report, classicRenderParams(report, next));
   }, [params, report]);
 
   // Lifted from ReportSidebar (ETP-4899): the top bar's PDF/Excel/CSV buttons call
@@ -1519,9 +1525,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
     if (iframeRef.current?.contentDocument?.body?.innerHTML) {
       iframeRef.current.contentWindow.print();
     } else if (previewHtmlRef.current) {
-      const w = window.open('', '_blank', 'width=1200,height=800');
-      w.document.open(); w.document.write(previewHtmlRef.current); w.document.close();
-      w.onload = () => { w.print(); w.close(); };
+      printReportHtml(previewHtmlRef.current);
     }
   };
 
@@ -1571,7 +1575,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
 
   // document.title (ETP-5013) — this page never set one, so the browser's
   // OWN native print (Cmd/Ctrl+P on the live preview — a different path
-  // entirely from our "PDF" button/jsreport export, which already has its
+  // entirely from our "PDF" button export, which already has its
   // own controlled footer) showed a generic app title instead of the report
   // name in its header. Only a partial fix: the date/URL/page-count in that
   // same browser print footer is the browser's own print chrome (the
@@ -1708,7 +1712,7 @@ function ReportViewer({ report, onBack, token, selectedOrgId, selectedOrgName, r
                   </div>
                 </div>
               )}
-              <iframe ref={iframeRef} title={ui('report')} className="w-full h-full border-0" />
+              <iframe ref={iframeRef} title={ui('report')} sandbox={reportFrameSandbox()} className="w-full h-full border-0" />
             </div>
           </div>
         </div>

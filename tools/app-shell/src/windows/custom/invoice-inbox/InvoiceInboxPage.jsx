@@ -12,7 +12,7 @@ import {
 } from './invoiceInboxFilters.js';
 import { confirmToastText, hasMatchingLinks, normalizeMatching } from './invoiceInboxConfirmModel.js';
 import { fetchRowsByIdChunked, REPROCESS_MAX } from './invoiceInboxApi.js';
-import { reprocessToast } from './invoiceInboxMessages.js';
+import { reprocessToast, toastOptions } from './invoiceInboxMessages.js';
 import { selectionWarnings, validateInboxSelection } from './invoiceInboxUploadPolicy.js';
 import { useInvoiceInboxList } from './useInvoiceInboxList.js';
 import { useInvoiceInboxUpload } from './useInvoiceInboxUpload.js';
@@ -110,13 +110,6 @@ function useInboxFileIntake(enqueue, ui) {
     }
     if (result.accepted.length) enqueue(result.accepted);
   }, [enqueue, ui]);
-}
-
-/** Long enough to read a result: success 6 s, warning and error 10 s (the global default is ~4 s), dismissable. */
-const TOAST_SUCCESS_MS = 6000;
-const TOAST_PROBLEM_MS = 10000;
-function toastOptions(tone) {
-  return { duration: tone === 'success' ? TOAST_SUCCESS_MS : TOAST_PROBLEM_MS, closeButton: true };
 }
 
 /** Shows the outcome of a discard batch. `reasonText` is already translated (a network error). */
@@ -293,7 +286,7 @@ function emptyStateFor({ loadError, filterKey, counts, ui, onRetry, viewActive, 
  *
  * Guide: docs/generated-custom-windows/invoice-inbox.md.
  */
-export default function InvoiceInboxPage({ apiBaseUrl, token = null, activeOrg, onHistory }) {
+export default function InvoiceInboxPage({ apiBaseUrl, token = null, activeOrg, canManageMail = false, onHistory }) {
   const ui = useUI();
   // apiBaseUrl points to the spec (`/sws/neo/invoice-inbox`): list `/header`, upload `/upload`.
   const apiFetch = useApiFetch(apiBaseUrl);
@@ -484,7 +477,13 @@ export default function InvoiceInboxPage({ apiBaseUrl, token = null, activeOrg, 
       <div className="flex flex-col gap-2 p-2">
         <InvoiceInboxDropZone
           onPick={openPicker}
-          emailSettings={onHistory && <InvoiceInboxEmailSettings key={activeOrg} onHistory={onHistory} apiBaseUrl={apiBaseUrl} data-testid="InvoiceInboxEmailSettings__3ab259" />}
+          emailSettings={canManageMail && onHistory && (
+            <InvoiceInboxEmailSettings
+              key={activeOrg}
+              onHistory={onHistory}
+              apiBaseUrl={apiBaseUrl}
+              data-testid="InvoiceInboxEmailSettings__3ab259" />
+          )}
           data-testid="InvoiceInboxDropZone__3ab259" />
         <InvoiceInboxUploadTray
           items={upload.items}

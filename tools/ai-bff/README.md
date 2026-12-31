@@ -78,12 +78,6 @@ visible match, never a hidden twin. One element is
 highlighted at a time: a second call replaces the first, which is how a
 sequence of atomic calls reads as a guided tour.
 
-The app-shell also provides a throttled floating page-help action (behind the `page-help-suggestions` flag) that asks the
-model to inspect the current page after navigation or meaningful UI interaction
-and present a contextual suggestion in a floating callout. Clicking that callout
-opens the existing Copilot conversation with the help context. It is advisory:
-consequential operations remain explicit user actions.
-
 The BFF disables MCP protocol discovery when connecting to Etendo Go. Etendo's
 MCP endpoint uses the legacy `initialize` handshake and does not implement the
 optional `server/discover` probe introduced by newer MCP clients.
@@ -104,8 +98,7 @@ apart from external agents (Claude, ChatGPT…) that use the same `/sws/mcp`:
 | `X-Etendo-Conversation` header on **every** MCP request of a chat turn (initialize, `tools/list`, each `tools/call`) | the `x-opencode-session` value the browser sent, which is the conversation's `ETCOP_CONVERSATION.EXTERNAL_ID` | `ETGO_MCP_USAGE.CONVERSATION_KEY` |
 
 The header is omitted when the browser sent no usable `x-opencode-session`: the
-fallback id the BFF generates then names no stored conversation. Page-help
-requests open no MCP connection at all, so they never send it. Etendo Go accepts
+fallback id the BFF generates then names no stored conversation. Etendo Go accepts
 only `[A-Za-z0-9_-]{1,60}` and stores anything else as null; the browser's ids
 (a UUID, or `etendo-<time>-<n>` without `crypto`) fit.
 
@@ -147,7 +140,7 @@ stored replies, never under a message from a person of the support team.
 
 ## Token usage recording
 
-Every model turn — agent chat and page help — is recorded as one
+Every agent chat model turn is recorded as one
 `ai.agent.message` event in `ETGO_USAGE_EVENT` (`src/usage.js`). The BFF posts it
 to `POST /sws/neo/usage` with the **caller's own credential**, exactly the headers
 it forwards to the MCP endpoint (`credentialHeaders`): the Bearer token, or under
@@ -161,7 +154,7 @@ override it.
 | Field | Value |
 |---|---|
 | `source` / `action` | `ai-bff` / `reply` |
-| `target` | `agent-chat`, or `page-help` for the floating page-help request |
+| `target` | `agent-chat` |
 | `outcome` | `ok` from `onFinish`; `error` from `onError` or `onAbort` (timeout), with the usage summed over the steps that did finish |
 | `sessionKey` | the `x-opencode-session` value (or the BFF fallback ID) |
 | `durationMs` | from the moment the BFF read the request |
@@ -201,12 +194,10 @@ user gets the trial limits.
 | Tokens per 24 hours, per account / per tenant | 5M / 15M | 1M / 2M | `AI_BFF_MAX_TOKENS_ACCOUNT` / `_TENANT` |
 | Characters of the last user message | 20,000 | 8,000 | `AI_BFF_MAX_PROMPT_CHARS` |
 | Characters of the whole conversation (text parts) | 300,000 | 150,000 | `AI_BFF_MAX_CONVERSATION_CHARS` |
-| Characters of a page-help request (the screen DOM as text) | 80,000 | 40,000 | `AI_BFF_MAX_PAGE_HELP_CHARS` |
 | Server-executed tool calls per request | 25 | 15 | `AI_BFF_MAX_TOOL_CALLS` |
 
 An invalid or non-positive value falls back to the default; a trial value is never looser than the standard one.
-`AI_BFF_LIMITS_MAX_KEYS` (default 10,000) bounds the counters kept in memory. Page help has its own slot (1 per
-account), so it never makes the open chat answer 429; it shares the request and token counters.
+`AI_BFF_LIMITS_MAX_KEYS` (default 10,000) bounds the counters kept in memory.
 
 Refusals: **429** with `code` `ai_busy` (a slot is taken), `ai_rate_limited` or `ai_quota_exhausted`, and
 `Retry-After`; **413** with `ai_prompt_too_large` (text over the limits, before any model or MCP call) or
@@ -272,21 +263,65 @@ tool failing on `args.path === undefined` while the model reports it "could not
 provide a path" — the exact ETP-5064 dead end. `test/server.test.js` fails if any
 browser tool loses its schema or goes back to `parameters`.
 
+## While a person follows the case
+
+After an escalation, or once someone from support has replied, the core reports the chat's case as `assigneeKind:
+"human"`. With native support each new user message is routed (`src/humanTurns.js`). The core says so with
+`supportHumanTurns` in `GET {support}/capabilities`; absent, false or unreadable (no native support, or a core of
+another version), every message of that chat goes to the case and the AI is silent.
+
+| Case | What happens |
+|---|---|
+| Classified `person` (timeout, error, unusable answer or unreadable case; real doubt about the topic; anything on the case's own matter, any message with a part that answers or reports to the person, and a yes/no/choice when the person spoke last) | sent to the case; silent stream with a transient `data-sent-to-team` part |
+| Only files | same, without asking the model |
+| Classified `assistant`: explicit mention of the assistant; another topic than the case's and than the exchange with the person, even vague or incomplete ("I have a problem with a supplier", "another question"); a short follow-up of what the assistant just answered that is not about the case; or a yes/no/choice when the assistant spoke last and ended with a question or offer | normal turn, nothing sent to the case; a per-turn note (after the cached prefix) tells the model to answer only that message |
+| Browser-tool continuation (last message not the user's) | never classified, sent or silenced |
+| The send fails | fixed localized "could not deliver" message; no model answer |
+| Case closed or back with the AI | normal turn |
+
+The classifier is one call to the base model (`OPENCODE_MODEL`; no tools, no reasoning, temperature 0, 6 s), with the
+case subject and the recent exchange as JSON data. Before deciding, the model states whether the message has a part
+for the person and whether it is on the case's matter; either one sends it to the person whatever the decision says. The person's replies are not in the chat: they are read from the
+case (`GET {support}/conversations/{id}/messages`, which also marks it read) and merged by time with the chat's turns;
+turns the assistant answers in such a chat carry `metadata.at` for that. One log line per decision (`human turn`:
+`decision`, `source` = `model` / `files` / `fallback`, `outcome`), never the message.
+
+A client retry (same UIMessage id) is not sent twice and keeps its decision. That memory is per process: a retry
+served by another task, or after a restart, can reach the ticket again. If the case list itself cannot be read, the
+turn goes on as a normal one, except in a chat this process already saw with a person.
+
+On a turn the assistant answers, **delivered messages are left out** of what the model, the suggestion check and the
+pre-lookup read. Delivered means both: no assistant message answered it in the chat, and the case stores it from the
+user with no AI reply after it. Both survive a reload, and a message whose answer failed or was stopped is not in the
+case, so it stays. If the case cannot be read, every unanswered earlier message is left out. In those turns
+`add_to_ticket` and `escalate_to_person` run only when the current message asks for it (or replies to the assistant's
+question about the case, or states a suggestion); otherwise they answer `not_requested`. So a failure mentioned in
+passing is offered to the user, not filed on the assistant's own initiative.
+
+The app shell shows "Sent to the team" under those messages: live from the transient part, and after a reload from
+the user messages the case stored (`markSentToTeam`, matched by content and time).
+
+Accuracy check against the real model (not part of `npm test`, it costs model calls), over the labelled
+conversations in `test/fixtures/humanTurns.labelled.json`:
+
+```sh
+OPENCODE_API_KEY=... OPENCODE_BASE_URL=... OPENCODE_MODEL=... node scripts/eval-human-turns.mjs
+```
+
 ## System prompt
 
 The BFF sends the model a server-side system prompt (`src/systemPrompt.js`,
-`buildSystemPrompt({ mode })`), with a `chat` variant (agentic, MCP + browser
-tools) and a `page-help` variant (no tools, short answers). It is never sent to
-or exposed by the UI, and a `system` field in the request body is ignored.
+`buildSystemPrompt()`) for an agentic chat with MCP and browser tools. It is never
+sent to or exposed by the UI, and a `system` field in the request body is ignored.
 
 The default rules address an end user with little technical knowledge (plain
 language, no tool names), ground answers in the MCP tools, and point only to the
 functional docs (https://etendosoftware.github.io/etendo-docs/) plus Etendo
-support when the agent cannot answer. In that case the chat variant also calls
+support when the agent cannot answer. In that case the agent also calls
 the MCP `etendo_feedback` tool once, silently, so the team can review the gap.
 
 For local experiments set `AI_BFF_SYSTEM_PROMPT_FILE=/path/to/prompt.md`: if the
-file is readable and non-empty, its content replaces the default for both modes.
+file is readable and non-empty, its content replaces the default.
 It is read on every request, so edits apply without a restart; an unreadable or
 empty file falls back to the default.
 
@@ -335,8 +370,7 @@ the full model history (`src/historyCache.js`) in memory, keyed by the
   not compared because the client generates its own) followed by one or more new
   user messages. Edit, regenerate, retry or any count mismatch ignores the cache
   and the request uses `body.messages` as before, replacing the entry afterwards.
-- **`page-help`** never reads or writes it, and a request without an
-  `x-opencode-session` header is not cached.
+- A request without an `x-opencode-session` header is not cached.
 - **Trace:** one `[ai-bff:history]` line per chat request (`hit`, `miss` or
   `ignored` + reason), never the content.
 - **Limits:** per process. It is lost on restart and is not shared between
@@ -371,8 +405,7 @@ headers. The browser only receives the fixed `code` and a fixed English text.
 The app-shell maps `code` to a localized `copilotError*` string (`chatErrorMessage` in
 `useAiCopilotChat.js`). Anything that is not this JSON (an HTML 502 from the load balancer, a
 network `TypeError`, the SDK's bare "An error occurred.") shows `copilotErrorGeneric`. The chat
-banner offers Retry and Dismiss; page-help failures stay separate (`pageHelpError`) and clicking
-the error callout asks again.
+banner offers Retry and Dismiss.
 
 ## Logs (request and error lines)
 

@@ -7,6 +7,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { scriptedModel } from './scriptedModel.js';
 
 // Flags `support-answer-quality`, `support-turn-logging`, `support-strong-model` and `support-code-search` end to
 // end, with doubles for the core (capabilities, diagnostics, roadmap, code search, escalation, MCP) and a scripted
@@ -63,31 +64,6 @@ test.after(() => coreServer.close());
 const text = content => ({ text: content });
 const call = (name, args) => ({ toolCall: { name, args } });
 
-async function scriptedModel(script) {
-  const requests = [];
-  const server = http.createServer((req, res) => {
-    let raw = '';
-    req.on('data', chunk => { raw += chunk; });
-    req.on('end', () => {
-      const body = JSON.parse(raw);
-      requests.push(body);
-      const step = script[requests.length - 1] || text('ok');
-      const chunk = data => `data: ${JSON.stringify({ id: 'c1', object: 'chat.completion.chunk', created: 0, model: body.model, ...data })}\n\n`;
-      res.writeHead(200, { 'Content-Type': 'text/event-stream' });
-      if (step.toolCall) {
-        res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', tool_calls: [{ index: 0, id: `call_${requests.length}`, type: 'function', function: { name: step.toolCall.name, arguments: JSON.stringify(step.toolCall.args) } }] } }] }));
-        res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'tool_calls' }] }));
-      } else {
-        res.write(chunk({ choices: [{ index: 0, delta: { role: 'assistant', content: step.text } }] }));
-        res.write(chunk({ choices: [{ index: 0, delta: {}, finish_reason: 'stop' }] }));
-      }
-      res.end('data: [DONE]\n\n');
-    });
-  });
-  await new Promise(resolve => server.listen(0, '127.0.0.1', resolve));
-  return { server, requests, baseURL: `http://127.0.0.1:${server.address().port}/v1` };
-}
-
 /** Captures the JSON lines the BFF writes (stdout and stderr) while fn runs. */
 async function captured(fn) {
   const raw = [];
@@ -104,9 +80,9 @@ async function captured(fn) {
   return { raw: textOut, lines: textOut.split('\n').filter(Boolean).map(l => JSON.parse(l)) };
 }
 
-async function withTurn({ caps = {}, env = {}, script, user }, run) {
+async function withTurn({ caps = {}, env = {}, script, user, verdict }, run) {
   Object.assign(core, { caps, requests: [] });
-  const model = await scriptedModel(script);
+  const model = await scriptedModel(script, verdict);
   const bff = createServer();
   await new Promise(resolve => bff.listen(0, '127.0.0.1', resolve));
   const names = ['OPENCODE_API_KEY', 'OPENCODE_BASE_URL', 'AI_BFF_TRACE', 'SUPPORT_STRONG_MODEL', 'ETGO_SUPPORT_BFF_SECRET'];
@@ -191,7 +167,7 @@ test('support-turn-logging: one turn line with chat id, model, duration, finish 
     call('escalate_to_person', { reason: 'Pide cuentas en pesos, ana.privada@cliente.test', kind: 'suggestion' }),
     text('Respuesta-privada-del-agente'),
   ];
-  await withTurn({ user: 'log-on', caps: { supportTurnLogging: true, supportRoadmapTool: true, supportStrongModel: true }, env: { SUPPORT_STRONG_MODEL: STRONG }, script }, async ({ model, logs }) => {
+  await withTurn({ user: 'log-on', verdict: true, caps: { supportTurnLogging: true, supportRoadmapTool: true, supportStrongModel: true }, env: { SUPPORT_STRONG_MODEL: STRONG }, script }, async ({ model, logs }) => {
     const lines = turnLines(logs);
     assert.equal(lines.length, 1, 'exactly one turn line');
     const [line] = lines;

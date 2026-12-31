@@ -351,17 +351,21 @@ async function requestDefaultTax({ token, apiBaseUrl, taxContext, partnerAddress
  *
  * Same rule as the server's `InvoiceInboxConfirmSeeds.locationName` (docs/plans/ETP-6361-api-contract.md, 7.3): when
  * "<city>, <line>" exceeds the 60 characters of the name column, the city is kept and the line is cut to
- * 60 - len(city) - 2 characters, then trailing spaces and commas (only those) are dropped; a line that leaves
+ * 60 - len(city) - 2 characters, then the trailing separators (blanks, comma, semicolon, colon, period, hyphen, en dash,
+ * em dash, tab, CR, LF, FF; `TRAILING_SEPARATORS`) are dropped, ONLY on this cut path (a name that fits is never stripped: "Calle Mayor 5." keeps its period); a line that leaves
  * nothing is dropped with its separator; a city of 58+ characters is cut to 60 the same way; with no city the line
  * is cut to 60. The name never starts with a dot or a space.
  */
 const LOCATION_NAME_MAX_LENGTH = 60;
 const LOCATION_NAME_SEPARATOR = ', ';
 
-/** The text without the spaces and commas at its end (a linear scan: no regex that can backtrack on a long run of them). */
+/** The characters a cut name may be left ending in (the server's `TRAILING_SEPARATORS`): blanks, `,` `;` `:` `.`, hyphen, en and em dash, tab, CR, LF, FF. */
+const TRAILING_SEPARATORS = new Set([' ', ',', ';', ':', '.', '-', '\u2013', '\u2014', '\t', '\r', '\n', '\f']);
+
+/** The text without those characters at its end (a linear scan: no regex that can backtrack on a long run of them). */
 function stripTrailing(text) {
   let end = text.length;
-  while (end > 0 && (text[end - 1] === ' ' || text[end - 1] === ',')) end -= 1;
+  while (end > 0 && TRAILING_SEPARATORS.has(text[end - 1])) end -= 1;
   return text.slice(0, end);
 }
 

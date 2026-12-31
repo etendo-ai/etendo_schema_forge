@@ -217,6 +217,28 @@ describe('FmModel390Page — skeleton', () => {
     expect(screen.getByTestId('FmBoxes390__warnings').textContent).toContain('fm.m390.warning.unsupported_rate');
   });
 
+  describe('NO_BOX banner', () => {
+    const bannerText = (warning) => {
+      i18nState.ui = makeRealUI(loadLocaleDictionary('es_ES'));
+      const payload = { ...PAYLOAD, warnings: [{ code: 'NO_BOX', parameter: 'VAT_SALES', ...warning }] };
+      render(<FmModel390Page decl={makeDecl({ _precomputed: payload })} {...props()} />);
+      return screen.getByTestId('FmBoxes390__warnings').textContent;
+    };
+    afterEach(() => { i18nState.ui = null; });
+
+    it.each([[undefined], ['IVA 5%, IVA 5% bis']])('with a rate says the file cannot be generated (taxes: %s)', (taxes) => {
+      const text = bannerText({ rate: '5.00', taxes });
+      expect(text).toContain('El tipo 5,00 % de VAT_SALES');
+      expect(text).toContain('No se puede generar el fichero');
+      if (taxes) expect(text).toContain(taxes);
+    });
+
+    it('without a rate only says the amount is left out of the boxes, with no empty percentage', () => {
+      expect(bannerText({}))
+        .toBe('Un importe de VAT_SALES no tiene casilla en el Modelo 390; se incluye solo en los totales.');
+    });
+  });
+
   it('reads the identification and representative blocks from the organization', () => {
     render(<FmModel390Page decl={makeDecl()} {...props()} />);
     expect(screen.getByTestId('FmBoxes390__nif').textContent).toContain('B12345678');
@@ -731,6 +753,26 @@ describe('FmModel390Page — Generar fichero / Presentar save first', () => {
     fireEvent.click(screen.getByTestId('FmModel390Page__present'));
     expect(toast.error).not.toHaveBeenCalled();
     expect(screen.getByTestId('PresentModal-confirm')).toBeTruthy();
+  });
+
+  it('a tax without box blocks Generar, and the user still reads which tax: in the banner and in Incidencias', async () => {
+    i18nState.ui = makeRealUI(loadLocaleDictionary('es_ES'));
+    try {
+      const noBox = { parameter: 'VAT_PURCHASE_NORMAL', rate: '0.00', taxes: 'Adquisiciones IVA 0%' };
+      const items = [{ origin: 'NO_BOX', severity: 'block', message: 'x', params: noBox }];
+      fetchDeclarationIncidents.mockResolvedValue({ blocking: 1, warning: 0, items });
+      const payload = { ...PAYLOAD, warnings: [{ code: 'NO_BOX', ...noBox }] };
+      render(<FmModel390Page decl={makeDecl({ _precomputed: payload })} {...props()} />);
+      await waitForBlocked();
+      fireEvent.click(screen.getByTestId('FmModel390Page__generate'));
+      expect(toast.error).toHaveBeenCalledWith('Resuelva las incidencias antes de generar el fichero o presentar.');
+      expect(screen.queryByTestId('FileGenModal390-confirm')).toBeNull();
+      expect(screen.getByTestId('FmBoxes390__warnings').textContent).toContain('Adquisiciones IVA 0%');
+      fireEvent.click(screen.getByRole('tab', { name: 'Incidencias' }));
+      expect(screen.getByTestId('Incidents390Tab').textContent).toContain('Adquisiciones IVA 0%');
+    } finally {
+      i18nState.ui = null;
+    }
   });
 });
 

@@ -338,6 +338,19 @@ describe('SupportChatContext', () => {
       expect(result.current.state.messages[0].id).toBe('m1');
     });
 
+    it('the message poll does nothing while the browser tab is hidden (it would mark the thread read)', async () => {
+      Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => 'hidden' });
+      try {
+        const { result } = await renderSupportChat();
+        act(() => { result.current.actions.open(); result.current.actions.selectConversation('c1'); });
+        mockApiFetch.mockClear();
+        await act(async () => { await vi.advanceTimersByTimeAsync(60000); });
+        expect(mockApiFetch.mock.calls.map(([url]) => url).filter((url) => url.includes('/messages'))).toEqual([]);
+      } finally {
+        delete document.visibilityState;
+      }
+    });
+
     it('the 5s message poll does nothing while the widget is closed', async () => {
       const { result } = await renderSupportChat();
       mockApiFetch.mockClear();

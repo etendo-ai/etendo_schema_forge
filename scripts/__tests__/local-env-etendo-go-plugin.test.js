@@ -305,14 +305,14 @@ describe('etendo-go plugin: backend feature flags from worktree.conf', () => {
   });
 
   it('exports the boolean flags as ETGO_FLAG_* and replaces only its own lines on the next up', () => {
-    write('worktree.conf', 'core - env/x\nfeature-flag sepa-remittances=true\nfeature-flag import-batch-size=5\nfeature-flag invoice-inbox=false\n');
+    write('worktree.conf', 'core - env/x\nfeature-flag sepa-remittances=true\nfeature-flag sample-numeric-flag=5\nfeature-flag invoice-inbox=false\n');
     const hand = 'export ETGO_FLAG_HAND_WRITTEN=true\n';
     runHook('up', { spaPort: 3105, envFile: `export ETGO_ALLOWED_ORIGINS=http://localhost:3105,http://127.0.0.1:3105\n${hand}` });
 
     let lines = read(ENV);
     assert.match(lines, new RegExp(`^export ETGO_FLAG_SEPA_REMITTANCES=true ${TAG}$`, 'm'));
     assert.match(lines, new RegExp(`^export ETGO_FLAG_INVOICE_INBOX=false ${TAG}$`, 'm'));
-    assert.doesNotMatch(lines, /IMPORT_BATCH_SIZE/, 'a number is a SPA-only override');
+    assert.doesNotMatch(lines, /SAMPLE_NUMERIC_FLAG/, 'a number is a SPA-only override');
 
     write('worktree.conf', 'core - env/x\nfeature-flag invoice-inbox=true\n');
     runHook('up', { spaPort: 3105 });

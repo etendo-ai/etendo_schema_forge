@@ -128,7 +128,7 @@ export function buildInlineRowUpdateHandler({ linesLayout, isDocumentReadOnly, a
       const raised = await raiseRowSaveConflict?.(res, row.id);
       // ETP-4557: a structured validation code reads as a localized message; raw text never shows.
       const structured = await structuredBackendError(res, ui);
-      const msg = structured?.message ?? await extractErrorMessage(res);
+      const msg = structured?.message ?? await extractErrorMessage(res, [...(fields ?? []), ...(lineFields ?? [])]);
       if (!raised) toast.error(msg || ui('networkError'));
       // The throw is what stops InlineLinesPanel from claiming the row was saved, but its catch
       // also toasts — so every inline failure used to surface TWICE (identical text, two stacked
@@ -180,7 +180,7 @@ export function buildCompletedLineFieldUpdateHandler({ canEditField, api, detail
     }
     const raised = await raiseRowSaveConflict?.(res, row.id);
     const structured = await structuredBackendError(res, ui);
-    const msg = structured?.message ?? await extractErrorMessage(res);
+    const msg = structured?.message ?? await extractErrorMessage(res, [...(fields ?? []), ...(lineFields ?? [])]);
     if (!raised) toast.error(msg || ui('networkError'));
     throw Object.assign(new Error(msg || 'PATCH failed'), { userNotified: true, invalidField: structured?.field });
   };

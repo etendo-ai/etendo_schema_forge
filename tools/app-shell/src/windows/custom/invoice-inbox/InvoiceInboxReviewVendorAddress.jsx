@@ -8,7 +8,7 @@ import {
   BUILDING_NUMBER_MAX_LENGTH,
   STREET_NAME_MAX_LENGTH,
 } from '@etendo-ai/app-shell-core/lib/locationAddress.js';
-import { extractedCountry, vendorAddressMissingParts } from './invoiceInboxReviewModel.js';
+import { extractedCountry, vendorAddressMissingParts, vendorAddressTooLongParts } from './invoiceInboxReviewModel.js';
 import { countryDisplay, countryPickPatch, countryValueToStore, isCountryId, locationPatch } from './invoiceInboxCountry.js';
 import { ReviewField } from './InvoiceInboxReviewParts.jsx';
 import { EntityPicker } from './InvoiceInboxReviewPickers.jsx';
@@ -100,30 +100,53 @@ function CountryField({ apiBaseUrl, editable, readOnly, country, countryKey, onP
   );
 }
 
-/** Street plus, under it, Number and Building name: the structured address of the Contacts location editor. */
-function StructuredStreet({ field, parts, taxIdKeyRow = null }) {
+/**
+ * ETP-6843 (CP-30b): the invalid flag and the inline "Máximo N caracteres (M)" of a text that overflows its column (a seeded
+ * value; the input caps what is typed). `over` is `{length, max}` or null. Spread into a field's options.
+ */
+function tooLongProps(ui, over) {
+  return over ? { invalid: true, error: ui('invoiceInboxReviewAddressTooLong', { max: over.max, length: over.length }) } : {};
+}
+
+/**
+ * The street of a structured address: required (empty: the "Enter the street" message), otherwise capped at 60 (an
+ * overflowing seeded value shows the counter message instead).
+ */
+function streetProps(ui, parts, tooLong) {
+  const base = {
+    required: true,
+    invalid: parts.street,
+    error: parts.street ? ui('invoiceInboxReviewAddressStreetRequired') : null,
+    maxLength: STREET_NAME_MAX_LENGTH,
+  };
+  return { ...base, ...tooLongProps(ui, tooLong.address) };
+}
+
+/**
+ * The tax id kind + the tax id and street + under them Number and Building name: the structured address of the Contacts
+ * location editor. ETP-6843: `taxIdKeyRow` (the identification type) goes ABOVE the tax id / street row, so the type is
+ * chosen before the number, and the address fields stay together.
+ */
+function StructuredStreet({ field, parts, tooLong, taxIdKeyRow = null }) {
   const ui = useUI();
   return (
     <>
+      {taxIdKeyRow}
       <div className="grid grid-cols-[minmax(96px,160px)_minmax(0,1fr)] gap-3">
         {field('taxId', ui('invoiceInboxReviewFieldTaxId'), { testSuffix: 'taxid' })}
-        {field('address', ui('streetNameLabel'), {
-          required: true,
-          invalid: parts.street,
-          error: parts.street ? ui('invoiceInboxReviewAddressStreetRequired') : null,
-          maxLength: STREET_NAME_MAX_LENGTH,
-        })}
+        {field('address', ui('streetNameLabel'), streetProps(ui, parts, tooLong))}
       </div>
-      {taxIdKeyRow}
       <div className="grid grid-cols-[minmax(96px,160px)_minmax(0,1fr)] gap-3" data-testid="invoice-inbox-review-vendor-new-building-row">
         {field('buildingNumber', ui('buildingNumberLabel'), {
           testSuffix: 'buildingnumber',
           maxLength: BUILDING_NUMBER_MAX_LENGTH,
           placeholder: ui('buildingNumberEmptyPlaceholder'),
+          ...tooLongProps(ui, tooLong.buildingNumber),
         })}
         {field('buildingName', ui('buildingNameLabel'), {
           testSuffix: 'buildingname',
           maxLength: BUILDING_NAME_MAX_LENGTH,
+          ...tooLongProps(ui, tooLong.buildingName),
         })}
       </div>
     </>
@@ -134,17 +157,17 @@ function StructuredStreet({ field, parts, taxIdKeyRow = null }) {
  * The flat layout (flag off): tax id + "Primera línea" (the single address line), then, under it, "Segunda línea" (optional,
  * `C_Location.ADDRESS2`, 60) beside the postal code. `postalField` is the form's postal code field, built by the caller.
  */
-function FlatStreet({ field, postalField, taxIdKeyRow = null }) {
+function FlatStreet({ field, postalField, tooLong, taxIdKeyRow = null }) {
   const ui = useUI();
   return (
     <>
+      {taxIdKeyRow}
       <div className="grid grid-cols-[minmax(96px,160px)_minmax(0,1fr)] gap-3">
         {field('taxId', ui('invoiceInboxReviewFieldTaxId'), { testSuffix: 'taxid' })}
-        {field('address', ui('invoiceInboxReviewFieldAddress'), { maxLength: STREET_NAME_MAX_LENGTH })}
+        {field('address', ui('invoiceInboxReviewFieldAddress'), { maxLength: STREET_NAME_MAX_LENGTH, ...tooLongProps(ui, tooLong.address) })}
       </div>
-      {taxIdKeyRow}
       <div className="grid grid-cols-[minmax(0,1fr)_96px] gap-3" data-testid="invoice-inbox-review-vendor-new-address2-row">
-        {field('address2', ui('invoiceInboxReviewFieldAddress2'), { maxLength: ADDRESS_LINE_MAX_LENGTH })}
+        {field('address2', ui('invoiceInboxReviewFieldAddress2'), { maxLength: ADDRESS_LINE_MAX_LENGTH, ...tooLongProps(ui, tooLong.address2) })}
         {postalField()}
       </div>
     </>
@@ -161,8 +184,8 @@ function FlatStreet({ field, postalField, taxIdKeyRow = null }) {
  * `field(key, label, extra)` builds one autosaving text field of the form (the parent owns the editor); `onEditLocation(fields)`
  * saves the country and the region as ONE `newVendor` patch.
  *
- * ETP-6843: `taxIdKeyRow` (optional node) is the new vendor's "Clave NIF País Residencia", drawn right under the tax id
- * row. A country pick sends the country alone; the server re-seeds the key and its answer carries it.
+ * ETP-6843: `taxIdKeyRow` (optional node) is the new vendor's "Clave NIF País Residencia", drawn ABOVE the tax id
+ * + street row (the type of identification before the number). A country pick sends the country alone; the server re-seeds the key and its answer carries it.
  *
  * @param {{field: Function, extracted: object, missing: Set<string>, editable: boolean, readOnly: boolean,
  *   apiBaseUrl: string, onEditLocation: (fields: {countryName?: string, region?: string}) => void,
@@ -181,11 +204,17 @@ export default function NewVendorAddress({ field, extracted, missing, detail = n
   // A country stored by id has no name the browser knows: its label always comes from the selector, even read only.
   const lookUp = (editable || isCountryId(countryText)) && !pickedNow;
   const found = useCountryByName({ apiBaseUrl, name: countryText, locale, enabled: lookUp });
-  const countryId = pickedNow?.id ?? found.id;
-  // The selector's label (its language), else the browser's name of the country in the UI language, else the text.
-  const country = pickedNow?.label || found.label || countryDisplay(countryText, locale);
-  const regionId = String(extracted.region ?? '');
   const parts = vendorAddressMissingParts(extracted, missing, structured, detail);
+  // ETP-6843: the server lists the country as missing while the stored text is not one it resolves (a printed "UK", a name
+  // of no country), even when the browser reads that text as a country. It is then NOT the vendor's country: show it as
+  // not chosen (placeholder, no tick, region disabled) so the person picks it, instead of a name that looks selected.
+  const unresolved = editable && parts.country && !pickedNow;
+  const countryId = unresolved ? undefined : (pickedNow?.id ?? found.id);
+  // The selector's label (its language), else the browser's name of the country in the UI language, else the text.
+  const country = unresolved ? '' : (pickedNow?.label || found.label || countryDisplay(countryText, locale));
+  const regionId = String(extracted.region ?? '');
+  // ETP-6843 (CP-30b): the texts longer than their column; they also block the confirm (`withLocalAddressBlocker`).
+  const tooLong = vendorAddressTooLongParts(extracted, structured);
   const pickCountry = ({ id, name }) => {
     const value = countryValueToStore(name, id);
     const patch = countryPickPatch({ value, stored, regionId, same: id === countryId });
@@ -221,7 +250,8 @@ export default function NewVendorAddress({ field, extracted, missing, detail = n
       editable={editable}
       readOnly={readOnly}
       country={country}
-      countryKey={countryId ?? `name:${countryText}`}
+      // Not chosen: an EMPTY value, so the picker shows its placeholder input (a non-empty one renders a chip).
+      countryKey={unresolved ? '' : (countryId ?? `name:${countryText}`)}
       invalid={parts.country}
       onPick={pickCountry}
       data-testid="CountryField__3b4318"
@@ -250,8 +280,8 @@ export default function NewVendorAddress({ field, extracted, missing, detail = n
   return (
     <>
       {structured
-        ? <StructuredStreet field={field} parts={parts} taxIdKeyRow={taxIdKeyRow} data-testid="StructuredStreet__3b4318" />
-        : <FlatStreet field={field} postalField={postalField} taxIdKeyRow={taxIdKeyRow} data-testid="FlatStreet__3b4318" />}
+        ? <StructuredStreet field={field} parts={parts} tooLong={tooLong} taxIdKeyRow={taxIdKeyRow} data-testid="StructuredStreet__3b4318" />
+        : <FlatStreet field={field} postalField={postalField} tooLong={tooLong} taxIdKeyRow={taxIdKeyRow} data-testid="FlatStreet__3b4318" />}
       <div className="flex flex-wrap gap-3" data-testid="invoice-inbox-review-vendor-new-locality-row">
         <div
           className={structured

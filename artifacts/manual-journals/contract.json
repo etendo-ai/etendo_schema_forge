@@ -1,8 +1,8 @@
 {
   "version": "0.36.0",
   "generatedAt": "2026-06-16T16:34:09.049Z",
-  "updatedAt": "2026-12-14T15:27:26.227Z",
-  "checksum": "ac63b7c37320c3ac",
+  "updatedAt": "2026-12-30T15:18:14.613Z",
+  "checksum": "11ca77b397877b3d",
   "frontendContract": {
     "window": {
       "id": "B917E8A7B0864ACEA9D941E3B7494E53",
@@ -614,7 +614,6 @@
             }
           }
         ],
-        "javaQualifier": "glJournalHeaderHandler",
         "draftMode": {
           "enabled": true,
           "processField": "documentAction",
@@ -1433,8 +1432,7 @@
               "required": true
             }
           }
-        ],
-        "javaQualifier": "glJournalHeaderHandler"
+        ]
       },
       "gLJournalLine": {
         "tableName": "GL_JournalLine",

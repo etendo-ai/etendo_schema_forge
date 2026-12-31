@@ -272,7 +272,7 @@ test('the rules are appended only with the flag; off, the prompt is the old one'
   const off = buildSystemPrompt(base);
   assert.equal(buildSystemPrompt({ ...base, ticketFollowup: false }), off);
   assert.equal(buildSystemPrompt({ ...base, ticketFollowup: true }), `${off}\n\n${TICKET_FOLLOWUP_RULES}`);
-  for (const other of [{ ...base, roadmapTool: false }, { ...base, nativeSupport: false }, { ...base, mode: 'page-help' }]) {
+  for (const other of [{ ...base, roadmapTool: false }, { ...base, nativeSupport: false }]) {
     assert.equal(buildSystemPrompt({ ...other, ticketFollowup: true }), buildSystemPrompt(other));
   }
 });

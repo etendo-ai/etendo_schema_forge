@@ -23,6 +23,24 @@ const NUM = 'px-3 py-1.5 text-right tabular-nums whitespace-nowrap';
 // Concepto stays in view while the figures scroll, but only from `sm` up: on a phone a 16rem pinned column would cover the whole
 // viewport (the figures never visible, the units drill unreachable), so there it scrolls with the table and is narrower.
 const STICKY = 'sm:sticky sm:left-0 sm:z-10';
+// How the code, name and tags of a row flow after the chevron. `line` (comparing, where the table scrolls anyway): side by side, so
+// Concepto is as wide as all of them together. `wrap` (no comparison): from `sm` up they read as one paragraph, so Concepto is as
+// narrow as its longest unbreakable piece, the table fits next to the open panel and the pinned column never covers a figure
+// (ETP-6942); a tag that wraps starts where the name does. On a phone both are the same wrapping flex row (`contents`).
+const CONCEPT_LAYOUT = {
+  line: { head: 'sm:min-w-[16rem]', row: '', text: 'contents', sku: 'whitespace-nowrap', name: '', count: 'ml-1', tag: 'ml-2' },
+  wrap: {
+    head: 'sm:min-w-[12rem]',
+    row: 'sm:items-start',
+    text: 'max-sm:contents min-w-0 flex-1 sm:leading-6',
+    // A code moves to the next line whole; it only breaks when it is wider than the column.
+    sku: 'max-sm:whitespace-nowrap sm:inline-block sm:max-w-full sm:[overflow-wrap:anywhere]',
+    name: 'sm:mr-1 sm:[overflow-wrap:anywhere]',
+    count: 'max-sm:ml-1 sm:mr-1',
+    tag: 'max-sm:ml-2 align-top',
+  },
+};
+const conceptLayout = (compare) => (compare ? CONCEPT_LAYOUT.line : CONCEPT_LAYOUT.wrap);
 // The compared date is the reference, not the figure being read: a quieter column.
 const REF = 'bg-muted/30 text-muted-foreground';
 const TH = REPORT_TABLE.cell;
@@ -131,17 +149,17 @@ function CostCells({ row, compare, isGroup }) {
 }
 
 // "Agotado" (there was stock at the compared date) is a warning; "Sin stock" just states it.
-function SoldOutBadge({ label }) {
-  return <Tag variant="yellow" className="ml-2" label={label} data-testid="DynamicStockTable__soldOut" />;
+function SoldOutBadge({ label, className }) {
+  return <Tag variant="yellow" className={className} label={label} data-testid="DynamicStockTable__soldOut" />;
 }
 
-function NoStockBadge({ label }) {
-  return <Tag variant="neutral" className="ml-2" label={label} data-testid="DynamicStockTable__noStock" />;
+function NoStockBadge({ label, className }) {
+  return <Tag variant="neutral" className={className} label={label} data-testid="DynamicStockTable__noStock" />;
 }
 
 /** Chevron of a group row; items (and groups with nothing under them) keep the space so the names line up. */
-function NoHistoryBadge({ label }) {
-  return <Tag variant="neutral" className="ml-2" label={label} data-testid="DynamicStockTable__noHistory" />;
+function NoHistoryBadge({ label, className }) {
+  return <Tag variant="neutral" className={className} label={label} data-testid="DynamicStockTable__noHistory" />;
 }
 
 function GroupToggle({ row, name, open, onToggle }) {
@@ -201,7 +219,7 @@ function HeaderRows({ showUnits, showValue, showCost, showWarehouse, unitsPct, c
           sort={sort}
           onSort={onSort}
           rowSpan={compare ? 2 : 1}
-          className={cn(TH, STICKY, 'bg-muted text-left align-bottom rounded-tl-lg min-w-[10rem] sm:min-w-[16rem]')}
+          className={cn(TH, STICKY, 'bg-muted text-left align-bottom rounded-tl-lg min-w-[10rem]', conceptLayout(compare).head)}
           data-testid="SortableTh__479680">{ui('dynamicReportConcept')}</SortableTh>
         {showWarehouse && <th scope="col" rowSpan={compare ? 2 : 1} className={cn(TH, 'text-left whitespace-nowrap align-bottom')} data-testid="DynamicStockTable__warehouseHead">{ui('stockReportWarehouse')}</th>}
         {showUnits && <SortableTh
@@ -257,6 +275,9 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
   // The cost is a figure of each date: with a comparison the cost at the stock date and at the compared date show side by side.
   const showCost = measure === 'both';
   const unitsPct = measure === 'units';
+  const concept = conceptLayout(compare);
+  // A long warehouse name wraps to keep the table within its box, except where the table scrolls anyway (comparing, or a phone).
+  const warehouseCell = cn('px-3 py-1.5 text-left font-normal', compare ? 'whitespace-nowrap' : 'max-sm:whitespace-nowrap');
   // The drill opens from the units column, or from the value when only the value is shown.
   const drillOn = showUnits ? 'units' : 'value';
   return (
@@ -301,26 +322,31 @@ export default function DynamicStockTable({ rows, expanded, onToggle, measure, c
                 data-row-type={row.type}
               >
                 <td className={cn('px-3 py-1.5', STICKY, isGroup ? 'bg-muted' : 'bg-card group-hover:bg-muted')}>
-                  <div className="flex items-center gap-1 max-sm:flex-wrap" style={{ paddingLeft: `${row.depth * 16}px` }}>
+                  <div className={cn('flex items-center gap-1 max-sm:flex-wrap', concept.row)} style={{ paddingLeft: `${row.depth * 16}px` }}>
                     <GroupToggle
                       row={row}
                       name={name}
                       open={open}
                       onToggle={onToggle}
                       data-testid="GroupToggle__stock" />
-                    {label.sku && <span className="mr-1 text-xs font-normal text-muted-foreground tabular-nums whitespace-nowrap" data-testid="DynamicStockTable__sku">{label.sku}</span>}
-                    {/* The name is always bold and in full ink, with or without stock: only the code, the tags and the figures are muted (ETP-6711). */}
-                    <span className="font-semibold text-foreground" data-testid="DynamicStockTable__name">{label.name}</span>
-                    {isGroup && <span className="ml-1 text-xs font-normal text-muted-foreground tabular-nums" data-testid="DynamicStockTable__count">({row.childCount})</span>}
-                    {row.soldOut && <SoldOutBadge label={ui('stockReportSoldOut')} data-testid="SoldOutBadge__stock" />}
-                    {noStock && !row.soldOut && <NoStockBadge label={ui('stockReportNoStock')} data-testid="NoStockBadge__stock" />}
-                    {noHistoryTag && <NoHistoryBadge label={ui('stockReportNoHistory')} data-testid="NoHistoryBadge__stock" />}
+                    <div className={concept.text}>
+                      {label.sku && <span className={cn('mr-1 text-xs font-normal text-muted-foreground tabular-nums', concept.sku)} data-testid="DynamicStockTable__sku">{label.sku}</span>}
+                      {' '}
+                      {/* The name is always bold and in full ink, with or without stock: only the code, the tags and the figures are muted (ETP-6711). */}
+                      <span className={cn('font-semibold text-foreground', concept.name)} data-testid="DynamicStockTable__name">{label.name}</span>
+                      {' '}
+                      {isGroup && <span className={cn('text-xs font-normal text-muted-foreground tabular-nums', concept.count)} data-testid="DynamicStockTable__count">({row.childCount})</span>}
+                      {' '}
+                      {row.soldOut && <SoldOutBadge className={concept.tag} label={ui('stockReportSoldOut')} data-testid="SoldOutBadge__stock" />}
+                      {noStock && !row.soldOut && <NoStockBadge className={concept.tag} label={ui('stockReportNoStock')} data-testid="NoStockBadge__stock" />}
+                      {noHistoryTag && <NoHistoryBadge className={concept.tag} label={ui('stockReportNoHistory')} data-testid="NoHistoryBadge__stock" />}
+                    </div>
                   </div>
                   {isGroup && noHistory && row.note && (
                     <div className="text-xs font-normal text-muted-foreground" style={{ paddingLeft: `${row.depth * 16 + 28}px` }} data-testid="DynamicStockTable__note">{row.note}</div>
                   )}
                 </td>
-                {showWarehouse && <td className="px-3 py-1.5 text-left whitespace-nowrap font-normal" data-testid="DynamicStockTable__warehouse">{isGroup ? '' : (row.warehouse_name || '—')}</td>}
+                {showWarehouse && <td className={warehouseCell} data-testid="DynamicStockTable__warehouse">{isGroup ? '' : (row.warehouse_name || '—')}</td>}
                 {showUnits && <MeasureCells
                   row={row}
                   measure="units"

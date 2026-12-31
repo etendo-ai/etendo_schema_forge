@@ -3,6 +3,7 @@
  *
  * Exposes endpoints for migrated Jasper reports:
  *   GET  /api/reports                    — list available migrated reports
+ *   POST /api/reports/printables       — authorized documents and list exports
  *   POST /api/reports/:id/query          — report data as JSON for the interactive view (ETP-6080)
  *   POST /api/reports/:id/render         — render via jsreport (returns HTML/PDF/etc)
  */
@@ -33,8 +34,9 @@ const { hydrateDocumentBranding, resolveCompanyLogoDataUrl } = await loadReportC
 const LOGO_DB_TIMEOUT_MS = 3000;
 const { resolveReportSession, reportAuthErrorBody, assertReportOrgAccess, assertReportAccess } = await loadReportCli('report-auth');
 // isChartTreeRender defaults off until the published core carries ETP-6084.
+// ETP-6942: resolveRenderParams (the groups format as the default of a grouped listing) leaves the params alone until then.
 // ETP-6417: the same for the grouped listing (`tree: 'groups'`, the Stock report) and the access id a contract may borrow.
-const { handleReportQuery, runReportSql, isChartTreeRender = () => false, isGroupsTreeRender = () => false, reportAccessId = (_dir, id) => id, invalidDateParam = () => null } = await loadReportCli('report-query');
+const { handleReportQuery, runReportSql, isChartTreeRender = () => false, isGroupsTreeRender = () => false, reportAccessId = (_dir, id) => id, invalidDateParam = () => null, resolveRenderParams = (_dir, _id, params) => params } = await loadReportCli('report-query');
 const CHART_TREE_SUPPORTED = typeof buildRenderChartTree === 'function';
 const { buildRenderGroupsTree, groupsTemplateFile } = await loadReportCli('report-groups').catch(() => ({}));
 const GROUPS_TREE_SUPPORTED = typeof buildRenderGroupsTree === 'function';
@@ -48,7 +50,6 @@ const { xlsxSheetOptionsFor, applyXlsxSheetOptions } = await loadReportCli('xlsx
 
 const ARTIFACTS_DIR = resolve(import.meta.dirname, '../../../artifacts');
 const ROOT = resolve(ARTIFACTS_DIR, '..');
-const DEFAULT_JSREPORT_URL = 'http://localhost:5488';
 const DEFAULT_ETENDO_URL = 'http://localhost:8080/etendo';
 // ETP-5666 — set by the plugin factory from the `etendoUrl` / `jsreportUrl`
 // options that vite.config.js resolves via loadEnv (.env.local). The
@@ -56,7 +57,7 @@ const DEFAULT_ETENDO_URL = 'http://localhost:8080/etendo';
 // .env.local into process.env, so reading them alone sent session checks to
 // the default context (404 → 401 → logout).
 let etendoUrl = DEFAULT_ETENDO_URL;
-let jsreportUrl = DEFAULT_JSREPORT_URL;
+const loadTemplates = () => import('../../../templates/reports/printables.js');
 const REPORT_PARTIALS_DIR = resolve(ROOT, 'templates', 'reports');
 
 function expandReportPartials(templateContent) {
@@ -198,8 +199,8 @@ async function fetchReportData(reportId, { limit, session, params = {}, locale, 
     throw new Error(`Mock data file not found for report '${reportId}'`);
   }
 
-  // Real mode: NEO API (calls Etendo backend via NeoHandler). ETP-6417: the interactive view's grouped export
-  // (`tree: 'groups'` + its expanded nodes) reads the contract's SQL instead; the old viewer keeps this path.
+  // Real mode: NEO API (calls Etendo backend via NeoHandler). ETP-6417: a grouped listing
+  // (`tree: 'groups'`) reads the contract's SQL instead; only the classic viewer keeps this path (ETP-6942).
   if (contract.neo?.endpoint && !isGroupsTreeRender(contract, params)) {
     const neoUrl = `${etendoUrl}${contract.neo.endpoint}`;
     const neoBody = { ...(contract.neo.body || {}), ...params };
@@ -477,28 +478,12 @@ function createReportPool() {
 }
 
 /**
- * ETP-6783: the request side of /render, after the session check, as in the report server: only a deployed report
- * renders (404), and the body is read after it so a malformed one never answers before a 401.
- * Returns { body } or { failure: { status, body } }.
+ * ETP-6239 / ETP-6783: a bad `periods` keeps its message; any other render failure is a fixed code.
  * follow-up: Use the shared report id and error helpers in the dev report plugin
  */
-async function readRenderRequest(reportId, req) {
-  if (!existsSync(join(ARTIFACTS_DIR, reportId, 'report-contract.json'))) {
-    return { failure: { status: 404, body: { error: 'REPORT_NOT_FOUND', code: 'REPORT_NOT_FOUND' } } };
-  }
-  let rawBody = '';
-  for await (const chunk of req) rawBody += chunk;
-  let body = null;
-  try {
-    body = JSON.parse(rawBody || '{}');
-  } catch { /* answered below */ }
-  if (body && typeof body === 'object') return { body };
-  return { failure: { status: 400, body: { error: 'Invalid JSON body', code: 'INVALID_BODY' } } };
-}
-
-/** ETP-6239 / ETP-6783: a bad `periods` keeps its message; any other render failure is a fixed code. */
-function renderErrorBody(e) {
+function renderErrorBody(e, ReportRendererError) {
   if (e?.name === 'ReportPeriodsError') return { status: e.status, body: { error: e.message, code: e.code } };
+  if (e instanceof ReportRendererError) return { status: 502, body: { error: 'REPORT_RENDER_FAILED', code: 'REPORT_RENDER_FAILED' } };
   return { status: 500, body: { error: 'RENDER_FAILED', code: 'RENDER_FAILED' } };
 }
 
@@ -525,18 +510,73 @@ async function checkRenderOrgAccess(reportId, session, params) {
   }
 }
 
+/**
+ * ETP-6786: refuses a selector the session's role cannot read, before any DB access. NEO's
+ * `myreportaccess` lists the readable selector types (`selectors`), decided in com.etendoerp.go;
+ * a missing list or an unanswered check refuses. Same rule as the report server's
+ * `assertSelectorAccess`, kept here until the published CLI package exports it.
+ */
+async function assertSelectorAccess(session, type, etendoBase) {
+  const refuse = (status, code) => Object.assign(new Error(code), { status, code });
+  let data;
+  try {
+    const res = await fetch(`${etendoBase}/sws/neo/myreportaccess`, { headers: session.forwardHeaders });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const body = await res.json();
+    const result = body?.result ?? body;
+    data = typeof result === 'string' ? JSON.parse(result) : result;
+  } catch {
+    throw refuse(502, 'REPORT_ACCESS_UNAVAILABLE');
+  }
+  if (!Array.isArray(data?.selectors) || !data.selectors.includes(type)) {
+    throw refuse(403, 'SELECTOR_ACCESS_DENIED');
+  }
+}
+
+// The functional checkout may still be on the previous CLI pin during
+// rollout. Allow unrelated Vite builds, but never fall back to forwarding a
+// browser payload or bypassing the new record checks.
+async function privateReportServices(res) {
+  try {
+    const [renderer, printables, documents] = await Promise.all([
+      loadReportCli('jsreport-client'), loadReportCli('report-printables'), loadReportCli('report-documents'),
+    ]);
+    return { ...renderer, ...printables, ...documents };
+  } catch {
+    res.statusCode = 503;
+    res.setHeader('Content-Type', 'application/json');
+    res.end(JSON.stringify({ code: 'REPORT_SERVICE_UNAVAILABLE', error: 'REPORT_SERVICE_UNAVAILABLE' }));
+    return null;
+  }
+}
+
 export default function reportApiPlugin(options = {}) {
   etendoUrl = options.etendoUrl || process.env.ETENDO_URL || DEFAULT_ETENDO_URL;
-  jsreportUrl = options.jsreportUrl || process.env.JSREPORT_URL || DEFAULT_JSREPORT_URL;
+  const rendererEnv = {
+    JSREPORT_URL: options.jsreportUrl ?? process.env.JSREPORT_URL,
+    JSREPORT_USERNAME: options.jsreportUsername ?? process.env.JSREPORT_USERNAME,
+    JSREPORT_PASSWORD: options.jsreportPassword ?? process.env.JSREPORT_PASSWORD,
+  };
   // The separators cache is keyed implicitly on etendoUrl — drop it so a
   // re-invoked factory (new base URL) never serves the previous instance's.
   currencySeparatorsPromise = null;
-  return {
+  const plugin = {
     name: 'report-api',
     configureServer(server) {
       server.middlewares.use(async (req, res, next) => {
         const url = new URL(req.url, 'http://localhost');
         const path = url.pathname;
+
+        if (path === '/api/reports/printables') {
+          const services = await privateReportServices(res);
+          if (!services) return;
+          await services.handlePrintable(req, res, {
+            etendoBase: etendoUrl, artifactsDir: ARTIFACTS_DIR, rendererEnv,
+            getSeparators: getReportCurrencySeparators,
+            loadTemplates,
+          });
+          return;
+        }
 
         // GET /sws/report-selectors/:type?q=search — search BP, Product, Org for report filters
         // Also matches legacy /api/report-selectors/ path used in older builds.
@@ -567,8 +607,11 @@ export default function reportApiPlugin(options = {}) {
           let session;
           try {
             session = await resolveReportSession(req.headers, { method: req.method, etendoBase: etendoUrl });
+            await assertSelectorAccess(session, type, etendoUrl);
           } catch (e) {
-            const { status, body } = reportAuthErrorBody(e);
+            const { status, body } = e.code === 'SELECTOR_ACCESS_DENIED' || e.code === 'REPORT_ACCESS_UNAVAILABLE'
+              ? { status: e.status, body: { error: e.message, code: e.code } }
+              : reportAuthErrorBody(e);
             res.statusCode = status;
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify(body));
@@ -913,7 +956,6 @@ export default function reportApiPlugin(options = {}) {
         const renderMatch = path.match(/^\/api\/reports\/([\w-]+)\/render$/);
         if (req.method === 'POST' && renderMatch) {
           const reportId = renderMatch[1];
-
           // ETP-5460: resolve identity from the session cookie BEFORE any
           // report data fetch — a missing/invalid/CSRF-rejected session must
           // reach the SPA with the exact status resolveReportSession decided
@@ -932,16 +974,19 @@ export default function reportApiPlugin(options = {}) {
             return;
           }
 
-          const request = await readRenderRequest(reportId, req);
-          if (request.failure) {
-            res.statusCode = request.failure.status;
-            res.setHeader('Content-Type', 'application/json');
-            res.end(JSON.stringify(request.failure.body));
+          const services = await privateReportServices(res);
+          if (!services) return;
+          const { prepareReportRender, paginateDocuments, renderPrivateReport, ReportRendererError, sendPrintError } = services;
+          let request;
+          try {
+            request = await prepareReportRender(req, reportId, { session, artifactsDir: ARTIFACTS_DIR, etendoBase: etendoUrl });
+          } catch (e) {
+            sendPrintError(res, e);
             return;
           }
-          const parsedBody = request.body;
           // `dynamicLabels` (ETP-6618): an interactive view's export names its filters as the panel does. Mirrors the report-server.
-          const { format = 'html', limit, params = {}, locale = 'en_US', dynamicLabels = false } = parsedBody;
+          const { format = 'html', limit, params: sentParams = {}, locale = 'en_US', dynamicLabels = false } = request;
+          const params = resolveRenderParams(ARTIFACTS_DIR, reportId, sentParams);
 
           // ETP-6080: the same org check /query runs, before any report data is read.
           try {
@@ -1140,37 +1185,21 @@ export default function reportApiPlugin(options = {}) {
               };
             }
 
-            let jsRes;
-            try {
-              jsRes = await fetch(`${jsreportUrl}/api/report`, {
-                method: 'POST',
-                headers: { 'Content-Type': 'application/json' },
-                body: JSON.stringify(payload),
-              });
-            } catch (connErr) {
-              const isConnRefused = connErr.message?.includes('ECONNREFUSED') || connErr.message === 'fetch failed';
-              if (isConnRefused) {
-                throw new Error(`jsreport is not running — start it with: make report-serve-detach`);
-              }
-              throw connErr;
-            }
-
-            if (!jsRes.ok) {
-              const text = await jsRes.text();
-              throw new Error(`jsreport ${jsRes.status}: ${text.slice(0, 200)}`);
-            }
-
-            const contentType = jsRes.headers.get('content-type') || 'text/html';
+            await paginateDocuments(payload, request.documentIds, {
+              loadTemplates,
+              fetchDocument: documentId => fetchReportData(reportId, { session, params: { documentId }, locale, format }),
+              computeQr: header => computeDocumentQrDataUrl(header, { qrcode: _require('qrcode') }),
+            });
+            const { contentType, body } = await renderPrivateReport(payload, rendererEnv);
             res.setHeader('Content-Type', contentType);
-            const body = Buffer.from(await jsRes.arrayBuffer());
             // ETP-6719: a CSV starts with the UTF-8 BOM (same as the deployed report server), or Excel mangles accents.
             // ETP-6711: an Excel whose template opts in (contract.xlsxSheet) gets a frozen header row and an autofilter, exactly as in the report server.
             const xlsxOptions = format === 'xlsx' && xlsxSheetOptionsFor ? xlsxSheetOptionsFor(contract, perFormatTemplatePath === templatePath ? perFormatTemplateFile : 'template.hbs') : null;
             res.end(xlsxOptions ? await applyXlsxSheetOptions(body, xlsxOptions) : format === 'csv' ? Buffer.concat([Buffer.from([0xef, 0xbb, 0xbf]), body]) : body);
           } catch (e) {
-            // ETP-6239 / ETP-6783: a bad `periods` is the caller's; anything else is a fixed RENDER_FAILED (cause in the log).
+            // ETP-6239 / ETP-6783: a bad `periods` is the caller's; anything else is a fixed code (cause in the log).
             if (e?.name !== 'ReportPeriodsError') console.error('[report-api] render:', e?.message);
-            const { status, body: errorBody } = renderErrorBody(e);
+            const { status, body: errorBody } = renderErrorBody(e, ReportRendererError);
             res.statusCode = status;
             res.setHeader('Content-Type', 'application/json');
             res.end(JSON.stringify(errorBody));
@@ -1182,4 +1211,6 @@ export default function reportApiPlugin(options = {}) {
       });
     },
   };
+  plugin.configurePreviewServer = plugin.configureServer;
+  return plugin;
 }

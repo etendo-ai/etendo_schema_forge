@@ -346,12 +346,12 @@ describe('account and company scoped exposure telemetry', () => {
     const trackImpl = vi.fn();
     const rumEvaluationImpl = vi.fn();
     const hook = createFlagExposureHook({ trackImpl, rumEvaluationImpl });
-    hook.after(hookContext({ flagKey: 'import-batch-size' }), { value: 20, reason: 'STATIC' });
-    hook.after(hookContext({ flagKey: 'import-batch-size' }), { value: Infinity });
+    hook.after(hookContext({ flagKey: 'sample-numeric-flag' }), { value: 20, reason: 'STATIC' });
+    hook.after(hookContext({ flagKey: 'sample-numeric-flag' }), { value: Infinity });
     expect(trackImpl).toHaveBeenCalledTimes(1);
     expect(trackImpl).toHaveBeenCalledWith('feature_flag_evaluated', expect.objectContaining({ value: 20, reason: 'STATIC' }));
     expect(trackImpl.mock.calls[0][1]).not.toHaveProperty('enabled');
-    expect(rumEvaluationImpl).toHaveBeenCalledWith('import_batch_size', 20);
+    expect(rumEvaluationImpl).toHaveBeenCalledWith('sample_numeric_flag', 20);
   });
 
   it('reports an evaluation error once per identity and excludes telemetry kill switches', () => {

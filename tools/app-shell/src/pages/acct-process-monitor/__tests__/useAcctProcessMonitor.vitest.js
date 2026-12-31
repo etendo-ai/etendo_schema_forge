@@ -73,10 +73,13 @@ describe('parseRunTimestamp', () => {
     expect(parseRunTimestamp('not-a-timestamp')).toBeNull();
   });
 
-  it('parses the zone-less server wall clock as LOCAL time, so the hour is never shifted', () => {
-    // The backend emits `timestamp without time zone` as yyyy-MM-ddTHH:mm:ss. Reading it back with
-    // local getters must return the same wall clock it was written with — under a negative UTC
-    // offset a UTC parse would move both the hour and, near midnight, the day.
+  it('honours the offset the backend sends, so the browser shows the same instant', () => {
+    expect(parseRunTimestamp('2026-12-29T17:53:00Z').toISOString()).toBe('2026-12-29T17:53:00.000Z');
+    expect(parseRunTimestamp('2026-12-29T14:53:00-03:00').toISOString())
+      .toBe('2026-12-29T17:53:00.000Z');
+  });
+
+  it('parses a zone-less timestamp from an older backend as LOCAL time', () => {
     const parsed = parseRunTimestamp('2026-09-10T23:45:07');
     expect(parsed.getFullYear()).toBe(2026);
     expect(parsed.getMonth()).toBe(8);

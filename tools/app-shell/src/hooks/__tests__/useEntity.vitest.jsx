@@ -995,6 +995,26 @@ describe('useEntity', () => {
   // ---------------------------------------------------------------------------
 
   describe('handleSelect', () => {
+    // ETP-6921: the autosave-on-blur revert reselects the saved record (ETP-4670). The restored
+    // value is valid, so the mark the refused save left under it must go with the typed value.
+    it('drops the inline errors of a refused save when the record is reverted', async () => {
+      globalThis.fetch.mockResolvedValue({ ok: true, json: async () => ({ response: { data: [] } }) });
+      const { result } = renderEntity('header', 'lines', { skipListFetch: true });
+      act(() => { result.current.handleSelect({ id: '1', searchKey: 'OLD' }); });
+      act(() => { result.current.handleChange('searchKey', 'TAKEN'); });
+      const body = { error: { code: 'duplicate_key', fields: ['searchKey'], message: 'Already used' } };
+      const refusal = { ok: false, status: 409, json: async () => body, clone: () => ({ json: async () => body }) };
+      globalThis.fetch.mockResolvedValue(refusal);
+      await act(async () => { await result.current.handleSave(); });
+      expect(result.current.fieldErrors).toEqual({ searchKey: 'fieldDuplicateValue' });
+
+      globalThis.fetch.mockResolvedValue({ ok: true, json: async () => ({ response: { data: [] } }) });
+      act(() => { result.current.handleSelect(result.current.selected); });
+
+      expect(result.current.editing.searchKey).toBe('OLD');
+      expect(result.current.fieldErrors).toEqual({});
+    });
+
     it('sets selected and editing from row', () => {
       const { result } = renderEntity('header', null, { skipListFetch: true });
       const row = { id: 's1', name: 'Selected' };

@@ -34,7 +34,7 @@ import { useFontsReady } from '@/hooks/useFontsReady.js';
 import { useLinesScrollHost, useAddRowScrollHostWidth, usePublishLinesAddRowDraft } from '@/lib/linesScrollHost.js';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { DateField } from '@/components/ui/date-field';
-import { CELL_RENDERERS, renderNeutralTagCell } from './DataTable.cellRenderers.jsx';
+import { CELL_RENDERERS, createGridDateFormatter, renderNeutralTagCell } from './DataTable.cellRenderers.jsx';
 import { gridHeaderProps, gridReorderHandle, gridResizeHandle } from './GridColumnHeaderControls.jsx';
 import { tagColumnsFromAux } from '@/lib/auxReference.js';
 import { resolveColumnLink, resolveFkNavigation } from './fkNavigation.js';
@@ -3363,7 +3363,7 @@ export function DataTable({
   // per row, so the row's own value must always win. See lib/rowCurrency.js.
   const sessionCurrency = useCurrency();
   const dateFormatter = useMemo(
-    () => new Intl.DateTimeFormat(locale.replace('_', '-'), { year: 'numeric', month: '2-digit', day: '2-digit' }),
+    () => createGridDateFormatter(locale),
     [locale]
   );
   const [searchQuery, setSearchQuery] = useState('');

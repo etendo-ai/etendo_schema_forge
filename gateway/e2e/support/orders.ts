@@ -6,7 +6,7 @@ import { api, createRecord, expectErrorDocument, expectStatus, resource } from '
 import { cleanupCreated, keepAsLeftover, scoped } from './cleanup.ts';
 import { createAddress, createContact, createProduct, firstPaymentMethodId, firstWarehouseId } from './fixtures.ts';
 import {
-  expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectStaleEtagRefused,
+  expectClearingRefused, expectDeleted, expectListed, expectMissingIfMatchRefused, expectPatchWithEtag, expectStaleEtagRefused,
   itemPath, patch, readWithEtag, type LifecycleSpec,
 } from './lifecycle.ts';
 
@@ -113,6 +113,15 @@ export function describeOrderFlow(kind: 'sales-order' | 'purchase-order'): void 
       await expectStaleEtagRefused(order);
       await expectMissingIfMatchRefused(order);
     });
+
+    if (kind === 'purchase-order') {
+      it('[GO] refuses to clear scheduled_delivery_date on an update: 400 missing_required_field, and a stale ETag is 412', async () => {
+        await scoped(async () => {
+          const header = await createDraftOrder(kind, { contactId, addressId, warehouseId });
+          await expectClearingRefused({ collection: kind, type: kind, id: header.id }, 'scheduled_delivery_date', { order_date: '2026-10-15' });
+        });
+      });
+    }
 
     it('deletes the line and the draft header, and both answer 404 afterwards', async () => {
       await expectDeleted(line);

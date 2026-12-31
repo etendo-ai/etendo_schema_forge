@@ -6,11 +6,12 @@ import {
   DISCARD_ERROR_LABEL_KEYS, DISCARD_FALLBACK_KEY, DISCARD_STOPPING_CODES,
   discardFailureCode, discardReasonKey,
   CONFIRM_ERROR_LABEL_KEYS, CONFIRM_FALLBACK_KEY, CONFIRM_SEVERAL_KEY, CONFIRM_STOPPING_CODES, confirmReasonKey,
-  CONFIRM_FAILED_DETAIL_KEYS, CONFIRM_STEP_KEYS, confirmFailedDetail, vendorAddressFieldsTail,
+  CONFIRM_FAILED_DETAIL_KEYS, CONFIRM_STEP_KEYS, confirmFailedDetail, vendorAddressFieldsTail, localizeBackendReason,
   reprocessToast, reprocessSkipKey, reprocessErrorKey, REPROCESS_SKIP_LABEL_KEYS, REPROCESS_ERROR_LABEL_KEYS,
   REPROCESS_SKIP_FALLBACK_KEY, REPROCESS_ERROR_FALLBACK_KEY,
   PROCESSING_STAGE_LABEL_KEYS, processingStageLabelKey,
 } from '../invoiceInboxMessages.js';
+import { SAVE_ERROR_LABEL_KEYS, saveErrorKey } from '../invoiceInboxReviewModel.js';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -369,6 +370,84 @@ describe('the new vendor address refusal never shows internal field names (ETP-6
       assert.ok(locales[locale].invoiceInboxConfirmErrorVendorAddress.length > 10, locale);
       assert.doesNotMatch(locales[locale].invoiceInboxConfirmErrorVendorAddress, /streetName|cityName/);
     }
+  });
+});
+
+describe('vendor_address_too_long messages (ETP-6843, CP-30b)', () => {
+  const here = dirname(fileURLToPath(import.meta.url));
+  const locales = Object.fromEntries(['en_US', 'es_ES', 'es_AR'].map((l) => [
+    l, JSON.parse(readFileSync(join(here, '..', '..', '..', '..', 'locales', `${l}.json`), 'utf8')).genericLabels,
+  ]));
+  const uiOf = (locale) => (key, params = {}) => String(locales[locale][key] ?? key).replace(/\{(\w+)\}/g, (_, k) => params[k] ?? '');
+
+  it('the confirm batch reason and the save refusal key are mapped by code', () => {
+    assert.equal(confirmReasonKey('vendor_address_too_long'), 'invoiceInboxConfirmReasonVendorAddressTooLong');
+    assert.equal(CONFIRM_ERROR_LABEL_KEYS.vendor_address_too_long, 'invoiceInboxConfirmReasonVendorAddressTooLong');
+    assert.equal(saveErrorKey('vendor_address_too_long'), 'invoiceInboxConfirmErrorVendorAddressTooLong');
+    assert.equal(SAVE_ERROR_LABEL_KEYS.vendor_address_too_long, 'invoiceInboxConfirmErrorVendorAddressTooLong');
+  });
+
+  it('is a per-document refusal, not one that stops the batch', () => {
+    assert.equal(CONFIRM_STOPPING_CODES.has('vendor_address_too_long'), false);
+  });
+
+  it('vendorAddressFieldsTail accepts bare keys, {field, max} objects and a mix, deduplicated by label', () => {
+    const ui = uiOf('en_US');
+    assert.equal(vendorAddressFieldsTail(ui, { fields: ['address'] }), ': Street');
+    assert.equal(vendorAddressFieldsTail(ui, { fields: [{ field: 'address', max: 60 }] }), ': Street');
+    assert.equal(vendorAddressFieldsTail(ui, { fields: [{ field: 'address', max: 60 }, { field: 'buildingNumber', max: 16 }, { field: 'buildingName', max: 35 }] }),
+      ': Street, Number, Building name');
+    assert.equal(vendorAddressFieldsTail(ui, { fields: ['address', { field: 'buildingName', max: 35 }] }), ': Street, Building name');
+    assert.equal(vendorAddressFieldsTail(ui, { fields: ['address', { field: 'streetName', max: 60 }] }), ': Street');
+  });
+
+  it('vendorAddressFieldsTail drops an unknown, name-less or null object entry instead of crashing', () => {
+    const ui = uiOf('en_US');
+    assert.equal(vendorAddressFieldsTail(ui, { fields: [{ field: 'internalColumn', max: 5 }] }), '');
+    assert.equal(vendorAddressFieldsTail(ui, { fields: [{ max: 60 }, null, {}] }), '');
+    assert.equal(vendorAddressFieldsTail(ui, { fields: [null, { field: 'address', max: 60 }] }), ': Street');
+    assert.equal(vendorAddressFieldsTail(ui, { fields: [{ name: 'address' }] }), ': Street');
+  });
+
+  it('localizeBackendReason turns the raw English "Field(s) exceed maximum length" into the friendly text in every locale', () => {
+    const raw = 'Field(s) exceed maximum length: streetName';
+    assert.equal(localizeBackendReason(uiOf('en_US'), raw), 'The vendor address has texts that are too long: Street. Shorten them and confirm again.');
+    assert.equal(localizeBackendReason(uiOf('es_ES'), raw), 'La dirección del proveedor tiene textos demasiado largos: Calle. Acórtalos y vuelve a confirmar.');
+    assert.equal(localizeBackendReason(uiOf('es_AR'), raw), 'La dirección del proveedor tiene textos demasiado largos: Calle. Acortalos y volvé a confirmar.');
+    assert.doesNotMatch(localizeBackendReason(uiOf('es_ES'), raw), /streetName|exceed/);
+  });
+
+  it('is matched case-insensitively, lists several known fields and keeps the labels deduplicated', () => {
+    const es = uiOf('es_ES');
+    assert.equal(localizeBackendReason(es, 'FIELD(S) EXCEED MAXIMUM LENGTH: streetName, buildingNumber'),
+      'La dirección del proveedor tiene textos demasiado largos: Calle, Número. Acórtalos y vuelve a confirmar.');
+    assert.equal(localizeBackendReason(es, 'Field(s) exceed maximum length: streetName, address'),
+      'La dirección del proveedor tiene textos demasiado largos: Calle. Acórtalos y vuelve a confirmar.');
+  });
+
+  it('an unknown field name is never shown: the sentence stays friendly with no field tail', () => {
+    assert.equal(localizeBackendReason(uiOf('en_US'), 'Field(s) exceed maximum length: secretColumn'),
+      'The vendor address has texts that are too long. Shorten them and confirm again.');
+    assert.equal(localizeBackendReason(uiOf('es_ES'), 'Field(s) exceed maximum length: secretColumn, streetName'),
+      'La dirección del proveedor tiene textos demasiado largos: Calle. Acórtalos y vuelve a confirmar.');
+  });
+
+  it('a multi-line body is not that sentence and is kept as the raw text', () => {
+    const raw = 'Field(s) exceed maximum length: streetName\ncityName';
+    assert.equal(localizeBackendReason(uiOf('en_US'), raw), raw);
+  });
+
+  it('other English texts are not mistaken for it', () => {
+    assert.equal(localizeBackendReason(uiOf('en_US'), 'Something unforeseen'), 'Something unforeseen');
+    assert.equal(localizeBackendReason(uiOf('en_US'), null), null);
+    assert.equal(localizeBackendReason(uiOf('en_US'), ''), null);
+  });
+
+  it('confirmFailedDetail translates the stored raw reason of a failed vendor address step and a legacy string', () => {
+    const raw = 'Field(s) exceed maximum length: streetName';
+    const info = { code: 'step_failed', params: { step: 'vendorAddress', reason: raw } };
+    assert.equal(confirmFailedDetail(uiOf('es_ES'), info), 'Dirección del nuevo proveedor: La dirección del proveedor tiene textos demasiado largos: Calle. Acórtalos y vuelve a confirmar.');
+    assert.equal(confirmFailedDetail(uiOf('es_ES'), null, raw), 'La dirección del proveedor tiene textos demasiado largos: Calle. Acórtalos y vuelve a confirmar.');
   });
 });
 

@@ -21,7 +21,7 @@ name: Deploy Public API gateway
 # CREDENTIALS
 # AWS via an OIDC role (infra repo, 14-security.yaml). No static AWS keys. The
 # role can only push to ECR etendo/public-api-gateway and update this one
-# service. Packages use ETENDOBOT_TOKEN with read:packages.
+# service. Packages use ETENDO_AI_BOT_TOKEN with read:packages.
 #
 # THIS REPOSITORY IS PUBLIC, AND SO ARE ITS ACTIONS LOGS
 # The AWS account id and the role ARN come from secrets (AWS_ACCOUNT_ID,
@@ -151,7 +151,7 @@ jobs:
       # COPYed into the image and must not end up pointing at a local tarball.
       - name: Gateway tests
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.ETENDOBOT_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.ETENDO_AI_BOT_TOKEN }}
         if: steps.plan.outputs.build == 'true'
         run: |
           set -euo pipefail
@@ -166,7 +166,7 @@ jobs:
 
       - name: Build image
         env:
-          NODE_AUTH_TOKEN: ${{ secrets.ETENDOBOT_TOKEN }}
+          NODE_AUTH_TOKEN: ${{ secrets.ETENDO_AI_BOT_TOKEN }}
         if: steps.plan.outputs.build == 'true'
         run: |
           set -euo pipefail

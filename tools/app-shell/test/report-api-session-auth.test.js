@@ -37,6 +37,9 @@ import { loadReportCli } from '../vite-plugins/report-cli.js';
 // ETP-6417: the groups render needs a core that carries `report-groups.js` (LOCAL_CORE=1 until it is published).
 const GROUPS_CORE_SKIP = typeof (await loadReportCli('report-groups').catch(() => ({}))).buildRenderGroupsTree !== 'function'
   && 'core without the groups tree (run with LOCAL_CORE=1)';
+// ETP-6942: the same for the groups format as the default of a grouped listing's render.
+const RENDER_DEFAULT_CORE_SKIP = typeof (await loadReportCli('report-query')).resolveRenderParams !== 'function'
+  && 'core without resolveRenderParams (run with LOCAL_CORE=1)';
 
 const PLUGIN_SRC = readFileSync(
   fileURLToPath(new URL('../vite-plugins/report-api.js', import.meta.url)),
@@ -90,7 +93,13 @@ let fetchCalls;
 let originalFetch;
 let sessionFetchCount;
 
-function stubFetch({ sessionOk = true, sessionStatus = 200, roleOrgs = ['0'] } = {}) {
+const SELECTOR_TYPES = [
+  'bpartner', 'bpartner-customer', 'bpartner-vendor', 'product', 'product-all', 'product-stockable',
+  'warehouse', 'product-category', 'project', 'costcenter', 'org', 'account', 'accounting',
+  'acctschema', 'year', 'currency', 'tax', 'tax-category',
+];
+
+function stubFetch({ sessionOk = true, sessionStatus = 200, roleOrgs = ['0'], selectors = SELECTOR_TYPES } = {}) {
   fetchCalls = [];
   sessionFetchCount = 0;
   originalFetch = globalThis.fetch;
@@ -112,11 +121,27 @@ function stubFetch({ sessionOk = true, sessionStatus = 200, roleOrgs = ['0'] } =
         }),
       };
     }
+    if (urlStr.includes('/sws/neo/myreportaccess')) {
+      return { ok: true, status: 200, json: async () => ({ result: JSON.stringify({ selectors }) }) };
+    }
     if (urlStr.includes('/api/report')) {
       return {
-        ok: true, status: 200, headers: { get: () => 'text/html' },
-        arrayBuffer: async () => new ArrayBuffer(0), text: async () => '',
+        ok: true, status: 200, headers: { get: () => 'application/pdf' },
+        arrayBuffer: async () => Buffer.from('%PDF-fixture'), text: async () => '',
       };
+    }
+    if (urlStr.includes('/sales-order/header?')) {
+      const params = new URL(urlStr).searchParams;
+      assert.equal(params.get('_startRow'), '0');
+      assert.equal(params.get('_endRow'), '1');
+      assert.deepEqual(JSON.parse(params.get('criteria')), [{ fieldName: 'id', operator: 'equals', value: 'ORDER1' }]);
+      return { ok: true, status: 200, json: async () => ({ response: { data: [{ id: 'ORDER1', client: 'C1' }] } }) };
+    }
+    if (urlStr.endsWith('/sws/neo/sales-order')) {
+      return Response.json({ name: 'sales-order', type: 'W', entities: [{ name: 'header' }] });
+    }
+    if (urlStr.endsWith('/sws/neo/printable-data/sales-order/ORDER1')) {
+      return Response.json({ document: 'sales-order', data: { documentNo: 'Trusted record' } });
     }
     // NEO data response
     return {
@@ -204,10 +229,10 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       assert.equal(res.statusCode, 401);
     });
 
-    it('answers 400 INVALID_BODY for a malformed body with a session, and 401 without one', async () => {
+    it('answers 400 INVALID_PRINT_REQUEST for a malformed body with a session, and 401 without one', async () => {
       const withSession = await render(NEO_REPORT_ID, 'not-json', validSessionHeaders('POST'));
       assert.equal(withSession.statusCode, 400);
-      assert.equal(JSON.parse(withSession.body).code, 'INVALID_BODY');
+      assert.equal(JSON.parse(withSession.body).code, 'INVALID_PRINT_REQUEST');
       const anonymous = await render(NEO_REPORT_ID, 'not-json', {});
       assert.equal(anonymous.statusCode, 401, 'the body is parsed only after the session check');
     });
@@ -321,6 +346,41 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
     });
   });
 
+  describe('selector role access (ETP-6786)', () => {
+    async function get(type) {
+      const res = makeRes();
+      await loadMiddleware()(
+        makeReq('GET', `/sws/report-selectors/${type}?q=`, null, validSessionHeaders('GET')),
+        res,
+        () => { throw new Error('selector route did not match'); },
+      );
+      return res;
+    }
+
+    for (const type of SELECTOR_TYPES) {
+      it(`${type}: 403 with no role, 403 without access, let through with access`, async () => {
+        for (const selectors of [[], SELECTOR_TYPES.filter((t) => t !== type)]) {
+          globalThis.fetch = originalFetch;
+          stubFetch({ selectors });
+          const res = await get(type);
+          assert.equal(res.statusCode, 403);
+          assert.equal(JSON.parse(res.body).code, 'SELECTOR_ACCESS_DENIED');
+        }
+        globalThis.fetch = originalFetch;
+        stubFetch({ selectors: [type] });
+        assert.notEqual((await get(type)).statusCode, 403);
+      });
+    }
+
+    it('answers 502 when the access check fails', async () => {
+      const stubbed = globalThis.fetch;
+      globalThis.fetch = async (url, init) => (String(url).includes('myreportaccess')
+        ? { ok: false, status: 500, json: async () => ({}) }
+        : stubbed(url, init));
+      assert.equal((await get('org')).statusCode, 502);
+    });
+  });
+
   describe('configured Etendo and jsreport base URLs (ETP-5666)', () => {
     const CONFIGURED = 'http://configured-host:8080/etendogoclean';
     const CONFIGURED_JSREPORT = 'http://configured-jsreport:5499';
@@ -339,11 +399,68 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       }
     });
 
-    function loadMiddlewareWith(options) {
+    function loadMiddlewareWith(options, hook = 'configureServer') {
       let handler;
-      reportApiPlugin(options).configureServer({ middlewares: { use: (fn) => { handler = fn; } } });
+      const plugin = reportApiPlugin({ jsreportUsername: 'service', jsreportPassword: 'fixture', ...options });
+      plugin[hook]({ middlewares: { use: (fn) => { handler = fn; } } });
       return handler;
     }
+
+    const printableRequest = (input) => makeReq('POST', '/api/reports/printables', JSON.stringify(input), {
+      ...validSessionHeaders('POST'), 'content-type': 'application/json',
+    });
+
+    for (const hook of ['configureServer', 'configurePreviewServer']) {
+      it(hook + ' renders an authorized record and a listing through the real template factory', async () => {
+        const handler = loadMiddlewareWith({ etendoUrl: CONFIGURED, jsreportUrl: CONFIGURED_JSREPORT }, hook);
+        const base = { spec: 'sales-order', format: 'pdf', locale: 'es_ES' };
+        for (const input of [
+          { ...base, kind: 'document', recordIds: ['ORDER1'] },
+          {
+            ...base, kind: 'listing', meta: { title: 'Pedidos', filters: [] },
+            rows: [{ customer: 'Cliente' }], columns: [{ key: 'customer', label: 'Nombre', type: 'string' }],
+          },
+        ]) {
+          const res = makeRes();
+          await handler(printableRequest(input), res, () => assert.fail('missed printable route'));
+          assert.equal(res.statusCode, 200, res.body);
+          assert.equal(res.headers['Content-Type'], 'application/pdf');
+          assert.equal(res.body, '%PDF-fixture');
+        }
+        const sent = fetchCalls.filter(c => c.url === CONFIGURED_JSREPORT + '/api/report');
+        assert.equal(sent.length, 2);
+        const [record, listing] = sent.map(c => JSON.parse(c.init.body));
+        assert.equal(record.data.documentNo, 'Trusted record');
+        assert.equal(listing.data.rows[0].customer, 'Cliente');
+        assert.equal(listing.template.recipe, 'chrome-pdf');
+        assert.notEqual(listing.template.content, record.template.content);
+      });
+    }
+
+    it('rejects caller templates on printables and legacy reports before rendering', async () => {
+      const handler = loadMiddlewareWith({ etendoUrl: CONFIGURED, jsreportUrl: CONFIGURED_JSREPORT });
+      for (const req of [
+        printableRequest({ kind: 'document-preview', format: 'html', locale: 'es_ES', template: 'fixture' }),
+        makeReq('POST', '/api/reports/' + NEO_REPORT_ID + '/render',
+          JSON.stringify({ format: 'pdf', params: { helpers: 'fixture' } }), validSessionHeaders('POST')),
+      ]) {
+        const res = makeRes();
+        await handler(req, res, () => assert.fail('missed report route'));
+        assert.equal(res.statusCode, 400);
+      }
+      assert.ok(!fetchCalls.some(c => c.url.endsWith('/api/report')));
+    });
+
+    it('fails closed before contacting any renderer without a configured service password', async () => {
+      const handler = loadMiddlewareWith({ etendoUrl: CONFIGURED, jsreportUrl: CONFIGURED_JSREPORT, jsreportPassword: '' });
+      const res = makeRes();
+      await handler(printableRequest({
+        kind: 'document', spec: 'sales-order', recordIds: ['ORDER1'], format: 'pdf', locale: 'es_ES',
+      }), res, () => assert.fail('missed printable route'));
+      assert.equal(res.statusCode, 502);
+      assert.equal(JSON.parse(res.body).code, 'REPORT_RENDER_FAILED');
+      assert.ok(!fetchCalls.some(c => c.url.endsWith('/api/report')));
+    });
 
     it('resolves the session and calls NEO against the etendoUrl option, not process.env', async () => {
       const handler = loadMiddlewareWith({ etendoUrl: CONFIGURED });
@@ -387,6 +504,10 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       const jsreportCall = fetchCalls.find((c) => c.url.endsWith('/api/report'));
       assert.ok(jsreportCall, 'expected a jsreport render call');
       assert.equal(jsreportCall.url, `${CONFIGURED_JSREPORT}/api/report`);
+      assert.equal(jsreportCall.init.headers.Authorization, 'Basic ' + Buffer.from('service:fixture').toString('base64'));
+      assert.equal(jsreportCall.init.redirect, 'error');
+      assert.equal(jsreportCall.init.headers.Cookie, undefined);
+      assert.equal(jsreportCall.init.headers['X-Go-CSRF'], undefined);
       const currencyCall = fetchCalls.find((c) => c.url.includes('/sws/neo/currency-format'));
       assert.ok(currencyCall, 'expected a currency-format call (cache reset by the factory)');
       assert.equal(currencyCall.url, `${CONFIGURED}/sws/neo/currency-format`);
@@ -506,7 +627,9 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
         const handler = loadMiddlewareWith({ etendoUrl: CONFIGURED });
         const res = makeRes();
         await handler(
-          makeReq('POST', `/api/reports/${reportId}/render`, JSON.stringify({ format: 'html' }),
+          makeReq('POST', `/api/reports/${reportId}/render`, JSON.stringify({
+              format: 'html', params: reportId.startsWith('print-') ? { documentId: 'ORDER1' } : {},
+            }),
             validSessionHeaders('POST')),
           res,
           () => { throw new Error('render route did not match'); },
@@ -690,11 +813,14 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
     });
 
     it('a NEO report that also declares SQL (ETP-6417) keeps the NEO path and runs no org check for the old viewer', async () => {
-      const res = await render('inventory-stock-report', { orgId: 'FOREIGN' });
+      const res = await render('inventory-stock-report', { orgId: 'FOREIGN', _viewer: 'classic' });
       assert.equal(res.statusCode, 200, String(res.body).slice(0, 300));
       assert.ok(poolQueries.every((q) => !q.includes('ad_isorgincluded')), poolQueries.join('\n'));
-      // A blank expandedNodeIds is what the old viewer sends for a parameter it has no value for: still NEO.
-      const blank = await render('inventory-stock-report', { orgId: 'FOREIGN', expandedNodeIds: '' });
+      const neoBody = JSON.parse(neoCall().init.body);
+      assert.equal(neoBody.orgId, 'FOREIGN');
+      if (!RENDER_DEFAULT_CORE_SKIP) assert.ok(!('_viewer' in neoBody), 'the NEO handler must not get the mark');
+      // A blank expandedNodeIds is what the old viewer sends for a parameter it has no value for: still NEO, because it names itself (ETP-6942).
+      const blank = await render('inventory-stock-report', { orgId: 'FOREIGN', expandedNodeIds: '', _viewer: 'classic' });
       assert.equal(blank.statusCode, 200, String(blank.body).slice(0, 300));
       assert.ok(poolQueries.every((q) => !q.includes('ad_isorgincluded')), poolQueries.join('\n'));
     });
@@ -708,6 +834,16 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
       assert.ok(poolQueries.every((q) => q.includes('ad_isorgincluded')), 'report SQL ran after a denied check');
     });
 
+    it('a render of that report that names neither nodes nor viewer runs the org check too, and never calls NEO (ETP-6942)', { skip: RENDER_DEFAULT_CORE_SKIP }, async () => {
+      globalThis.fetch = originalFetch;
+      stubFetch({ roleOrgs: ['O1'] });
+      const res = await render('inventory-stock-report', { orgId: 'FOREIGN' });
+      assert.equal(res.statusCode, 403, String(res.body).slice(0, 300));
+      assert.equal(JSON.parse(res.body).code, 'ORG_ACCESS_DENIED');
+      assert.ok(poolQueries.length > 0 && poolQueries.every((q) => q.includes('ad_isorgincluded')), 'report SQL ran after a denied check');
+      assert.equal(neoCall(), undefined);
+    });
+
     it('runs no org check for a NEO report (nothing reads __ORGID__ there)', async () => {
       const res = await render(NEO_REPORT_ID, { orgId: 'FOREIGN' });
       assert.equal(res.statusCode, 200, String(res.body).slice(0, 300));
@@ -719,7 +855,7 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
   describe('report-api.js source — wiring', () => {
     it('resolves the /query route and the org check from the shared core modules (ETP-6080)', () => {
       // ETP-6417: isGroupsTreeRender / reportAccessId default off / to the requested id until the published core carries them.
-      assert.match(PLUGIN_SRC, /const \{ handleReportQuery, runReportSql(?:, isChartTreeRender = \(\) => false)?(?:, isGroupsTreeRender = \(\) => false)?(?:, reportAccessId = \(_dir, id\) => id)?(?:, invalidDateParam = \(\) => null)? \} = await loadReportCli\('report-query'\)/);
+      assert.match(PLUGIN_SRC, /const \{ handleReportQuery, runReportSql(?:, isChartTreeRender = \(\) => false)?(?:, isGroupsTreeRender = \(\) => false)?(?:, reportAccessId = \(_dir, id\) => id)?(?:, invalidDateParam = \(\) => null)?(?:, resolveRenderParams = \(_dir, _id, params\) => params)? \} = await loadReportCli\('report-query'\)/);
       assert.match(PLUGIN_SRC, /assertReportOrgAccess, assertReportAccess \} = await loadReportCli\('report-auth'\)/);
       const render = PLUGIN_SRC.indexOf("path.match(/^\\/api\\/reports\\/([\\w-]+)\\/render$/)");
       assert.ok(render > 0, 'render route not found');
@@ -794,7 +930,7 @@ describe('report-api.js — session-cookie authentication (ETP-5460)', () => {
   });
 });
 
-// ETP-5666 — behavioural guard for the /jsreport proxies: load the real config
+// ETP-6775 — verify that neither Vite server publishes a renderer proxy. Load the real config
 // through Vite's own loader (a raw import() fails, the config uses __dirname)
 // and read the resolved proxy entries. vite.config.js calls
 // loadEnv(mode, process.cwd(), ''), so each load runs with cwd set to an empty
@@ -825,23 +961,17 @@ describe('vite.config.js — /jsreport proxy', () => {
     return loaded.config;
   }
 
-  it('points the dev and preview proxies at a configured JSREPORT_URL, path included', async () => {
-    process.env.JSREPORT_URL = 'http://jr.example:9000/svc';
-    const config = await loadViteConfig();
-    const dev = config.server.proxy['/jsreport'];
-    const preview = config.preview.proxy['/jsreport'];
-    assert.equal(dev.target, 'http://jr.example:9000/svc');
-    assert.equal(preview.target, 'http://jr.example:9000/svc');
-    assert.equal(dev.rewrite('/jsreport/api/report'), '/api/report');
-    assert.equal(preview.rewrite('/jsreport/api/report'), '/api/report');
-  });
-
-  it('falls back to http://localhost:5488 when JSREPORT_URL is set nowhere', async () => {
-    delete process.env.JSREPORT_URL;
-    const config = await loadViteConfig();
-    assert.equal(config.server.proxy['/jsreport'].target, 'http://localhost:5488');
-    assert.equal(config.preview.proxy['/jsreport'].target, 'http://localhost:5488');
-  });
+  for (const configured of [true, false]) {
+    it('keeps the renderer private in dev and preview with configured origin ' + configured, async () => {
+      if (configured) process.env.JSREPORT_URL = 'http://jsreport:5488';
+      else delete process.env.JSREPORT_URL;
+      const config = await loadViteConfig();
+      for (const server of [config.server, config.preview]) {
+        assert.equal(server.proxy?.['/jsreport'], undefined);
+        assert.ok(!Object.values(server.proxy ?? {}).some(entry => entry.target === 'http://jsreport:5488'));
+      }
+    });
+  }
 });
 
 // Radix keeps open layers in a module-level registry. In dev, if Dialog is pre-bundled by Vite

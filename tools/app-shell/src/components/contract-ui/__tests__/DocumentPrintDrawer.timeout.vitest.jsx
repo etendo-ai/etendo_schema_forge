@@ -1,5 +1,6 @@
-// ETP-5424 — both artifact renders in the print drawer (the preview on open and the HTML
-// fetched for the PDF download) can legitimately outlive apiFetch's default timeout, so they
+// @covers tools/app-shell/src/components/contract-ui/DocumentPrintDrawer.jsx
+// Both artifact renders in the print drawer (preview and PDF)
+// can legitimately outlive apiFetch's default timeout, so they
 // opt out with `timeout: 0`. The real client still performs the request; only its options
 // are recorded (see `@/test/recordApiFetch.js`).
 import { render, screen, waitFor } from '@testing-library/react';
@@ -32,12 +33,13 @@ const WINDOW = 'order';
 describe('DocumentPrintDrawer — render timeout opt-out (ETP-5424)', () => {
   beforeEach(() => {
     resetApiFetchCalls();
-    globalThis.fetch = vi.fn((url) => {
-      if (String(url).includes('/jsreport/')) {
-        return Promise.resolve({ ok: true, blob: () => Promise.resolve(new Blob(['%PDF'], { type: 'application/pdf' })) });
+    globalThis.fetch = vi.fn((url, options) => {
+      if (options?.body && JSON.parse(options.body).format === 'pdf') {
+        return Promise.resolve(new Response('%PDF', { headers: { 'Content-Type': 'application/pdf' } }));
       }
       return Promise.resolve({ ok: true, text: () => Promise.resolve('<html>Doc</html>'), json: () => Promise.resolve({}) });
     });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {});
     URL.createObjectURL = vi.fn(() => 'blob:x');
     URL.revokeObjectURL = vi.fn();
   });
@@ -53,7 +55,7 @@ describe('DocumentPrintDrawer — render timeout opt-out (ETP-5424)', () => {
     expect(apiFetchCallsTo('/render')[0].options.timeout).toBe(0);
   });
 
-  it('the render behind Download passes timeout: 0', async () => {
+  it('Download asks the authenticated report endpoint for a PDF by record ID without a browser render definition', async () => {
     const user = userEvent.setup();
     render(<DocumentPrintDrawer open onClose={vi.fn()} windowName={WINDOW} documentIds={['d1']} token="tok" />);
     await waitFor(() => expect(apiFetchCallsTo('/render').length).toBe(1));
@@ -62,5 +64,12 @@ describe('DocumentPrintDrawer — render timeout opt-out (ETP-5424)', () => {
 
     await waitFor(() => expect(apiFetchCallsTo('/render').length).toBe(2));
     expect(apiFetchCallsTo('/render')[1].options.timeout).toBe(0);
+    expect(JSON.parse(apiFetchCallsTo('/render')[1].options.body)).toEqual({
+      format: 'pdf', locale: expect.any(String), params: { documentId: 'd1' },
+    });
+    await waitFor(() => expect(URL.createObjectURL).toHaveBeenCalled());
+    expect(globalThis.fetch.mock.calls.map(([url]) => String(url))).toEqual([
+      '/api/reports/print-order/render', '/api/reports/print-order/render',
+    ]);
   });
 });

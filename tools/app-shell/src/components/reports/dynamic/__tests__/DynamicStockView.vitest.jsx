@@ -388,6 +388,20 @@ describe('DynamicStockView', () => {
     }
   });
 
+  // ETP-6942: `_viewer: 'classic'` in the params would print the old layout instead of what the screen shows.
+  it('an export names the rows on screen and never the classic viewer', async () => {
+    globalThis.URL.createObjectURL = vi.fn(() => 'blob:x');
+    globalThis.URL.revokeObjectURL = vi.fn();
+    apiFetchMock.mockImplementation((url) => (url.endsWith('/render') ? Promise.resolve({ ok: true, status: 200, blob: () => Promise.resolve(new Blob(['x'])) }) : route(url)));
+    renderView();
+    await screen.findByTestId('DynamicStockTable');
+    fireEvent.click(screen.getByTestId('DynamicReportView__export-pdf'));
+    await waitFor(() => expect(globalThis.URL.createObjectURL).toHaveBeenCalled());
+    const body = bodyOf(apiFetchMock.mock.calls.find(([url]) => url.endsWith('/render')));
+    expect(body.params.visibleNodeIds).toBe('warehouse:W1,warehouse:W1|item:W1:P1');
+    expect(body.params).not.toHaveProperty('_viewer');
+  });
+
   it('on a phone the Concepto column scrolls with the table (sticky only from sm up) so the figures stay reachable', async () => {
     renderView();
     await screen.findByTestId('DynamicStockTable');

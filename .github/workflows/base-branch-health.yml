@@ -52,6 +52,14 @@ jobs:
             // check passes. Skip our own check run below so we never gate on it.
             const SELF_CHECK_NAME = 'Base branch is green';
 
+            // Check runs that do not judge the code of the base branch and must never gate a
+            // merge. The weekly KR2.1 comparison (mcp-kpis.yml) runs on a schedule, so GitHub
+            // attaches it to main's latest commit: it lasts hours (pending) and fails when a
+            // target's token or environment is not right (failure). Either way it said nothing
+            // about the code, yet it blocked the daily cut (2026-12-21, cut #430). Keep this
+            // name in step with the job `name:` in mcp-kpis.yml.
+            const NON_GATING_CHECKS = new Set(['MCP KR2.1 weekly comparison']);
+
             // ── Escape hatch: PR that repairs the base branch ───────────────
             // A PR labeled 'base-branch-fix' is allowed through even when the
             // base is red: it IS the change that turns the base green again, so
@@ -111,6 +119,7 @@ jobs:
             }
             for (const run of latestRuns.values()) {
               if (run.name === SELF_CHECK_NAME) continue;  // ignore our own check run to avoid a circular base↔base deadlock
+              if (NON_GATING_CHECKS.has(run.name)) continue;  // measures environments, not this code
               total++;
               if (run.status !== 'completed') {
                 pending.push(`${run.name} (check run: ${run.status})`);

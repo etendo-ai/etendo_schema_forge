@@ -4,7 +4,9 @@
 > - **Experimental:** APPLIED on 2026-04-10. Routing, login, and MCP discovery verified via curl. Browser smoke test still pending a live login.
 > - **Staging:** NOT YET APPLIED. Replicate once experimental passes a full browser smoke test.
 >
-> **Last updated:** 2026-04-10
+> **Last updated:** 2026-12-22
+>
+> **Backoffice login guard (ETP-6790): in the repository, NOT YET APPLIED to any environment.** Once applied, the public host answers `404` to `/etendo/security/*` and `/etendo/sws/login`, and `/etendo/*` carries the CloudFront Function. See "Backoffice login guard" below. The runbooks and checks dated April 2026 predate it.
 
 ## Why this document exists
 
@@ -194,13 +196,226 @@ over the general `/api/*` behavior and continue routing to report-server.
 | `GET /mcp` | `/mcp` | ALB (rewritten to `/etendo/sws/mcp`) | MCP server (401 + OAuth2 discovery) |
 | `POST /oauth2/token` | `/oauth2/*` | ALB (rewritten to `/etendo/oauth2/token`) | OAuth2 token endpoint |
 | `POST /oauth2/register` | `/oauth2/*` | ALB (rewritten to `/etendo/oauth2/register`) | DCR endpoint |
-| `GET /etendo/` | `/etendo/*` | ALB (no rewrite) | Tomcat redirect to `/etendo/security/Login` |
-| `POST /etendo/sws/login` | `/etendo/*` | ALB (no rewrite) | Etendo JSON login |
+| `GET /etendo/` | `/etendo/*` | ALB (no rewrite) | Tomcat redirect to `/etendo/security/Login`, which the guard refuses |
+| `POST /etendo/sws/login` | `/etendo/*` | none | `404` from the CloudFront Function (backoffice host only) |
+| `POST /etendo/sws/go/login` | `/etendo/*` | ALB (no rewrite) | SPA login |
 | `GET /etendo/meta/Window/...` | `/etendo/*` | ALB (no rewrite) | Window metadata |
 | `GET /etendo/org.openbravo.service.json.jsonrest/...` | `/etendo/*` | ALB (no rewrite) | REST datasource |
 | `GET /etendo/web/...` | `/etendo/*` | ALB (no rewrite) | Legacy UI assets |
-| `GET /etendo/security/Login` | `/etendo/*` | ALB (no rewrite) | Login HTML page |
+| `GET /etendo/security/*` | `/etendo/*` | none | `404` from the CloudFront Function (backoffice host only) |
 | `GET /etendo/webhooks/...` | `/etendo/*` | ALB (no rewrite) | Webhook endpoints |
+
+## Backoffice login guard (ETP-6790)
+
+Pentest PR291026.1 L1: the public host served the backoffice login, outside the IP restriction of the backoffice host.
+
+### What it refuses
+
+`404` for `/etendo/security/*` and `/etendo/sws/login`, in any letter case, percent-encoded (also repeatedly), with `//`, `\`, `.`/`..` segments or `;` path parameters, including requests that enter through `/oauth2/*` or `/mcp` and climb back. Everything else is forwarded as before: `/etendo/sws/go/*` (SPA login and sessions), `/etendo/sws/neo/*`, `/mcp`, `/oauth2/*`.
+
+### Why a CloudFront Function and not a Tomcat filter
+
+The public/backoffice split **is** the distribution: the backoffice host does not go through it, so the function needs no host list and cannot affect the backoffice. A Tomcat filter would have to decide from the `Host` header, which misses the `*.cloudfront.net` name and any alias not in its list, and needs a `web.xml` regeneration and a backend deploy.
+
+### Known limits
+
+- `/etendo/*` is case sensitive and literal. `/ETENDO/sws/login` or `//etendo/sws/login` can fall to the default S3 behavior: Tomcat is never reached, a `GET` returns the SPA shell (`200`) and a `POST` is refused because that behavior only allows `GET`/`HEAD`. The same applies to an encoded slash (`/etendo%2Fsws%2Flogin`). If the owner wants `404` for these too, copy `isBackofficeLoginPath` and its three helpers into `etendo-go-spa-router` (not versioned in this repository) and return the same `404` at the top of its handler, keeping the rest of that function.
+- Only the two paths named by the finding are refused. `/etendo/secureApp/LoginHandler.html` (Classic form POST) and `/etendo/ws/*` also check credentials and stay reachable until the owner decides otherwise.
+- The guard does not cover requests that reach the ALB directly. Check that the ALB DNS name is covered by the backoffice IP restriction (the `:80` listener has no host-header rules).
+
+### Callers that must move to the backoffice host
+
+Anything calling `/sws/login` on a public host stops working: `scripts/run-sequence-generator-cloud.mjs` (targets `go.staging` and `go.experimental`), `scripts/neo-token-*.sh` and `tools/test-neo-api.sh` when pointed at a public URL, and any external app using `@etendo-ai/apps-sdk-bff` configured with a public `etendoUrl`. The SPA, MCP and OAuth2 do not call it.
+
+### Environments
+
+| Environment | Public host | Distribution | Function name | Backoffice host |
+|---|---|---|---|---|
+| experimental | `go.experimental.etendo.cloud` | `E2KW4F1IFBTHJY` | `etendo-path-rewrite-experimental` | to be confirmed by the owner |
+| staging | `go.staging.etendo.cloud` | `E2XAO6Y99940X9` | `etendo-path-rewrite-staging` | `core.staging.etendo.cloud` |
+| production | `app.etendo.ai`, `app.etendo.software` | `EGLVB9A5GHHEQ` | to be confirmed by the owner | to be confirmed by the owner |
+| demo | `demo.etendo.software` | not documented; find it by alias | to be confirmed by the owner | `core.demo.etendo.software` |
+
+Apply in that order, one environment at a time.
+
+### Apply
+
+Run the blocks in `bash`, from the repository root. Set the three values from the table first. Each block runs in a subshell that stops at the first error.
+
+Rollback sources are kept in `$HOME/cf-guard/$DIST_ID`, one directory per distribution. A re-run never overwrites them, so after a partial failure run "Apply" again from the first block. Run "Rollback" from the same user account. After a completed rollback, rename that directory before applying again.
+
+```bash
+export AWS_PROFILE=go AWS_REGION=eu-west-3
+DIST_ID=E2KW4F1IFBTHJY
+FN=etendo-path-rewrite-experimental
+BACKOFFICE_HOST=replace-me
+
+(
+set -euo pipefail
+GUARD="$HOME/cf-guard/$DIST_ID"
+mkdir -p "$GUARD" && cd "$GUARD"
+
+# 1. Precondition: the backoffice host must NOT be served by this distribution.
+aws cloudfront get-distribution --id "$DIST_ID" --query 'Distribution.DistributionConfig.Aliases.Items'
+dig +short "$BACKOFFICE_HOST"    # must not be this distribution's *.cloudfront.net
+
+# 2. Snapshot once (rollback source) and inspect the current behaviors.
+if [ ! -f dist-before.json ]; then
+  aws cloudfront get-distribution-config --id "$DIST_ID" > dist-before.tmp
+  mv dist-before.tmp dist-before.json
+fi
+aws cloudfront get-distribution-config --id "$DIST_ID" > dist-current.json
+jq '.DistributionConfig.CacheBehaviors.Items[] | {PathPattern, TargetOriginId, FunctionAssociations}' dist-current.json
+)
+```
+
+Stop if `/etendo/*`, `/mcp`, `/oauth2/*` or another behavior under `/etendo/` already has a **different** viewer-request function (only one is allowed, so the two must be merged first), or if any of them uses a Lambda@Edge viewer-request. Stop too if another behavior reaches the core Tomcat.
+
+```bash
+(
+set -euo pipefail
+REPO="$(git rev-parse --show-toplevel)"
+CODE="$REPO/infra/cloudfront-functions/etendo-path-rewrite.js"
+[ -f "$CODE" ] || { echo "STOP: run from the repository root; $CODE not found" >&2; exit 1; }
+cd "$HOME/cf-guard/$DIST_ID"
+
+if aws cloudfront describe-function --name "$FN" > fn.json 2> fn.err; then
+  EXISTS=yes
+elif grep -q NoSuchFunctionExists fn.err; then
+  EXISTS=no
+else
+  cat fn.err >&2
+  exit 1
+fi
+
+# 3. First run only: record whether the function existed and keep its LIVE code.
+if [ ! -f fn-state ]; then
+  if [ "$EXISTS" = yes ]; then
+    aws cloudfront get-function --name "$FN" --stage LIVE fn-before.tmp > /dev/null
+    mv fn-before.tmp fn-before.js
+    echo existed > fn-state
+  else
+    echo created > fn-state
+  fi
+fi
+
+# Upload the code to the DEVELOPMENT stage.
+if [ "$EXISTS" = yes ]; then
+  aws cloudfront update-function --name "$FN" --if-match "$(jq -r .ETag fn.json)" \
+    --function-config "$(jq -c .FunctionSummary.FunctionConfig fn.json)" \
+    --function-code "fileb://$CODE" > fn-new.json
+else
+  aws cloudfront create-function --name "$FN" \
+    --function-config Comment=ETP-6790,Runtime=cloudfront-js-2.0 \
+    --function-code "fileb://$CODE" > fn-new.json
+fi
+
+# 4. Test in DEVELOPMENT. Stops before publishing unless the login path gets a 404 and the SPA login
+# path is forwarded, both without a function error (test-function itself exits 0 on a failing function).
+check_function() {   # $1 = URI, $2 = jq condition on the function output
+  jq -n --arg uri "$1" '{version:"1.0",context:{eventType:"viewer-request"},viewer:{ip:"198.51.100.1"},
+    request:{method:"POST",uri:$uri,headers:{},querystring:{},cookies:{}}}' > event.json
+  aws cloudfront test-function --name "$FN" --if-match "$(jq -r .ETag fn-new.json)" \
+    --stage DEVELOPMENT --event-object fileb://event.json > test.json
+  jq -c '.TestResult | [.FunctionOutput, .ComputeUtilization, .FunctionErrorMessage]' test.json
+  jq -e "(.TestResult.FunctionErrorMessage // \"\") == \"\" and (.TestResult.FunctionOutput | fromjson | $2)" \
+    test.json > /dev/null || { echo "STOP: function test failed for $1; nothing was published" >&2; exit 1; }
+}
+check_function /etendo/sws/login '.response.statusCode == 404'
+check_function /etendo/sws/go/login '.request.uri == "/etendo/sws/go/login"'
+
+# 5. Publish. If the function is already attached to /mcp and /oauth2/*, this is live for them at once.
+aws cloudfront publish-function --name "$FN" --if-match "$(jq -r .ETag fn-new.json)"
+FN_ARN=$(aws cloudfront describe-function --name "$FN" --stage LIVE --query 'FunctionSummary.FunctionMetadata.FunctionARN' --output text)
+
+# 6. Attach it to every behavior that reaches Tomcat, starting from the current config.
+aws cloudfront get-distribution-config --id "$DIST_ID" > dist-current.json
+jq --arg arn "$FN_ARN" '
+  .DistributionConfig
+  | .CacheBehaviors.Items |= map(
+      if (.PathPattern == "/mcp" or .PathPattern == "/oauth2/*" or (.PathPattern | startswith("/etendo/")))
+      then
+        ([(.FunctionAssociations.Items // [])[] | select(.EventType != "viewer-request")]
+          + [{EventType: "viewer-request", FunctionARN: $arn}]) as $items
+        | .FunctionAssociations = {Quantity: ($items | length), Items: $items}
+      else . end)
+' dist-current.json > dist-after.json
+# Only the viewer-request association changes; viewer-response associations are kept.
+diff <(jq -S .DistributionConfig dist-current.json) <(jq -S . dist-after.json) || true
+
+aws cloudfront update-distribution --id "$DIST_ID" --if-match "$(jq -r .ETag dist-current.json)" \
+  --distribution-config file://dist-after.json > /dev/null
+aws cloudfront wait distribution-deployed --id "$DIST_ID"
+)
+```
+
+### Verify
+
+```bash
+HOST=go.experimental.etendo.cloud
+# All must print 404.
+for p in /etendo/security/Login /etendo/sws/login /etendo/SWS/Login /etendo/%73ws/login \
+         /etendo//sws//login '/etendo/sws/login;x=1' /etendo/sws/go/../login '/oauth2/..;/security/Login'; do
+  curl -s --path-as-is -o /dev/null -w "%{http_code} $p\n" -X POST "https://$HOST$p"
+done
+# Must print 403 or 404 (they may not match /etendo/*, see "Known limits").
+curl -s --path-as-is -o /dev/null -w '%{http_code}\n' -X POST "https://$HOST//etendo/sws/login"
+curl -s --path-as-is -o /dev/null -w '%{http_code}\n' -X POST "https://$HOST/ETENDO/sws/login"
+# Unchanged: SPA login answers from Tomcat (not 404), MCP answers 401, OAuth2 answers a Tomcat 4xx.
+curl -s -i -X POST "https://$HOST/etendo/sws/go/login" -H 'Content-Type: application/json' -d '{}' | head -1
+curl -s -o /dev/null -w '%{http_code}\n' "https://$HOST/mcp"
+curl -s -o /dev/null -w '%{http_code}\n' -X POST "https://$HOST/oauth2/token"
+# Backoffice, from an allowed IP: 200. From any other IP it must stay refused.
+curl -s -o /dev/null -w '%{http_code}\n' "https://$BACKOFFICE_HOST/etendo/security/Login"
+```
+
+Then, in a browser on the public host: log in, reload (the session persists), open a window, log out, log in again, and authorize one MCP client.
+
+### Rollback
+
+Set the values for the environment being rolled back. It restores only the function associations of the guarded behaviors, so later unrelated distribution changes are kept.
+
+```bash
+export AWS_PROFILE=go AWS_REGION=eu-west-3
+DIST_ID=E2KW4F1IFBTHJY
+FN=etendo-path-rewrite-experimental
+
+(
+set -euo pipefail
+cd "$HOME/cf-guard/$DIST_ID"
+[ -f dist-before.json ] || { echo "STOP: no snapshot in $PWD" >&2; exit 1; }
+
+# Distribution: restore the previous associations onto the current config.
+aws cloudfront get-distribution-config --id "$DIST_ID" > dist-current.json
+jq --slurpfile before dist-before.json --arg fn "$FN" '
+  ($before[0].DistributionConfig.CacheBehaviors.Items
+    | map({key: .PathPattern, value: .FunctionAssociations}) | from_entries) as $old
+  | .DistributionConfig
+  | .CacheBehaviors.Items |= map(
+      if (.PathPattern == "/mcp" or .PathPattern == "/oauth2/*" or (.PathPattern | startswith("/etendo/")))
+      then
+        if $old[.PathPattern] != null then .FunctionAssociations = $old[.PathPattern]
+        else
+          [(.FunctionAssociations.Items // [])[] | select(.FunctionARN | endswith("function/" + $fn) | not)] as $keep
+          | .FunctionAssociations = {Quantity: ($keep | length), Items: $keep}
+        end
+      else . end)
+' dist-current.json > dist-rollback.json
+aws cloudfront update-distribution --id "$DIST_ID" --if-match "$(jq -r .ETag dist-current.json)" \
+  --distribution-config file://dist-rollback.json > /dev/null
+aws cloudfront wait distribution-deployed --id "$DIST_ID"
+
+# Function: republish the previous code. A function created by "Apply" is left published and unattached.
+if [ -f fn-state ] && [ "$(cat fn-state)" = existed ]; then
+  aws cloudfront describe-function --name "$FN" > fn.json
+  aws cloudfront update-function --name "$FN" --if-match "$(jq -r .ETag fn.json)" \
+    --function-config "$(jq -c .FunctionSummary.FunctionConfig fn.json)" --function-code fileb://fn-before.js > fn-new.json
+  aws cloudfront publish-function --name "$FN" --if-match "$(jq -r .ETag fn-new.json)"
+fi
+)
+```
+
+The April 2026 runbooks below set `FunctionAssociations` to zero on `/etendo/*`. Re-running them after this guard removes it: repeat "Apply" afterwards.
 
 ## Execution runbook
 
@@ -319,6 +534,8 @@ aws cloudfront create-invalidation \
 
 ### Automated curl checks — PASSED ✅
 
+Historical record. With the backoffice login guard applied, checks 3 (the redirect target), 4, 5 and 8 are expected to end in `404` on the public host; use "Backoffice login guard" → "Verify" instead.
+
 | # | Check | Expected | Observed |
 |---|---|---|---|
 | 1 | `GET /` returns SPA from S3 | `200`, `server: AmazonS3` | `200`, `server: AmazonS3`, `x-cache: RefreshHit from cloudfront` ✅ |
@@ -338,7 +555,7 @@ Run these once a real Etendo user is available in the experimental env:
 1. Open `https://go.experimental.etendo.cloud/` in an incognito / clean browser profile.
 2. DevTools → Network tab → enable "Preserve log".
 3. Log in with a valid user.
-   - ✅ `POST /etendo/sws/login` → `200` with JSON body, sets `JSESSIONID`
+   - ✅ `POST /etendo/sws/go/login` → `200` with JSON body, sets the session cookie
    - ✅ No CORS errors in the Console
 4. After login, navigate to at least three windows that hit different endpoints (e.g. Sales Order, Business Partner, Dashboard).
    - ✅ All `GET /etendo/meta/...` return 200 with JSON
@@ -603,30 +820,9 @@ None of these reference the Tomcat context path `/etendo`. That prefix is **back
 
 ### Path rewrites (CloudFront Function)
 
-**File:** `infra/cloudfront-functions/etendo-path-rewrite.js`
+**File:** `infra/cloudfront-functions/etendo-path-rewrite.js` (the file is the source of truth; its test is `scripts/__tests__/cloudfront-path-rewrite.test.js`).
 
-```js
-function handler(event) {
-  var request = event.request;
-  var uri = request.uri;
-
-  // /mcp  or  /mcp/anything  → /etendo/sws/mcp(/anything)
-  if (uri === '/mcp' || uri.indexOf('/mcp/') === 0) {
-    request.uri = '/etendo/sws' + uri;
-    return request;
-  }
-
-  // /oauth2/*  → /etendo/oauth2/*
-  if (uri.indexOf('/oauth2/') === 0) {
-    request.uri = '/etendo' + uri;
-    return request;
-  }
-
-  return request;
-}
-```
-
-Attached to the `/mcp` and `/oauth2/*` behaviors on viewer-request. CloudFront Functions run in ~1ms with no cold start and cost ~$0.10 per million invocations — trivial compared to the alternatives (Lambda@Edge, an extra ALB listener rule per environment, or rebuilding the SPA with the backend context path baked in).
+It rewrites `/mcp` → `/etendo/sws/mcp` and `/oauth2/*` → `/etendo/oauth2/*`, and refuses the backoffice login paths (see "Backoffice login guard"). It runs on viewer-request on the `/mcp`, `/oauth2/*` and `/etendo/*` behaviors. CloudFront Functions run in ~1ms with no cold start and cost ~$0.10 per million invocations — trivial compared to the alternatives (Lambda@Edge, an extra ALB listener rule per environment, or rebuilding the SPA with the backend context path baked in).
 
 `/authorize` is **not** rewritten — it's an SPA route, served by the default behavior. React Router handles it client-side.
 

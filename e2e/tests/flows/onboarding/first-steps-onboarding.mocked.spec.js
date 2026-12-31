@@ -76,16 +76,15 @@ async function installFirstStepsMock(page, initial = null, transferStatus = null
 }
 
 /**
- * Keep baseline checklist tests on the flag-off contract. `login()` installs a broad
- * successful `/sws/**` fallback; without this explicit 404, the newly added
- * `/sws/go/demo-data-transfer` endpoint appears enabled and inserts the productive-only
- * transfer row. The real backend uses 404 to mean the `demo-data-transfer` flag is off.
+ * Keep baseline checklist tests without the transfer row. `login()` installs a broad
+ * successful `/sws/**` fallback; without this explicit failure, `/sws/go/demo-data-transfer`
+ * appears readable and inserts the productive-only transfer row.
  *
  * @param {import('@playwright/test').Page} page
  */
-async function installDemoDataTransferDisabledMock(page) {
+async function installDemoDataTransferUnreadableMock(page) {
   await page.route('**/sws/go/demo-data-transfer', (route) => route.fulfill({
-    status: 404,
+    status: 500,
     contentType: 'application/json',
     body: JSON.stringify({ status: 'error' }),
   }));
@@ -137,8 +136,8 @@ async function waitForCopyTranslated(page) {
  */
 async function setupFirstSteps(page, initial = null, transferStatus = null) {
   await login(page, { awaitFirstStepsRead: true });
-  await installDemoDataTransferDisabledMock(page);
-  // Transfer-enabled coverage opts in; all baseline checklist tests retain the flag-off 404.
+  await installDemoDataTransferUnreadableMock(page);
+  // Transfer coverage opts in; all baseline checklist tests keep the row hidden.
   const mock = await installFirstStepsMock(page, initial, transferStatus);
   return mock;
 }
@@ -478,7 +477,7 @@ test.describe('First Steps — accounting calendar review (ETP-5577)', () => {
 test.describe('First Steps page — degraded backend', () => {
   test('still renders the list when the state cannot be read', async ({ page }) => {
     await login(page);
-    await installDemoDataTransferDisabledMock(page);
+    await installDemoDataTransferUnreadableMock(page);
     await page.route('**/sws/go/onboarding/first-steps**', (route) => route.fulfill({
       status: 500, contentType: 'application/json', body: JSON.stringify({ status: 'error' }),
     }));
@@ -526,7 +525,7 @@ test.describe('Dashboard gate — the one-time redirect', () => {
 
   test('does not bounce when the state cannot be read — `seen` is unknown, not false', async ({ page }) => {
     await login(page);
-    await installDemoDataTransferDisabledMock(page);
+    await installDemoDataTransferUnreadableMock(page);
     const counter = { posts: 0 };
     await page.route('**/sws/go/onboarding/first-steps**', (route) => {
       if (route.request().method() === 'POST') counter.posts += 1;

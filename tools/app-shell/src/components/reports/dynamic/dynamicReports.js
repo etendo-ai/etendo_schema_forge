@@ -56,6 +56,16 @@ export function opensDynamicView(reportId, flags, report = null) {
 export const RESULT_REPORT_IDS = Object.freeze(new Set(['profit-loss']));
 
 /**
+ * ETP-6942 — the classic viewer's render params, naming that viewer when the report is a grouped listing (`tree: 'groups'`).
+ * Its server prints the interactive view's format by default; the mark keeps the report's own source and templates. The
+ * mark goes inside the params because the report server refuses an unknown field next to them, and core
+ * `resolveRenderParams` removes it. Any other report gets its params back as they were.
+ */
+export function markClassicViewer(report, params) {
+  return report?.tree === 'groups' ? { ...params, _viewer: 'classic' } : params;
+}
+
+/**
  * ETP-6618 — the classic viewer's render params for a report whose handler may answer only the dynamic body. With
  * `dynamic-tax-report` on, the Tax Report handler answers `data.view` alone (no classic `purchase` / `sales`), and the
  * flag is the backend's: if the screen still opened the classic viewer (the capability map failed, which reads off, or

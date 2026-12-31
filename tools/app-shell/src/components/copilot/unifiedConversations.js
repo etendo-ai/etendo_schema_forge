@@ -182,6 +182,55 @@ export function personMessagesAsUi(supportMessages = [], teamLabel = 'Equipo de 
       }));
 }
 
+/** How far apart the chat's and the case's clocks may put the same message. */
+const SENT_MATCH_WINDOW_MS = 5 * 60_000;
+
+// What identifies a message on both sides: its text, or the names of its files when it has none.
+function sentKey(text, files) {
+  return String(text || '').replace(/\s+/g, ' ').trim()
+    || (files || []).map((f) => f?.name || f?.filename).filter(Boolean).sort().join('|');
+}
+
+const timeGap = (a, b) => (a == null || b == null ? Infinity : Math.abs(a - b));
+
+/**
+ * Marks (`sentToTeam`) the user's chat messages that went to the person from support (capability
+ * `supportHumanTurns`). The source is what the case stored from the user, so the mark survives a reload;
+ * a message ValerIA answered there does not count. Each stored message marks one chat message at most: the
+ * closest in time with the same content, so a repeated "yes" is not marked where it was said to the AI.
+ * Messages already marked live claim theirs first.
+ */
+export function markSentToTeam(chatMessages = [], caseMessages = []) {
+  const stored = (caseMessages || []).filter((m) => m && m.sender !== 'system');
+  const sent = stored
+    .filter((m, i) => m.sender === 'user' && stored[i + 1]?.sender !== 'ai')
+    .map((m) => ({ key: sentKey(cleanSupportText(m.text), m.attachments), at: parseTime(m.timestamp) }))
+    .filter((m) => m.key);
+  if (!sent.length) return chatMessages;
+  const mine = chatMessages.filter((m) => m.role === 'user').map((m) => ({ m, key: sentKey(m.text, m.files) }));
+  const claimed = new Set();
+  for (const { m, key } of mine.filter((c) => c.m.sentToTeam)) {
+    const [closest] = sent
+      .filter((s) => s.key === key && !claimed.has(s))
+      .sort((a, b) => timeGap(a.at, m.at) - timeGap(b.at, m.at) || 0);
+    if (closest) claimed.add(closest);
+  }
+  const pairs = [];
+  for (const s of sent) {
+    for (const { m, key } of mine) {
+      const gap = timeGap(s.at, m.at);
+      if (!claimed.has(s) && !m.sentToTeam && key === s.key && gap <= SENT_MATCH_WINDOW_MS) pairs.push({ s, m, gap });
+    }
+  }
+  const marked = new Set();
+  for (const { s, m } of pairs.sort((a, b) => a.gap - b.gap)) {
+    if (claimed.has(s) || marked.has(m.id)) continue;
+    claimed.add(s);
+    marked.add(m.id);
+  }
+  return marked.size ? chatMessages.map((m) => (marked.has(m.id) ? { ...m, sentToTeam: true } : m)) : chatMessages;
+}
+
 // Hidden marker the support backend appends to an assistant reply that suggests escalating (plus
 // zero-width characters). The old support chat strips it before showing the text.
 const SUGGESTS_ESCALATION_MARKER = '##SUGGESTS_ESCALATION##';

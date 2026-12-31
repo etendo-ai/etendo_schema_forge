@@ -1,13 +1,29 @@
+// @covers tools/app-shell/src/windows/custom/fiscal-models/models/349/use349Pdf.js
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { use349Pdf } from '../use349Pdf.js';
 
-vi.mock('../../../../shared/pdfUtils.js', () => ({
-  renderPdf: vi.fn(),
-  COMMON_HANDLEBARS_HELPERS: '',
+import { buildPrintable } from '../../../../../../../../../templates/reports/printables.js';
+
+const { renderPdf } = vi.hoisted(() => ({ renderPdf: vi.fn() }));
+vi.mock('@/i18n', () => ({ useUI: () => (key) => key }));
+vi.mock('@etendo-ai/app-shell-core/auth/api', () => ({
+  apiFetch: async (path, options) => ({
+    ok: true, headers: new Headers({ 'Content-Type': 'application/pdf' }),
+    blob: () => renderPdf(path, JSON.parse(options.body)),
+  }),
 }));
 
-import { renderPdf } from '../../../../shared/pdfUtils.js';
+function rendererPayload() {
+  const [path, body] = renderPdf.mock.calls[0];
+  expect(path).toBe('/api/reports/printables');
+  expect(body).toEqual({
+    kind: 'model-349', format: 'pdf', spec: 'fiscal-models', locale: 'es_ES',
+    meta: { year: 2026, period: 'T1', contact: '', phone: '' },
+    rows: expect.any(Array),
+  });
+  return buildPrintable(body);
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -68,7 +84,7 @@ describe('use349Pdf — generatePdf', () => {
     });
 
     expect(renderPdf).toHaveBeenCalledTimes(1);
-    const [, , , data] = renderPdf.mock.calls[0];
+    const { data } = rendererPayload();
     expect(data.operators).toEqual(operators);
   });
 
@@ -113,7 +129,7 @@ describe('use349Pdf — generatePdf', () => {
       await result.current.generatePdf({ year: 2026, period: 'T1' }, operators);
     });
 
-    const [, , , data] = renderPdf.mock.calls[0];
+    const { data } = rendererPayload();
     expect(data.totalAmount).toBeCloseTo(800.5);
   });
 });
@@ -154,7 +170,7 @@ describe('use349Pdf — HELPERS.formatCurrency (real Handlebars template helper)
     await act(async () => {
       await result.current.generatePdf({ year: 2026, period: 'T1' }, []);
     });
-    const [, , helpers] = renderPdf.mock.calls[0];
+    const { helpers } = rendererPayload().template;
     const groupSrc = extractFunctionSource(helpers, '__groupEsEs');
     const fnSource = extractFunctionSource(helpers, 'formatCurrency');
     return new Function(`${groupSrc}\n${fnSource}; return formatCurrency;`)();
@@ -183,7 +199,7 @@ describe('use349Pdf — HELPERS.formatCurrency (real Handlebars template helper)
     await act(async () => {
       await result.current.generatePdf({ year: 2026, period: 'T1' }, []);
     });
-    const [, , helpers] = renderPdf.mock.calls[0];
+    const { helpers } = rendererPayload().template;
     const fnSource = extractFunctionSource(helpers, 'formatCurrency');
     expect(fnSource).not.toMatch(/Intl\.NumberFormat/);
   });

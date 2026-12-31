@@ -27,9 +27,12 @@ Two gates, both read off `SFWindowAccessMap`'s `capabilities` and both required:
 
 | Gate | Key | Meaning |
 |---|---|---|
-| Feature flag | `customFields` (`CUSTOM_FIELDS_CAPABILITY`) | the backend-only `custom-fields` flag, evaluated per account by `CustomFieldsFlag` |
+| Feature flag | `customFields` (`CUSTOM_FIELDS_CAPABILITY`) | the backend-only `custom-fields` flag, evaluated per tenant by `CustomFieldsFlag`: it targets the account of the tenant's owner, never the signed-in user (ETP-6882) |
 | Role | `isAdminOrClientAdmin` | an administrator or client administrator |
 
+- **Per tenant:** every user of a tenant gets the same `customFields` value, so mandatory fields apply to all of
+  them or to none. The flag's ring must hold the owner's account email, which turns the feature on for the whole
+  tenant; a ring member who is not the owner does not get it there, and a tenant with no resolvable owner is off.
 - **Menu entry:** `menu.json` → `"capability": ["customFields", "isAdminOrClientAdmin"]`. The list form
   needs every key `true` and hides the entry while the capabilities are not loaded (see
   `docs/feature-flags.md` → *Menu entries gated by a capability*).
@@ -222,19 +225,21 @@ Each opted-in window's list can show its custom fields as columns:
 2. Tick *Nº de contrato* and save the view: the column stays for that user on that window, like any other column.
 3. Click its header to sort. Open *Filtros*: the custom fields are in the field list, with the operators of their
    type. A list field offers its options.
-4. Custom fields only combine with *Y*: while the conditions are joined with *O* the custom fields are not offered
-   (a hint says why), and *O* cannot be picked while a condition uses one. A saved filter that already comes in *O*
-   with a custom-field condition is still applied with *Y* for that condition, and a notice next to *Filtros* says so.
+4. Custom fields combine with *Y* and with *O* like any other field (ETP-6828): *Campo X contiene A* **O** *Estado es B*
+   lists the records that meet either one, and the filter can be saved as a preset and reapplied. A preset saved in
+   *O* before ETP-6828 applied its custom-field condition with *Y*; it is now a real *O* and may list more records.
 5. Deactivate the field here: its column and its filter disappear from the list. A saved view or preset that used it
    keeps working.
 
-The columns follow the same capability as the tab and need the personal column views (`grid-column-views`). They show
+The columns follow the same capability as the tab and need the personal column views (`grid-column-views`). That
+flag is still evaluated per person, so a user outside its ring sees the tab, and mandatory fields apply to them, but gets no custom-field columns,
+filters or sort. The columns show
 on every opted-in window's list, generated or custom (the custom ones forward the grid view to the table, which adds
 the columns). Exception: **Tesorería › Cuentas financieras** shows and sorts them but does not offer them in its
 filters, because that list filters with its own toolbar. With a custom-field filter active, the value dropdown of
 any other column offers only the values left in the filtered list (ETP-6832), and the list totals (footer and
 sidebar summary) cover only the filtered rows (ETP-6833). Full behaviour and the
-accepted gaps (print, global search): `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
+accepted gap (print): `docs/decisions-reference.md` → *Custom fields* → *Grid columns*.
 
 ---
 

@@ -20,6 +20,7 @@ import { buildOperations } from '@etendo-ai/app-shell-core/lib/import/buildOpera
 import { runImportRowValidator } from '@etendo-ai/app-shell-core/lib/import/rowValidators.js';
 import { runImport, SEND_STATUS } from '@etendo-ai/app-shell-core/lib/import/importEngine.js';
 import { resetImportRun } from '@etendo-ai/app-shell-core/lib/import/importRunState.js';
+import { getCreatedEntityCount } from '@etendo-ai/app-shell-core/lib/import/resolveDependentEntity.js';
 import '../contactsFkResolvers.js'; // registers the 'contacts-country' resolver the send path looks up
 import '../contactsImportDescriptor.js';
 import { CONTACT_CATEGORY_TYPE } from '@/lib/flags/flag-keys.js';
@@ -597,6 +598,180 @@ describe('contacts import descriptor — flag OFF (Cliente/Proveedor columns, ca
     );
     assert.equal(createCategoryFn.mock.calls.length, 1);
     assert.equal(bp.body.businessPartnerCategory, 'BPG-NEW');
+  });
+
+  // ETP-6921: the cached catalogue can be stale, so the create may answer 409 naming the category
+  // that already holds the search key.
+  describe('the create is refused because the search key exists', () => {
+    const existing = { categoryId: 'BPG-OLD', categoryName: 'Mayoristas', categorySearchKey: 'RETAIL' };
+
+    function stubRefusal(messageParams) {
+      const fetchMock = vi.fn(async () => ({
+        ok: false,
+        status: 409,
+        json: async () => ({ error: { code: 'duplicate_key', message: 'Already used', ...(messageParams && { messageParams }) } }),
+      }));
+      vi.stubGlobal('fetch', fetchMock);
+      return fetchMock;
+    }
+
+    beforeEach(() => resetImportRun());
+    afterEach(() => vi.unstubAllGlobals());
+
+    it('reuses an active category, caches it and counts no creation', async () => {
+      const fetchMock = stubRefusal({ ...existing, categoryActive: true });
+      const categories = [];
+      const run = (category) => buildOperations(
+        { name: 'Acme Corp', category }, config('contacts-off-reuse', { existingCategories: categories }),
+      );
+
+      const both = await Promise.all([run('Retail'), run('Retail')]);
+      const later = [await run('Retail'), await run('Mayoristas'), await run('RETAIL')];
+
+      for (const [bp] of [...both, ...later]) assert.equal(bp.body.businessPartnerCategory, 'BPG-OLD');
+      assert.equal(fetchMock.mock.calls.length, 1);
+      assert.equal(getCreatedEntityCount(), 0);
+    });
+
+    const created = { ok: true, status: 201, json: async () => ({ response: { data: [{ id: 'BPG-SHOP' }] } }) };
+    const failed = { ok: false, status: 500, json: async () => ({ error: { message: 'boom' } }) };
+
+    it.each([
+      ['succeeds', created],
+      ['fails, and can be tried again', failed],
+      ['is refused naming the holder', {
+        ok: false,
+        status: 409,
+        json: async () => ({ error: { code: 'duplicate_key', messageParams: {
+          categoryId: 'BPG-SHOP', categoryName: 'Retail Shop', categorySearchKey: 'RETAIL_SHOP', categoryActive: true,
+        } } }),
+      }],
+    ])('shares one create between spellings of a key when it %s', async (_label, answer) => {
+      const answers = [];
+      const fetchMock = vi.fn(() => new Promise((resolve) => answers.push(resolve)));
+      vi.stubGlobal('fetch', fetchMock);
+      const categories = [];
+      const run = (category) => buildOperations(
+        { name: 'Acme Corp', category }, config(`contacts-off-shared-${answer.status}`, { existingCategories: categories }),
+      );
+
+      const rows = Promise.allSettled([run('Retail Shop'), run('Retail-Shop')]);
+      await vi.waitFor(() => assert.equal(answers.length, 1));
+      await new Promise((r) => setTimeout(r, 0));
+      assert.equal(fetchMock.mock.calls.length, 1);
+      answers[0](answer);
+      const settled = await rows;
+
+      if (answer === failed) {
+        assert.deepEqual(settled.map((r) => r.status), ['rejected', 'rejected']);
+        assert.match(settled[0].reason.message, /"Retail Shop"/);
+        assert.match(settled[1].reason.message, /"Retail-Shop"/);
+        const retry = run('Retail-Shop');
+        await vi.waitFor(() => assert.equal(answers.length, 2));
+        answers[1](created);
+        assert.equal((await retry)[0].body.businessPartnerCategory, 'BPG-SHOP');
+      } else {
+        assert.deepEqual(settled.map((r) => r.value?.[0].body.businessPartnerCategory), ['BPG-SHOP', 'BPG-SHOP']);
+        assert.equal((await run('retail  shop!'))[0].body.businessPartnerCategory, 'BPG-SHOP');
+        assert.equal(fetchMock.mock.calls.length, 1);
+      }
+      assert.equal(getCreatedEntityCount(), answer.status === 409 ? 0 : 1);
+    });
+
+    // The key is already in the loaded catalogue (the list includes inactive records).
+    it.each([
+      ['a key held by an active category', 'Retail', true],
+      ['a key held by an inactive category', 'Retail', false],
+      ['the name of an inactive category', 'Mayoristas', false],
+    ])('sends no create for %s', async (_label, category, active) => {
+      const fetchMock = vi.fn();
+      vi.stubGlobal('fetch', fetchMock);
+      const translate = (key, params) => `ES:${key}:${params?.category}`;
+      const run = () => buildOperations(
+        { name: 'Acme Corp', category },
+        config(`contacts-off-held-${category}-${active}`, {
+          existingCategories: [{ id: 'BPG-OLD', searchKey: 'RETAIL', name: 'Mayoristas', active }], translate,
+        }),
+      );
+
+      if (active) assert.equal((await run())[0].body.businessPartnerCategory, 'BPG-OLD');
+      else await assert.rejects(run, { message: 'ES:importErrorContactCategoryInactive:Mayoristas' });
+      assert.equal(fetchMock.mock.calls.length, 0);
+    });
+
+    it.each([
+      ['finds the key', 'RETAIL'],
+      ['does not find the key', 'OTHER'],
+    ])('re-reads the catalogue when the refusal names no category and %s', async (_label, searchKey) => {
+      const fetchMock = vi.fn(async (url, options) => (options?.method === 'POST'
+        ? { ok: false, status: 409, json: async () => ({ error: { code: 'duplicate_key', message: 'Already used' } }) }
+        : { ok: true, json: async () => ({ response: { data: [{ id: 'BPG-RACE', searchKey, name: 'Race', active: true }] } }) }));
+      vi.stubGlobal('fetch', fetchMock);
+      const run = () => buildOperations(
+        { name: 'Acme Corp', category: 'Retail' }, config(`contacts-off-reread-${searchKey}`, { existingCategories: [] }),
+      );
+
+      if (searchKey === 'RETAIL') assert.equal((await run())[0].body.businessPartnerCategory, 'BPG-RACE');
+      else await assert.rejects(run, /could not be resolved or created/);
+      assert.equal(fetchMock.mock.calls.length, 2);
+      assert.equal(getCreatedEntityCount(), 0);
+    });
+
+    it.each([
+      ['a refused create', []],
+      ['the loaded list', undefined],
+    ])('fails a row on an inactive category found by %s, and imports it once reactivated', async (_label, firstList) => {
+      let active = false;
+      let reads = 0;
+      const holder = () => ({ id: 'BPG-OLD', searchKey: 'RETAIL', name: 'Mayoristas', active });
+      vi.stubGlobal('fetch', vi.fn(async (url, options) => {
+        if (options?.method === 'POST') {
+          return { ok: false, status: 409, json: async () => ({ error: { code: 'duplicate_key', messageParams: {
+            categoryId: 'BPG-OLD', categoryName: 'Mayoristas', categorySearchKey: 'RETAIL', categoryActive: false,
+          } } }) };
+        }
+        reads += 1;
+        const data = (reads === 1 && firstList) || [holder()];
+        return { ok: true, json: async () => ({ response: { data } }) };
+      }));
+      const translate = (key, params) => `ES:${key}:${params?.category}`;
+      const run = () => buildOperations(
+        { name: 'Acme Corp', category: 'Retail' }, config(`contacts-off-reactivate-${Boolean(firstList)}`, { translate }),
+      );
+
+      await assert.rejects(run, { message: 'ES:importErrorContactCategoryInactive:Mayoristas' });
+      active = true;
+
+      assert.equal((await run())[0].body.businessPartnerCategory, 'BPG-OLD');
+    });
+
+    it('does not wait on a create of a previous run', async () => {
+      const fetchMock = vi.fn()
+        .mockReturnValueOnce(new Promise(() => {}))
+        .mockResolvedValue(created);
+      vi.stubGlobal('fetch', fetchMock);
+      const run = () => buildOperations(
+        { name: 'Acme Corp', category: 'Retail' }, config('contacts-off-hung', { existingCategories: [] }),
+      );
+
+      run();
+      await vi.waitFor(() => assert.equal(fetchMock.mock.calls.length, 1));
+      resetImportRun();
+
+      assert.equal((await run())[0].body.businessPartnerCategory, 'BPG-SHOP');
+    });
+
+    it('keeps the generic message when the refusal names no category', async () => {
+      stubRefusal(undefined);
+
+      await assert.rejects(
+        () => buildOperations(
+          { name: 'Acme Corp', category: 'Retail' },
+          config('contacts-off-unnamed', { existingCategories: [] }),
+        ),
+        /could not be resolved or created/,
+      );
+    });
   });
 });
 

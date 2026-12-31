@@ -12,13 +12,8 @@ globalThis.__chatApi ??= { sendMessage: vi.fn(), regenerate: vi.fn() };
 
 vi.mock('@ai-sdk/react', async () => {
   const React = await import('react');
-  const idle = () => ({
-    messages: [], status: 'ready', error: undefined, sendMessage: vi.fn(), addToolOutput: vi.fn(),
-    stop: vi.fn(), setMessages: vi.fn(), clearError: vi.fn(), regenerate: vi.fn(),
-  });
   return {
     useChat: (options) => {
-      if (options.id === 'etendo-go-page-help') return globalThis.__pageHelp ?? idle();
       const [messages, setMessages] = React.useState([]);
       const [status, setStatus] = React.useState('ready');
       const [error, setError] = React.useState(undefined);
@@ -298,29 +293,6 @@ describe('agent chat history', () => {
     expect(globalThis.__transportOptions.headers()['x-opencode-session']).toBe(first);
     act(() => { result.current.actions.startNewConversation(); });
     expect(globalThis.__transportOptions.headers()['x-opencode-session']).not.toBe(first);
-  });
-
-  it('page help: a retry after a failure clears the error and sends again, and loading ends', async () => {
-    const clearError = vi.fn();
-    const sendMessage = vi.fn().mockResolvedValue(undefined);
-    const pageHelp = (status, error) => ({
-      messages: [], status, error, sendMessage,
-      addToolOutput: vi.fn(), stop: vi.fn(), setMessages: vi.fn(), clearError, regenerate: vi.fn(),
-    });
-    globalThis.__pageHelp = pageHelp('submitted', undefined);
-    try {
-      const { result, rerender } = setup();
-      expect(result.current.pageHelpLoading).toBe(true);
-      globalThis.__pageHelp = pageHelp('error', new Error('{"code":"provider_unavailable"}'));
-      rerender();
-      expect(result.current.pageHelpLoading).toBe(false);
-      expect(result.current.pageHelpError).toBe('copilotErrorProviderUnavailable');
-      await act(async () => { await result.current.actions.requestPageHelp(); });
-      expect(clearError).toHaveBeenCalledTimes(1);
-      expect(sendMessage).toHaveBeenCalledTimes(1);
-    } finally {
-      delete globalThis.__pageHelp;
-    }
   });
 
   it('a new conversation gets a fresh id, empty messages, and is created again on its first turn', async () => {

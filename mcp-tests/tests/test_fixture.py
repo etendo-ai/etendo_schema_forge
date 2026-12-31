@@ -542,6 +542,36 @@ class PreparedSnapshotTest(FixtureCase):
         env.rows["sales-order"].append({"id": "SO3", "description": "typed by someone"})
         self.assertEqual(self.assess(env, snap)["status"], "dirty")
 
+    def test_a_transfer_is_the_harness_s_only_when_one_of_its_accounts_is(self):
+        self.write("fresh.etendo-go.yaml", CHECKLIST.replace("documents:\n", (
+            "documents:\n  - { name: payments, tool: list_payments, "
+            "via: { field: account, group: doc, tool: list_accounts } }\n")))
+        env = self.prepared_env()
+        original = env.call
+        accounts = [{"id": "CASH", "name": "Caja"}, {"id": "BANK", "name": "Banco 20261214T0300-cmp-a1b2-q-a1"}]
+        payments = []
+        broken = False
+
+        async def call(tool, args):
+            if tool == "list_accounts" and broken:
+                raise RuntimeError("down")
+            other = {"list_payments": payments, "list_accounts": accounts}.get(tool)
+            return {"data": list(other)} if other is not None else await original(tool, args)
+
+        env.call = call
+        self.TOOLS = {"etendo_list", "list_payments", "list_accounts"}
+        snap, problems = self.snapshot(env)
+        self.assertEqual(problems, [])
+        payments += [{"id": "P1", "account": "CASH", "doc": "T1"}, {"id": "P2", "account": "BANK", "doc": "T1"}]
+        self.assertEqual(self.assess(env, snap)["status"], "clean")
+        broken = True
+        self.assertEqual(self.assess(env, snap)["status"], "dirty")  # the link cannot be read
+        broken = False
+        payments.append({"id": "P3", "account": "CASH", "doc": "T2"})
+        self.assertEqual(self.assess(env, snap)["status"], "dirty")  # a transfer between real accounts
+        payments[-1] = {"id": "P3", "account": "CASH", "doc": None}
+        self.assertEqual(self.assess(env, snap)["status"], "dirty")  # no document to link it by
+
     def test_a_snapshot_row_that_disappears_is_not_flagged(self):
         env = self.prepared_env()
         snap, _ = self.snapshot(env)

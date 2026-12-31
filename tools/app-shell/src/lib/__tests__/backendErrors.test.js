@@ -2721,6 +2721,44 @@ describe('"Account <code> already exists." parameterized match', () => {
   });
 });
 
+// ChartOfAccountsHandler.java (com.etendoerp.go) — the two refusals about the chosen parent
+// account: one fixed literal, one with the dynamic 8-digit code.
+describe('chart of accounts parent-account refusals', () => {
+  const INVALID = 'The selected parent account is not valid for this code.';
+  const NOT_PLACED = 'Account 43006108 was saved, but not under the selected parent account.';
+
+  for (const locale of ['en_US', 'es_ES']) {
+    const json = JSON.parse(readFileSync(new URL(`../../locales/${locale}.json`, import.meta.url), 'utf8'));
+    const t = fakeUiTranslator(json.genericLabels);
+
+    it(`translates the invalid-parent refusal with the ${locale} text`, () => {
+      const expected = json.genericLabels['backendError.accountParentInvalid'];
+      assert.ok(expected, `${locale} is missing backendError.accountParentInvalid`);
+      assert.equal(translateBackendError(INVALID, t), expected);
+    });
+
+    it(`translates the not-placed refusal with the ${locale} text, interpolating the code`, () => {
+      const template = json.genericLabels['backendError.accountNotPlaced'];
+      assert.ok(template?.includes('{code}'), `${locale} is missing backendError.accountNotPlaced with {code}`);
+      assert.equal(translateBackendError(NOT_PLACED, t), template.replace('{code}', '43006108'));
+    });
+  }
+
+  const marker = fakeUiTranslator({
+    'backendError.accountNotPlaced': 'NOT_PLACED {code}',
+    'backendError.accountAlreadyExists': 'EXISTS {code}',
+  });
+
+  it('does not match the not-placed message with an empty code', () => {
+    const blank = 'Account  was saved, but not under the selected parent account.';
+    assert.equal(translateBackendError(blank, marker), blank);
+  });
+
+  it('keeps the duplicate-code message on accountAlreadyExists', () => {
+    assert.equal(translateBackendError('Account 43000001 already exists.', marker), 'EXISTS 43000001');
+  });
+});
+
 // GoodsMovementProcessGuard.java (com.etendoerp.go — ETP-5037), `ETGO_InsufficientStockProcess`.
 // Named by product, not counted by group/line (a single product can span several offending
 // lines summed into one group — a bare count like "1 line(s)" reads as if only one line were
@@ -4407,6 +4445,32 @@ describe('parseBackendError / translateBackendErrorResponse (ETP-5692)', () => {
       es('backendError.staleRecord'),
     );
     assert.equal(await translateBackendErrorResponse(jsonResponse({}, 500), es), 'Error 500');
+  });
+
+  describe('MISSING_REQUIRED_FIELDS (ETP-6929)', () => {
+    const labelFor = (key) => ({ startingDate: 'Fecha de inicio', tax: 'Impuesto' })[key];
+    const refusal = (message, ...fields) => jsonResponse({ error: { status: 400, code: 'MISSING_REQUIRED_FIELDS', message, fields } }, 400);
+    const generic = 'Missing required fields';
+
+    it('names the refused fields with their labels', async () => {
+      assert.equal(await translateBackendErrorResponse(refusal(generic, 'startingDate', 'tax'), es, labelFor),
+        'Completa primero los campos obligatorios: Fecha de inicio, Impuesto');
+    });
+
+    it('translates the exact generic text when there is no label resolver', async () => {
+      assert.equal(await translateBackendErrorResponse(refusal(generic, 'startingDate'), es), es('requiredFieldsMissing'));
+      assert.equal(translateBackendError(generic, es), es('requiredFieldsMissing'));
+    });
+
+    it('falls back to the generic sentence when any field is unknown, or none is given', async () => {
+      assert.equal(await translateBackendErrorResponse(refusal(generic, 'startingDate', 'other'), es, labelFor), es('requiredFieldsMissing'));
+      assert.equal(await translateBackendErrorResponse(refusal(generic), es, labelFor), es('requiredFieldsMissing'));
+    });
+
+    it('keeps a specific message sent under the same code', async () => {
+      const own = 'A person needs a first name.';
+      assert.equal(await translateBackendErrorResponse(refusal(own, 'startingDate'), es, labelFor), own);
+    });
   });
 
   it('keeps parseBackendErrorMessage returning only the message', async () => {

@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef } from 'react';
+import { useState, useEffect, useRef, useMemo } from 'react';
+import { useAuthOptional } from '@etendo-ai/app-shell-core/auth';
 import { buildLocationAddressLines } from '@/lib/locationAddress.js';
 import {
   isAttachmentStale,
@@ -14,7 +15,7 @@ import {
 } from '@/components/copilot/ocr/listAttachments';
 
 import { apiFetch } from '@etendo-ai/app-shell-core/auth/api';
-import { COMMON_HANDLEBARS_HELPERS, JSREPORT_CHROME_A4 } from './printableSources.js';
+import { COMMON_HANDLEBARS_HELPERS } from './printableSources.js';
 // ---------------------------------------------------------------------------
 // Shared PDF CSS, movement templates and return-doc helpers — defined in printableSources.js
 // (ETP-6013): the build publishes them for the server-side render, so they live in an
@@ -103,64 +104,6 @@ export function downloadBlobAsFile(blob, filename) {
 }
 
 // ---------------------------------------------------------------------------
-// Shared jsreport renderer (A4, chrome-pdf, handlebars)
-// ---------------------------------------------------------------------------
-/**
- * Same template, same helpers, same data as `renderPdf` — but asks jsreport for the
- * compiled HTML instead of a PDF (`recipe: 'html'`).
- *
- * Needed by the list view's multi-document print: that flow concatenates one document's
- * markup after another with page breaks and sends the whole thing to chrome-pdf once, so
- * it needs HTML per document, not a PDF per document. Handlebars compilation stays on
- * jsreport's side, so the browser bundle does not grow a template engine.
- *
- * @returns {Promise<string>} the rendered HTML
- */
-export async function renderHtml(content, css, helpers, data) {
-  const res = await apiFetch('/jsreport/api/report', {
-    method: 'POST',
-    baseUrl: '',
-    body: JSON.stringify({
-      template: { content, engine: 'handlebars', recipe: 'html', helpers },
-      data: { css, ...data },
-    }),
-  });
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`jsreport ${res.status}: ${text.slice(0, 300)}`);
-  }
-  return res.text();
-}
-
-export async function renderPdf(content, css, helpers, data) {
-  const payload = {
-    template: {
-      content,
-      engine: 'handlebars',
-      recipe: 'chrome-pdf',
-      helpers,
-      // The same object the published manifest carries (ETP-6013) — see printableSources.js.
-      chrome: { ...JSREPORT_CHROME_A4 },
-    },
-    data: { css, ...data },
-  };
-
-  const res = await apiFetch('/jsreport/api/report', {
-    method: 'POST',
-    baseUrl: '',
-    body: JSON.stringify(payload),
-  });
-
-  if (!res.ok) {
-    const text = await res.text();
-    throw new Error(`jsreport ${res.status}: ${text.slice(0, 300)}`);
-  }
-
-  return res.blob();
-}
-
-
-// ---------------------------------------------------------------------------
 // Generic PDF hook — shared by all per-window pdf hooks
 // ---------------------------------------------------------------------------
 /**
@@ -221,11 +164,8 @@ async function fetchCachedBlob({ token, tableName, recordId, apiBaseUrl, recordU
  *   - cacheConfig.storeCondition: false (e.g. Draft) → always render live, same as omitting cacheConfig
  */
 export function usePdfGenerator(recordId, apiBaseUrl, token, buildBlobFn, cacheConfig = null) {
-  const [pdfUrl, setPdfUrl] = useState(null);
-  const [pdfBlob, setPdfBlob] = useState(null);
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState(null);
-  const prevUrlRef = useRef(null);
+  const authRevision = useAuthOptional()?.authRevision;
+  const [result, setResult] = useState(null);
   const buildRef = useRef(buildBlobFn);
   buildRef.current = buildBlobFn;
 
@@ -236,14 +176,21 @@ export function usePdfGenerator(recordId, apiBaseUrl, token, buildBlobFn, cacheC
   // exemption) means "cache as before", never "cache off".
   const cacheRecordUpdated = cacheConfig?.recordUpdated ?? null;
 
+  // Derive loading during render. A child dialog must never see the previous
+  // document (or a false idle state) while this effect is waiting to run.
+  const request = useMemo(() => recordId && apiBaseUrl ? {
+    recordId, apiBaseUrl, token, authRevision, cacheTableName, cacheStoreCondition, cacheRecordUpdated,
+  } : null, [recordId, apiBaseUrl, token, authRevision, cacheTableName, cacheStoreCondition, cacheRecordUpdated]);
+
   useEffect(() => {
-    if (!recordId || !apiBaseUrl) return;
+    if (!request) {
+      setResult(null);
+      return undefined;
+    }
+    const { recordId, apiBaseUrl, token, cacheTableName, cacheStoreCondition, cacheRecordUpdated } = request;
     const base = apiBaseUrl.replace(/\/[^/]+$/, '');
     let cancelled = false;
-    setLoading(true);
-    setError(null);
-    setPdfUrl(null);
-    setPdfBlob(null);
+    let url;
 
     (async () => {
       try {
@@ -269,32 +216,26 @@ export function usePdfGenerator(recordId, apiBaseUrl, token, buildBlobFn, cacheC
           blob = await buildRef.current(recordId, base, token);
           if (cancelled) return;
         }
-        const url = URL.createObjectURL(blob);
-        prevUrlRef.current = url;
-        setPdfUrl(url);
-        setPdfBlob(blob);
+        url = URL.createObjectURL(blob);
+        setResult({ request, pdfUrl: url, pdfBlob: blob });
       } catch (err) {
-        if (!cancelled) setError(err.message);
-      } finally {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setResult({ request, error: err.message });
       }
     })();
 
     return () => {
       cancelled = true;
-      setPdfBlob(null);
-      // Clear url/loading too, not just the blob, so a later reopen starts from a clean slate.
-      setPdfUrl(null);
-      setError(null);
-      setLoading(false);
-      if (prevUrlRef.current) {
-        URL.revokeObjectURL(prevUrlRef.current);
-        prevUrlRef.current = null;
-      }
+      if (url) URL.revokeObjectURL(url);
     };
-  }, [recordId, apiBaseUrl, token, cacheTableName, cacheStoreCondition, cacheRecordUpdated]);
+  }, [request]);
 
-  return { pdfUrl, pdfBlob, loading, error };
+  const current = result?.request === request ? result : null;
+  return {
+    pdfUrl: current?.pdfUrl ?? null,
+    pdfBlob: current?.pdfBlob ?? null,
+    loading: Boolean(request && !current),
+    error: current?.error ?? null,
+  };
 }
 
 export function buildReturnDocCommonFields(header, companyLogoDataUrl) {

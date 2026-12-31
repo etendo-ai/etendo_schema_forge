@@ -186,6 +186,9 @@ Behaviour worth knowing:
   serve them the flag); `extra rule` (they get it through a rule the panel does not manage);
   `not applied` (the flag is still pending in the panel, so a gap is expected).
 - `check` exits 2 when there is any `MISMATCH`.
+- `check` answers for the email you give it, not for a user of a tenant. `custom-fields` is evaluated for
+  the tenant owner's account email ([feature-flags.md](feature-flags.md)), so check the **owner's** email:
+  an `ok` for anyone else says nothing about the tenants they only belong to.
 - Flags the panel marks backend only (Datadog channel `SERVER`) are never served by the CDN, so
   `check` reports that and skips them instead of raising a false mismatch.
 - `check` needs the SPA's public Datadog client token. It is read from the GitHub Actions variables

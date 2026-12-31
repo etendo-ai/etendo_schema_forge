@@ -13,6 +13,17 @@ import { apiFetch } from '@etendo-ai/app-shell-core/auth/api';
  * `node --test` cannot load.
  */
 
+// Written out in full, never as `…/${action}`: the smoke test of the front release extracts the
+// `/sws/go/` routes from the built bundle and calls them, and it can only check a whole route.
+const INVITATION_ROUTES = Object.freeze({
+  accept: '/sws/go/company-invitations/mine/accept',
+  decline: '/sws/go/company-invitations/mine/decline',
+});
+const COMPANY_ROUTES = Object.freeze({
+  rename: '/sws/go/companies/rename',
+  leave: '/sws/go/companies/leave',
+});
+
 async function readJson(response) {
   try {
     return await response.json();
@@ -91,8 +102,8 @@ const CLOSED_INVITATION_CODES = new Set(['INVITATION_CLOSED', 'EXPIRED_TOKEN']);
  *     code) when the backend refuses
  */
 export async function answerInvitation(baseUrl, invitationId, answer) {
-  const action = answer === 'accept' ? 'accept' : 'decline';
-  const response = await apiFetch(`/sws/go/company-invitations/mine/${action}`, {
+  const route = answer === 'accept' ? INVITATION_ROUTES.accept : INVITATION_ROUTES.decline;
+  const response = await apiFetch(route, {
     method: 'POST',
     baseUrl,
     body: JSON.stringify({ invitationId }),
@@ -121,8 +132,8 @@ export const COMPANY_ACTION_ERRORS = Object.freeze({
 /** Longest company name the backend accepts (`AD_CLIENT.NAME`). */
 export const MAX_COMPANY_NAME_LENGTH = 60;
 
-async function postCompanyAction(baseUrl, action, payload) {
-  const response = await apiFetch(`/sws/go/companies/${action}`, {
+async function postCompanyAction(baseUrl, route, payload) {
+  const response = await apiFetch(route, {
     method: 'POST',
     baseUrl,
     body: JSON.stringify(payload),
@@ -146,7 +157,7 @@ async function postCompanyAction(baseUrl, action, payload) {
  * @throws {Error} with `status` and `code` (one of `COMPANY_ACTION_ERRORS`) when refused
  */
 export function renameCompany(baseUrl, clientId, name) {
-  return postCompanyAction(baseUrl, 'rename', { clientId, name });
+  return postCompanyAction(baseUrl, COMPANY_ROUTES.rename, { clientId, name });
 }
 
 /**
@@ -158,5 +169,5 @@ export function renameCompany(baseUrl, clientId, name) {
  * @throws {Error} with `status` and `code` (one of `COMPANY_ACTION_ERRORS`) when refused
  */
 export function leaveCompany(baseUrl, clientId) {
-  return postCompanyAction(baseUrl, 'leave', { clientId });
+  return postCompanyAction(baseUrl, COMPANY_ROUTES.leave, { clientId });
 }

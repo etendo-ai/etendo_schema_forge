@@ -5,7 +5,7 @@ import { useUI, useLocaleSwitch } from '@/i18n';
 import { formatCurrency } from '@/lib/formatCurrency.js';
 import { formatCalendarDate } from '@/lib/dateOnly.js';
 import { resultRange } from './dynamicDates.js';
-import { resultReportUrl } from './drillDown.js';
+import { canDrill, resultReportUrl } from './drillDown.js';
 
 const amount = (v) => formatCurrency(null, v);
 
@@ -76,8 +76,8 @@ export default function DynamicResultPanel({ info, years = [], state, pickers = 
               </a>
             </Button>
           )}
-          {onOpenLedger && info && (
-            <Button variant="ghost" className="h-9 text-sm" onClick={() => onOpenLedger(info.row, info.range, parts?.posted ?? null)} data-testid="DynamicResultPanel__openLedger">
+          {onOpenLedger && info && canDrill(info.row) && (
+            <Button variant="ghost" className="h-9 text-sm" onClick={() => onOpenLedger(info.row, info.range, parts?.posted ?? null, 0, info.which === 'compared')} data-testid="DynamicResultPanel__openLedger">
               {ui('dynamicReportResultPostedLedger')}
             </Button>
           )}

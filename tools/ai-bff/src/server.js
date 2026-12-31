@@ -16,6 +16,9 @@ import { classifyTurn, planLookups, preLookupEnabled, runPreLookups, sdkGenerate
 import { consultCodeTool } from './consultCode.js';
 import { createTurnLog } from './turnLog.js';
 import { createCapabilitiesCache, handOffToPerson, supportBaseUrl, supportToolSet } from './supportTool.js';
+import {
+  CLASSIFY_TIMEOUT_MS, createTurnMemory, guardCaseWrites, personCaseNote, routeHumanTurn, undeliveredText,
+} from './humanTurns.js';
 import { manualTools } from './manualTools.js';
 import { attachRequestLog, log } from './log.js';
 import { fetchDiagnostics } from './diagnostics.js';
@@ -344,6 +347,8 @@ export function supportMode(capabilities) {
     ...(native && capabilities?.userFeatures === true ? { userFeatures: true } : {}),
     // ETP-6883: following up on the user's own tickets (my_tickets, add_to_ticket); only with the roadmap tool.
     ...(native && capabilities?.roadmapTool === true && capabilities?.ticketFollowup === true ? { ticketFollowup: true } : {}),
+    // Human turns: with a person on the case, each message is for them or for the AI (humanTurns.js).
+    ...(native && capabilities?.humanTurns === true ? { humanTurns: true } : {}),
   };
 }
 
@@ -433,11 +438,9 @@ function refuseChat(req, res, refusal, subject) {
 /**
  * Admission, size check and model configuration of one chat request. Answers the refusal itself (429, 413 for a
  * too long prompt, 503 without the model key) and returns false; otherwise the slot is released when the response ends and the quota headers are set.
- * Page help sends the screen's DOM as its text, so it has its own size cap.
  */
 function admitChat(req, res, body, subject) {
-  const pageHelp = body.mode === 'page-help';
-  const admission = usageLimiter.admit({ ...subject, mode: pageHelp ? 'page-help' : 'chat' });
+  const admission = usageLimiter.admit(subject);
   if (!admission.ok) {
     refuseChat(req, res, admission, subject);
     return false;
@@ -446,7 +449,7 @@ function admitChat(req, res, body, subject) {
   res.once('finish', admission.release);
   res.once('close', admission.release);
   for (const [name, value] of Object.entries(admission.headers)) res.setHeader(name, value);
-  const violation = promptSizeViolation(body.messages, usageLimiter.limitsFor(subject.profile), pageHelp ? 'page-help' : 'chat');
+  const violation = promptSizeViolation(body.messages, usageLimiter.limitsFor(subject.profile));
   if (violation) {
     logLimit(req, violation.code, subject, 'prompt');
     json(res, 413, { error: violation.message, code: violation.code }, admission.headers);
@@ -465,6 +468,7 @@ export const attachmentStore = createAttachmentStore();
 
 /** The extracted text of the files of earlier turns, per chat (native support): see attachmentContent.js. */
 export const attachmentTextMemory = createAttachmentTextMemory();
+const humanTurnMemory = createTurnMemory();
 
 /**
  * Attachments become text first (so the model never gets a file part), on both
@@ -525,43 +529,45 @@ export async function handleChat(req, res) {
   if (!admitChat(req, res, body, subject)) return;
 
   let mcpClient;
-  const isPageHelpRequest = body.mode === 'page-help';
   const opencodeSession = opencodeSessionId(req.headers['x-opencode-session']);
   // The browser's own session id, when it sent a usable one: it is the conversation's external id.
   const conversationId = req.headers['x-opencode-session'] === opencodeSession ? opencodeSession : undefined;
   // Without a client-provided session id there is nothing stable to key on.
-  const cacheKey = isPageHelpRequest ? undefined : conversationId;
+  const cacheKey = conversationId;
   // What this process keeps for the chat is bound to the user too (see ownerKey); `cacheKey` stays the bare
   // chat id, which is also the support case's id in the core (the core checks that case belongs to the user).
   const storeKey = chatStoreKey(credentials, cacheKey);
   // Unified help and support (Epic ETP-3504) and native support (plan 11-30): only where the core
   // says the account has the backend flags. Both off: everything below behaves exactly as before.
-  const capabilities = isPageHelpRequest ? null : accountCaps;
+  const capabilities = accountCaps;
   const {
     unified: unifiedSupport, native: nativeSupport, roadmapTool = false,
     answerQuality = false, turnLogging = false, strongModel = false, codeSearch = false, userFeatures = false,
-    ticketFollowup = false,
+    ticketFollowup = false, humanTurns = false,
   } = supportMode(capabilities);
-  if (!isPageHelpRequest) trace('mode', { unified: unifiedSupport, native: nativeSupport });
+  trace('mode', { unified: unifiedSupport, native: nativeSupport });
   if (roadmapTool) trace('roadmap-tool', { on: true });
   const userText = lastUserText(body.messages);
   // Server-side lookups (preLookup.js): the roadmap for a capability question, the account's features on every turn with `support-user-features`. The cheap model call that writes its topic
   // starts now, so it runs while the MCP client connects.
-  const wants = nativeSupport && !isPageHelpRequest && preLookupEnabled()
+  const wants = nativeSupport && preLookupEnabled()
     ? classifyTurn({ text: userText, roadmapTool, userFeatures })
     : { roadmap: false, features: false };
-  const planPending = wants.roadmap
+  const startPlan = () => (wants.roadmap
     ? planLookups({
       uiMessages: body.messages,
       text: userText,
       generate: args => sdkGenerate({ model: createOpenAICompatible(opencodeProviderOptions(opencodeSession)).chatModel(agentModelId({})) })(args),
     })
-    : null;
+    : null);
+  // With human turns it waits for the routing below, which may leave messages out of the chat.
+  const routesTurns = humanTurns && Boolean(cacheKey);
+  let planPending = routesTurns ? null : startPlan();
   // Flag `support-prompt-cache`: the stable prefix of the request (tools and system prompt) is cached by the provider.
-  const promptCache = nativeSupport && !isPageHelpRequest && promptCacheOn(capabilities);
+  const promptCache = nativeSupport && promptCacheOn(capabilities);
   // Flag `support-code-strong-model` (with support-code-search): the code is an escalation step. The turn runs on the base model
   // and the model gets ONE code tool, consult_code, whose bounded sub-call runs on SUPPORT_STRONG_MODEL (consultCode.js).
-  const consultMode = nativeSupport && !isPageHelpRequest && codeSearch && codeStrongModelOn(capabilities);
+  const consultMode = nativeSupport && codeSearch && codeStrongModelOn(capabilities);
   // The model of this turn: the one the usage record and the turn log carry too (`support-strong-model` puts every turn on the strong one).
   const turnModelId = agentModelId({ strongModel });
   if (consultMode || promptCache) trace('turn-config', { model: turnModelId, consultMode, promptCache });
@@ -569,24 +575,60 @@ export async function handleChat(req, res) {
     url: usageEndpoint(mcpUrl),
     headers: credentialHeaders(credentials),
     sessionKey: opencodeSession,
-    target: isPageHelpRequest ? 'page-help' : 'agent-chat',
+    target: 'agent-chat',
     modelId: turnModelId,
     onRecorded: ({ inputTokens, outputTokens }) => usageLimiter.charge({ ...subject, tokens: inputTokens + outputTokens }),
   });
-  const turnLog = turnLogging && !isPageHelpRequest
+  const turnLog = turnLogging
     ? createTurnLog({ chatId: cacheKey, model: turnModelId, requestId: req.requestId, promptCache })
     : null;
 
   // Native support (F4): the files the user attached on this turn. The model never receives their bytes
   // (each file part becomes a text note); they go to the support person, with the escalation or, while a
   // person handles the case, with the message. Without native support they are not forwarded anywhere.
-  const attached = nativeSupport && !isPageHelpRequest ? turnFiles(body.messages) : { files: [], skipped: [] };
+  const attached = nativeSupport ? turnFiles(body.messages) : { files: [], skipped: [] };
   if (attached.files.length || attached.skipped.length) {
     trace('attachments', { files: attached.files.length, skipped: attached.skipped.map(s => s.reason) });
   }
 
-  // A person from support handles this chat's case: the message is theirs, not the model's.
-  if (unifiedSupport && cacheKey) {
+  // Human turns: with a person on the case, the message is classified first; only what is for
+  // them goes to the case. `personCase` is set when the AI answers although a person follows the chat.
+  let personCase = null;
+  const sentChat = body.messages;
+  if (routesTurns) {
+    const route = await routeHumanTurn({
+      credentialHeaders: credentialHeaders(credentials),
+      sessionKey: cacheKey,
+      storeKey,
+      baseUrl: supportBaseUrl(mcpUrl),
+      uiMessages: body.messages,
+      files: attached.files,
+      generate: args => sdkGenerate({
+        model: createOpenAICompatible(opencodeProviderOptions(opencodeSession)).chatModel(agentModelId({})),
+        timeoutMs: CLASSIFY_TIMEOUT_MS,
+      })(args),
+      memory: humanTurnMemory,
+    });
+    if (route.checkFailed) log('warn', 'hand-off check failed', { request_id: req.requestId });
+    // Never the message: only who it was for, how that was decided and whether it got there.
+    if (route.source) {
+      log('info', 'human turn', {
+        request_id: req.requestId,
+        decision: route.action === 'assistant' ? 'assistant' : 'person',
+        source: route.source,
+        outcome: route.action,
+      });
+    }
+    if (route.action === 'delivered') return pipeUIMessageStreamToResponse({ response: res, stream: sentToTeamStream() });
+    if (route.action === 'undelivered') {
+      return pipeUIMessageStreamToResponse({ response: res, stream: textStream(undeliveredText(body.locale)) });
+    }
+    if (route.action === 'assistant') personCase = route;
+    // Messages already delivered to the person are not pending: nothing below reads them.
+    if (route.messages) body.messages = route.messages;
+    planPending = startPlan();
+  } else if (unifiedSupport && cacheKey) {
+    // A person from support handles this chat's case: the message is theirs, not the model's.
     try {
       const handoff = await handOffToPerson({
         credentialHeaders: credentialHeaders(credentials),
@@ -610,7 +652,7 @@ export async function handleChat(req, res) {
 
   // Native support: what the core knows for this turn (known errors, server log, roadmap and open issues)
   // is asked for right now, so it runs while the MCP client connects. Never rejects, never needed (fail-soft).
-  const diagnosticsPending = nativeSupport && !isPageHelpRequest
+  const diagnosticsPending = nativeSupport
     ? fetchDiagnostics({
       credentialHeaders: credentialHeaders(credentials),
       baseUrl: supportBaseUrl(mcpUrl),
@@ -621,17 +663,17 @@ export async function handleChat(req, res) {
     : null;
 
   try {
-    // Page help already includes the sanitized DOM in the user message. It
-    // must not wait for or depend on the Etendo MCP endpoint.
     const provider = createOpenAICompatible(opencodeProviderOptions(opencodeSession));
-    const mcp = isPageHelpRequest ? { mcpTools: {} } : await connectMcpTools(credentials, conversationId);
+    const mcp = await connectMcpTools(credentials, conversationId);
     mcpClient = mcp.mcpClient;
     const { mcpTools } = mcp;
     // consult_code's sub-call: the strong model, or the base one (logged) when SUPPORT_STRONG_MODEL is not set.
     const strongSubModel = (process.env.SUPPORT_STRONG_MODEL || '').trim();
     const subModelId = strongSubModel || agentModelId({});
     if (consultMode && !strongSubModel) log('warn', 'support-code-strong-model is on but SUPPORT_STRONG_MODEL is not set: consult_code runs on the default model');
-    const allTools = isPageHelpRequest ? {} : {
+    // With a person on the case, nothing is written to it unless this message asks for it.
+    const guardedForPersonCase = set => (personCase ? guardCaseWrites(set, sentChat) : set);
+    const allTools = {
       ...mcpTools,
       ...browserTools(),
       // Native support: the Copilot answers doubts itself from the manual.
@@ -639,7 +681,7 @@ export async function handleChat(req, res) {
       // Unified: support goes to ValerIA (consult_support, 11-26). Native: the Copilot escalates itself
       // (escalate_to_person) and ValerIA is not called. The app context comes from the front with the
       // turn; the chat's own id is also its support case's id.
-      ...supportToolSet({
+      ...guardedForPersonCase(supportToolSet({
         unified: unifiedSupport,
         native: nativeSupport,
         roadmapTool,
@@ -664,11 +706,13 @@ export async function handleChat(req, res) {
         userText: lastUserText(body.messages),
         // The chat as sent: a suggestion ticket needs the user's own request in it (suggestionIntent.js).
         uiMessages: body.messages,
+        // What the user's own words leave unclear about that, the base model reads.
+        suggestionCheck: sdkGenerate({ model: provider.chatModel(agentModelId({})) }),
         locale: typeof body.locale === 'string' ? body.locale : undefined,
         baseUrl: supportBaseUrl(mcpUrl),
         attachments: () => (storeKey ? attachmentStore.list(storeKey) : []),
         onEscalated: () => { if (storeKey) attachmentStore.clear(storeKey); },
-      }),
+      })),
     };
     // Flag `support-turn-logging`: every tool is timed for the one log line of the turn (turnLog.js).
     const loggedTools = turnLog ? turnLog.wrapTools(allTools) : allTools;
@@ -677,7 +721,7 @@ export async function handleChat(req, res) {
     const { tools } = limitToolCalls(loggedTools, maxToolCalls);
     const toolCapReached = toolCallsAtLeast(maxToolCalls);
     const nudges = (roadmapTool || codeSearch) && nativeSupport;
-    trace('tools', { mode: isPageHelpRequest ? 'page-help' : 'chat', available: Object.keys(tools) });
+    trace('tools', { available: Object.keys(tools) });
     // Native support: the content of this turn's images, PDFs and text files (see attachmentContent.js) goes to
     // the last message only in what the model receives, so the next turn's request still matches the history
     // key (notes form). The tables (csv, tsv, txt, xlsx) are read by attachments.js for every account instead.
@@ -725,7 +769,6 @@ export async function handleChat(req, res) {
     turnLog?.preLookups(pre.calls);
     const stepClock = { last: Date.now() };
     const systemParts = buildSystemPromptParts({
-        mode: isPageHelpRequest ? 'page-help' : 'chat',
         roadmapTool,
         answerQuality,
         codeSearch,
@@ -742,6 +785,8 @@ export async function handleChat(req, res) {
         appContext: body.supportContext,
         diagnostics,
       });
+    // Per turn, after the stable prefix: the prompt cache is unaffected.
+    if (personCase) systemParts.dynamic += personCaseNote(personCase.subject);
     const result = streamText({
       model: provider.chatModel(turnModelId),
       // Server-side only. A client-supplied system field is never read: the client must not be able to override it.
@@ -750,12 +795,7 @@ export async function handleChat(req, res) {
       // What the server looked up is only for this turn: it goes to the model after the conversation and is not kept in the history.
       messages: pre.messages.length ? [...modelMessages, ...pre.messages] : modelMessages,
       tools: watchdog ? watchdog.wrapTools(tools) : tools,
-      ...(isPageHelpRequest ? {
-        // Page help is a lightweight observation, not an agentic task.
-        providerOptions: { openaiCompatible: { reasoningEffort: 'none' } },
-        maxOutputTokens: 220,
-        temperature: 0.1,
-      } : promptCache ? withCacheOptions(chatProviderOptions()) : chatProviderOptions()),
+      ...(promptCache ? withCacheOptions(chatProviderOptions()) : chatProviderOptions()),
       // 8 was too few for a create-with-address task: contract exploration
       // alone can eat ~6 steps, leaving no room for the 3 creations such a task
       // needs (the business partner, the `C_Location` via
@@ -826,6 +866,10 @@ export async function handleChat(req, res) {
     });
     // The SDK default would send the generic "An error occurred."; map to a fixed, safe text instead.
     const uiOptions = { onError: streamError => chatErrorBody(classifyChatError(streamError, 'stream')) };
+    // With a person on the case, the answer says when it was given, to order it among their replies later.
+    if (personCase && !personCase.continuation) {
+      uiOptions.messageMetadata = ({ part }) => (part.type === 'start' ? { at: Date.now() } : undefined);
+    }
     // A model timeout is an `abort` chunk (a quiet stop in the browser): make it an error chunk on both paths.
     // The watchdog's own abort reason is a plain Error, so it never matches and keeps its own message.
     const events = result.toUIMessageStream(uiOptions).pipeThrough(timeoutAsError(opencodeSession, req.requestId));
@@ -915,6 +959,25 @@ export function withAbortMessage(source, watchdog) {
 export function lastUserText(uiMessages = []) {
   const last = [...uiMessages].reverse().find(m => m?.role === 'user');
   return (last?.parts || []).filter(p => p?.type === 'text').map(p => p.text).join('\n').trim();
+}
+
+/** Silent too, plus a transient mark (never part of a message) that the front shows under the user's message. */
+export function sentToTeamStream() {
+  return createUIMessageStream({
+    execute: ({ writer }) => { writer.write({ type: 'data-sent-to-team', data: {}, transient: true }); },
+  });
+}
+
+/** One fixed assistant message, without any model. */
+function textStream(text) {
+  return createUIMessageStream({
+    execute: ({ writer }) => {
+      const id = randomUUID();
+      writer.write({ type: 'text-start', id });
+      writer.write({ type: 'text-delta', id, delta: text });
+      writer.write({ type: 'text-end', id });
+    },
+  });
 }
 
 /** A valid UI message stream with no parts: the front's request completes and nothing is drawn. */

@@ -267,6 +267,16 @@ The Contacts CSV import supports the same dependent-category behavior as the Pro
 
 When no category matches, the descriptor creates one through the `business-partner-category` endpoint using a deterministic uppercase code derived from the category name. The resolver cache stores in-flight promises per import token, so concurrent rows with the same new category create one record and reuse its ID. Ambiguous normalized names fail the individual row without guessing; category-creation failures also remain row-level errors, while valid rows in the same file continue. Files without any category column preserve legacy behavior and let the backend defaults apply.
 
+**ETP-6921 (flag off).** The search key decides which category a row gets:
+
+- Rows of one run that derive the same key share one create. If it fails, each waiting row reports the failure under its own spelling, nothing is remembered and a later row or a retry tries again. A new run does not wait on the previous one.
+- A name whose derived key is already held by a catalogue category reuses that category (an active holder first), with no request. An explicit code match still wins, and two categories sharing a name stay ambiguous.
+- A create refused with `409 duplicate_key` uses the holder named in `error.messageParams` (`categoryId`, `categoryName`, `categorySearchKey`, `categoryActive`). Without those params (another session won the race) the categories are read again once; if the key is still not there, the row keeps the generic category error.
+- The catalogue includes inactive categories (`active: false`). A row that lands on one, by key, name or code, fails with `importErrorContactCategoryInactive` and drops the cached list, so after the category is reactivated the next row or retry succeeds. The cost is one more catalogue read per group of rows built together that hits an inactive category.
+- A reused category is not counted as created.
+
+**Accepted limitation:** different names deriving the same key (for example `C` and `C++`, both `C`) end up in the same category.
+
 The import mapping exposes aliases for Spanish compact and spaced headers: `codigocategoria`, `nombrecategoria`, and `categoria` (plus accented/spaced variants). The complete functional and visual evidence is in [`artifacts/delivery-evidence/ETP-4905/README.md`](../../artifacts/delivery-evidence/ETP-4905/README.md), including the happy path, category reuse, ambiguous-category error, and category-creation failure.
 
 **Company data and partial files.** The import also accepts company email, phone, website, tax-ID type, CIF/NIF, contact-person fields, and street/number/city/postal/country/region (the address columns, see ETP-6206). Address-bearing rows create the location operation only after country resolution. First name, last name, and tax-ID type are optional at import level, so a file containing only legal name plus optional email is valid; the descriptor applies the technical tax-ID-type default and leaves absent person fields empty. The E2E evidence opens the saved Contact detail and verifies the imported header fields and location instead of relying only on the list grid.
@@ -1925,7 +1935,7 @@ The public API publishes the billing preferences of the Financial tab. `decision
 
 | Public field | Internal field | Lookup | Notes |
 |--------------|----------------|--------|-------|
-| `credit_limit` | `creditLimit` | — | JSON number. Not part of the create strip below: sent as `null` on create it reads `0`. |
+| `credit_limit` | `creditLimit` | — | JSON number. Not part of the create strip below: sent as `null` on create it reads `0`. On an update `null` is refused with `400` (ETP-6929): send `0` for no limit. |
 | `price_list` | `priceList` | `GET /api/v1/contacts/lookups/price_list` | Sales price lists only: the reference itself filters `IsSOPriceList='Y'`, so no context is sent. |
 | `purchase_price_list` | `purchasePricelist` | `GET /api/v1/contacts/lookups/purchase_price_list` | Purchase price lists only (`IsSOPriceList='N'`, same reason). |
 | `payment_terms` | `paymentTerms` | `GET /api/v1/contacts/lookups/payment_terms` | No context. |
@@ -2176,3 +2186,7 @@ with the account set and with the account already empty).
 ## Partner accepted on save (ETP-6510)
 
 The sales representative of a customer (`SalesRep_ID`) no longer has to be a customer. Before, NEO refused one that is not on save with 422 `REFERENCE_NOT_ALLOWED`. Rule: `com.etendoerp.go/docs/neo-headless.md`, "The window's direction and the partner role".
+
+## ETP-6787 — Platform users are not offered or listed
+
+The Contacts supervisor drop-down and the Contacts list no longer include the platform (client 0) users (`admin`, `System`, …) for a tenant session. Backend-only (`SupportUserSelectorPolicy`, `SupportUserExclusion` in `com.etendoerp.go`); a contact opened by id still resolves.

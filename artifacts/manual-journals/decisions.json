@@ -123,7 +123,6 @@
   "entities": {
     "header": {
       "name": "gLJournal",
-      "javaQualifier": "glJournalHeaderHandler",
       "fields": {
         "documentNo": {
           "visibility": "system",
@@ -165,6 +164,8 @@
         },
         "period": {
           "visibility": "editable",
+          "defaultExpr": "@SQL=SELECT C_Period_ID FROM C_Period WHERE C_Year_ID IN (SELECT C_Year_ID FROM C_Year WHERE C_Calendar_ID=(SELECT C_Calendar_ID FROM AD_Org WHERE AD_Client_ID=@AD_Client_ID@ AND AD_Org_ID=(SELECT AD_ORG_GETCALENDAROWNER(@AD_Org_ID@) FROM DUAL))) AND to_date(@#Date@) BETWEEN StartDate AND EndDate AND PeriodType='S'",
+          "reason": "ETP-6987: overrides the core AD default, which resolved no row here (it reads @DateAcct@, unresolved on a new record) and only looked for an open period. NEO then took the first period of the selector and the date jumped to its last day. This one proposes today's period, open or not; saving in a closed one is refused with PeriodNotValid.",
           "seq": 20,
           "grid": true,
           "gridOrder": 3,
@@ -294,7 +295,7 @@
     },
     "lines": {
       "name": "gLJournalLine",
-      "agentPrompt": "A journal line has no description of its own, as in the app: write the note in the journal header's description (gLJournal.description), which covers the whole entry.",
+      "agentPrompt": "A journal line has no description of its own, as in the app: write the note in the journal header's description (gLJournal.description), which covers the whole entry. Send the account and one amount, debit or credit; the other is stored as 0.",
       "fields": {
         "lineNo": {
           "visibility": "system",

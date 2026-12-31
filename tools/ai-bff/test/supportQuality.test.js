@@ -20,7 +20,7 @@ import { recordRoadmapCheck, resetRoadmapChecks } from '../src/roadmapChecks.js'
 const BASE = 'http://etendo/etendo/sws/support';
 const HEADERS = { Cookie: '__Host-go_session=abc' };
 const CHAT = '1f8fad5b-d9cb-469f-a165-70867728950e';
-const native = extra => buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: true, ...extra });
+const native = extra => buildSystemPrompt({ unifiedSupport: true, nativeSupport: true, ...extra });
 
 // --- support-answer-quality: the prompt ---
 
@@ -34,8 +34,7 @@ test('answer quality off: the prompt is byte for byte the one without the flag; 
   // Both blocks, in a fixed order.
   assert.equal(native({ answerQuality: true, codeSearch: true }), `${off}\n\n${ANSWER_QUALITY_RULES}\n\n${CODE_SEARCH_RULES}`);
   // The flag only exists for native support and chat turns.
-  assert.equal(buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: false, answerQuality: true }), buildSystemPrompt({ mode: 'chat', unifiedSupport: true, nativeSupport: false }));
-  assert.equal(buildSystemPrompt({ mode: 'page-help', unifiedSupport: true, nativeSupport: true, answerQuality: true }), buildSystemPrompt({ mode: 'page-help' }));
+  assert.equal(buildSystemPrompt({ unifiedSupport: true, nativeSupport: false, answerQuality: true }), buildSystemPrompt({ unifiedSupport: true, nativeSupport: false }));
   assert.ok(NATIVE_SUPPORT_PROMPT.length > 0);
 });
 

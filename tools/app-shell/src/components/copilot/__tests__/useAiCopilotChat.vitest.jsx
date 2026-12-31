@@ -1,7 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import {
   assertInternalPath,
-  formatDomForAgent,
   inspectInteractiveDom,
   interactWithDom,
   resolveWindowPath,
@@ -206,13 +205,5 @@ describe('browser DOM tools', () => {
     const input = document.querySelector('input');
     interactWithDom(registry, { elementId: 'dom-2', action: 'fill', value: 'albaranes' });
     expect(input.value).toBe('albaranes');
-  });
-
-  it('formats the DOM snapshot as direct model context', () => {
-    expect(formatDomForAgent({
-      url: '/sales-invoice/1',
-      title: 'Sales Invoice',
-      elements: [{ elementId: 'dom-1', role: 'button', name: 'Send reminder' }],
-    })).toContain('Send reminder');
   });
 });

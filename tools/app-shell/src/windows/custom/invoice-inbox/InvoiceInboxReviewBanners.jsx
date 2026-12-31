@@ -16,6 +16,8 @@ import { useReviewEditor } from './useInvoiceInboxReviewEditor.js';
 const BLOCKER_LABEL_KEYS = Object.freeze({
   exchangeRate: ['invoiceInboxBlockerExchangeRateTitle', 'invoiceInboxBlockerExchangeRateBody'],
   vendorAddress: ['invoiceInboxBlockerVendorAddressTitle', 'invoiceInboxBlockerVendorAddressBody'],
+  // ETP-6843 (CP-30b): a local blocker, an address text longer than its column.
+  addressTooLong: ['invoiceInboxBlockerAddressTooLongTitle', 'invoiceInboxBlockerAddressTooLongBody'],
 });
 
 /** The same blocker for a vendor to CREATE: its address is incomplete (the linked vendor's, in `BLOCKER_LABEL_KEYS`, has none). */

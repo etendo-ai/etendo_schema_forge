@@ -13,13 +13,8 @@ globalThis.__chatApi ??= { sendMessage: vi.fn(), regenerate: vi.fn() };
 
 vi.mock('@ai-sdk/react', async () => {
   const React = await import('react');
-  const idle = () => ({
-    messages: [], status: 'ready', error: undefined, sendMessage: vi.fn(), addToolOutput: vi.fn(),
-    stop: vi.fn(), setMessages: vi.fn(), clearError: vi.fn(), regenerate: vi.fn(),
-  });
   return {
     useChat: (options) => {
-      if (options.id === 'etendo-go-page-help') return idle();
       const [messages, setMessages] = React.useState([]);
       const [status, setStatus] = React.useState('ready');
       const [error, setError] = React.useState(undefined);

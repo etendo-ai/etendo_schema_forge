@@ -14,12 +14,11 @@ const aiActions = {
   deleteConversation: vi.fn(), restoreConversation: vi.fn(), permanentDelete: vi.fn(), renameConversation: vi.fn(),
   uploadFile: vi.fn(), removeFile: vi.fn(),
   sendMessage: vi.fn(), setInput: vi.fn(), resetConversation: vi.fn(), startNewConversation: vi.fn(),
-  requestPageHelp: vi.fn(), showPageHelp: vi.fn(), retry: vi.fn(), dismissError: vi.fn(), rateMessage: vi.fn(),
+  retry: vi.fn(), dismissError: vi.fn(), rateMessage: vi.fn(),
   attachFiles: vi.fn(),
 };
 const ai = {
-  messages: [], input: '', isSending: false, error: '', pageHelpSuggestion: '', pageHelpError: '',
-  pageHelpActive: false, pageHelpLoading: false, conversationId: 'AGENT-1',
+  messages: [], input: '', isSending: false, error: '', conversationId: 'AGENT-1',
   conversations: [{ conversation_id: 'AGENT-1', title: 'hola' }],
   archivedConversations: [{ conversation_id: 'ARC' }],
   isLoadingConversations: false, isLoadingArchivedConversations: false, isLoadingMessages: false,
@@ -153,21 +152,9 @@ describe('CopilotProvider panel-open telemetry', () => {
     expect(panelOpens()).toHaveLength(2);
   });
 
-  it('tags an opening from the page-help suggestion as page-help', () => {
-    const { result } = renderHook(() => useCopilot(), { wrapper });
-    act(() => { result.current.open({ target: 'page-help' }); });
-    expect(panelOpens()[0][1]).toEqual({ target: 'page-help', conversationId: 'AGENT-1' });
-    act(() => { result.current.close(); });
-    // A click handler passes its event, not a target: that is the chat.
-    act(() => { result.current.open({ type: 'click' }); });
-    expect(panelOpens()[1][1]).toEqual({ target: 'agent-chat', conversationId: 'AGENT-1' });
-  });
-
   it('an opening from the help menu at the unread activity is the chat', () => {
     const { result } = renderHook(() => useCopilot(), { wrapper });
-    act(() => { result.current.open({ target: 'page-help' }); });
-    act(() => { result.current.close(); });
     act(() => { result.current.openAtUnread(); });
-    expect(panelOpens()[1][1]).toEqual({ target: 'agent-chat', conversationId: 'AGENT-1' });
+    expect(panelOpens()[0][1]).toEqual({ target: 'agent-chat', conversationId: 'AGENT-1' });
   });
 });

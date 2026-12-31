@@ -1230,6 +1230,7 @@ describe('DynamicReportView — period columns (ETP-6239)', () => {
       expect(drillButtons()).toHaveLength(6);
       fireEvent.click(drillButtons()[1]);
       await waitFor(() => expect(lastLedger()).toMatchObject({ dateFrom: '2026-08-01', dateTo: '2026-08-31', accountId: 'S1' }));
+      expect(await screen.findByTestId('DynamicDrillPanel__period')).toHaveTextContent('01/08/2026 – 31/08/2026');
       fireEvent.click(await screen.findByTestId('DynamicDrillPanel__crumb-report'));
       await waitFor(() => expect(screen.queryByTestId('DynamicDrillPanel__ledger')).toBeNull());
       fireEvent.click(drillButtons()[5]);
@@ -2554,6 +2555,51 @@ describe('DynamicReportView — Balance Sheet (ETP-6083)', () => {
       expect(xlsx).not.toHaveProperty('showLandscape');
     });
 
+    const renderMonths = async () => {
+      queryAnswer = (params) => (params.columns === 'month'
+        ? json({ kind: 'tree', periods: periodsOf(params), hiddenCount: 0, rows: BS_ROWS.map((r) => ({ ...r, cells: periodsOf(params).map(() => r.cells[0]) })), balance: BALANCED })
+        : bsAnswer()(params));
+      renderBs({ report: BS_COLUMNS });
+      await waitFor(() => expect(rowIds().length).toBeGreaterThan(0));
+      await toMonths();
+    };
+
+    it('the name of the result row opens the result panel, and its ledger button reads Desde to Hasta', async () => {
+      ledgerAnswer = () => ({ kind: 'rows', rows: [], openingRows: [] });
+      await renderMonths();
+      fireEvent.click((await openNode('129')).getByTestId('DynamicReportTable__ledger'));
+      expect(await screen.findByTestId('DynamicResultPanel')).toBeInTheDocument();
+      fireEvent.click(screen.getByTestId('DynamicResultPanel__openLedger'));
+      await waitFor(() => expect(queriesTo('report-general-ledger')).toHaveLength(1));
+      expect(queriesTo('report-general-ledger')[0]).toMatchObject({ accountId: '129', dateFrom: '2026-07-01', dateTo: '2026-11-03' });
+    });
+
+    it('a compared amount opens its whole month, even with Desde inside it', async () => {
+      ledgerAnswer = () => ({ kind: 'rows', rows: [], openingRows: [] });
+      await renderMonths();
+      const expand = screen.queryByTestId('DynamicReportPanel__expand');
+      if (expand) fireEvent.click(expand);
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__dateFrom'), { target: { value: '2026-06-15' } });
+      fireEvent.change(screen.getByTestId('DynamicReportPanel__compare'), { target: { value: 'previous' } });
+      await waitFor(() => expect(bsQueries().at(-1)).toMatchObject({ dateFrom: '2026-06-15' }));
+      await waitFor(() => expect(screen.queryByTestId('DynamicReportView__loading')).toBeNull());
+      const amounts = (await openNode('213')).getAllByTestId('DynamicReportTable__cellLedger');
+      expect(amounts).toHaveLength(12); // [current, compared] for June to November
+      fireEvent.click(amounts[3]); // July compared: previous fiscal close, 30 June 2026
+      await waitFor(() => expect(queriesTo('report-general-ledger')).toHaveLength(1));
+      expect(queriesTo('report-general-ledger')[0]).toMatchObject({ accountId: '213', dateFrom: '2026-06-01', dateTo: '2026-06-30' });
+    });
+
+    it('the amount of a middle month opens the ledger of that month only, and the panel prints its dates', async () => {
+      await renderMonths();
+      const amounts = (await openNode('213')).getAllByTestId('DynamicReportTable__cellLedger');
+      expect(amounts).toHaveLength(5); // July to November
+      fireEvent.click(amounts[2]);
+      await waitFor(() => expect(queriesTo('report-general-ledger')).toHaveLength(1));
+      expect(queriesTo('report-general-ledger')[0]).toMatchObject({ accountId: '213', dateFrom: '2026-09-01', dateTo: '2026-09-30' });
+      expect(await screen.findByTestId('DynamicDrillPanel__period')).toHaveTextContent('01/09/2026 – 30/09/2026');
+    });
+
     it('Total mode keeps the balance at a date: no periodTotal, no landscape', async () => {
       renderBs({ report: BS_COLUMNS });
       await waitFor(() => expect(rowIds().length).toBeGreaterThan(0));
@@ -2735,6 +2781,29 @@ describe('filterTypeOf — the Tax Report filters', () => {
     ['transactionType', 'transaction_type'], ['dateType', 'date_type'], ['currencyId', 'currency'],
   ])('maps %s to %s', (key, type) => {
     expect(filterTypeOf({ [key]: 'x' })).toBe(type);
+  });
+});
+
+describe('DynamicResultPanel — ledger button of a folded row (ETP-6411)', () => {
+  const panel = (extra) => render(
+    <DynamicResultPanel
+      info={{ row: { node_id: 'X', value: 'P.A.A1', name: 'Fondos propios', hasChildren: true, cells: [{ result: { onTheFly: 40, posted: 20 } }], ...extra }, pos: 0, which: 'current', mode: 'none', amount: 60, range: { from: '2026-01-01', to: '2026-06-15' } }}
+      state={{ dateTo: '2026-06-15', orgId: 'O1' }}
+      onOpenLedger={() => {}}
+      onClose={() => {}}
+    />,
+  );
+  afterEach(cleanup);
+
+  it('is hidden when the row has no exact range; the figures stay', () => {
+    panel();
+    expect(screen.queryByTestId('DynamicResultPanel__openLedger')).toBeNull();
+    expect(screen.getByTestId('DynamicResultPanel__posted')).toHaveTextContent('20,00');
+  });
+
+  it('is offered when the row has a range', () => {
+    panel({ foldedRange: { from: '12000000', to: '12901000' } });
+    expect(screen.getByTestId('DynamicResultPanel__openLedger')).toBeInTheDocument();
   });
 });
 

@@ -67,7 +67,7 @@ const OBSERVABILITY_PROPERTY_VALUES = Object.freeze({
   STEP_ID: 'stepId',
   SUPPORT_REQUESTED: 'supportRequested',
   TYPE: 'type',
-  // ETP-6557: the copilot surface, 'agent-chat' | 'page-help' (closed list in payload.js).
+  // ETP-6557: the copilot surface, 'agent-chat' (closed list in payload.js).
   TARGET: 'target',
   // ETP-6239: `state` is denylisted by the payload policy, so the panel state travels as `panelState`.
   PANEL_STATE: 'panelState',
@@ -528,7 +528,7 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
     ],
   }),
   // ETP-6557: the copilot funnel (panel opened → session started → rated). Every copilot event
-  // carries `target` ('agent-chat' | 'page-help') and `conversationId`; never the message text.
+  // carries `target` ('agent-chat') and `conversationId`; never the message text.
   COPILOT_PANEL_OPENED: defineEvent('copilot_panel_opened', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
@@ -693,6 +693,17 @@ export const OBSERVABILITY_EVENTS = Object.freeze({
     ],
   }),
   ONBOARDING_AUTH_SUCCEEDED: defineEvent('onboarding_auth_succeeded', {
+    channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
+    properties: [
+      OBSERVABILITY_PROPERTY_KEYS.ACTION,
+      OBSERVABILITY_PROPERTY_KEYS.PROVIDER,
+      OBSERVABILITY_PROPERTY_KEYS.STATUS,
+    ],
+  }),
+  // ETP-6782: the email sign-up form was accepted and the answer is "check your inbox". It is its
+  // own event, not onboarding_auth_succeeded: no session was opened, so counting it there would
+  // inflate the auth-success numbers (and the backend answers the same for a taken address).
+  ONBOARDING_REGISTER_CHECK_EMAIL: defineEvent('onboarding_register_check_email', {
     channels: [OBSERVABILITY_CHANNELS.MIXPANEL],
     properties: [
       OBSERVABILITY_PROPERTY_KEYS.ACTION,

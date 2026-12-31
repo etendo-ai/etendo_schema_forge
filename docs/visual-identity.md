@@ -12,7 +12,7 @@ This document records the Etendo AI visual identity implementation from the 30 S
 - Plus Jakarta Sans is used for headings.
 - Inter remains the body and data font.
 - Space Mono is available for widget headings and code-oriented labels.
-- Phosphor Icons is the single product icon family (ETP-6155): Regular weight everywhere, Fill only in the Navigation Rail. Brand marks (logo, isotype) stay as they are. See `docs/ui-customization.md` → *Icons*.
+- Phosphor Icons is the single product icon family (ETP-6155): Regular weight everywhere, Fill only in the Navigation Rail (and Bold on ValerIA's "new conversation" plus, which blurred at 16px). Brand marks (logo, isotype) stay as they are. See `docs/ui-customization.md` → *Icons*.
 
 ## Implementation boundary
 

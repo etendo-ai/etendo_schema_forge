@@ -1,3 +1,4 @@
+// @covers tools/app-shell/src/windows/custom/shared/InvoicePreview.jsx
 import { test, expect } from '../../helpers/test.js';
 import { login } from '../../helpers/auth.js';
 
@@ -6,11 +7,9 @@ import { login } from '../../helpers/auth.js';
  *
  * Covers two bugs fixed together:
  *
- * 1. PDF preview (useInvoicePdf.js): `etgoDiscount` was read as `l.discount`
- *    (wrong field name) → now correctly reads `l.etgoDiscount`.
- *    The DESC.% column now shows the discount value; the totals desglose
- *    (Subtotal sin descuento, Descuento por producto, Descuento total X%)
- *    appears when etgoTotalDiscount > 0 or any line has etgoDiscount > 0.
+ * 1. PDF preview requests identify the invoice. NEO reads its discount data,
+ *    covered in PrintableDataTest and the shared parity fixture in
+ *    printableSources.vitest.js. Draft values must never override that data.
  *
  * 2. List + side panel (SalesInvoiceHeaderHandler.afterHandle()): API GET
  *    responses for draft invoices now return grandTotalAmount and
@@ -26,7 +25,7 @@ import { login } from '../../helpers/auth.js';
 // Shared fixture data
 // ---------------------------------------------------------------------------
 
-const INVOICE_ID = 'mock-disc-inv-001';
+const INVOICE_ID = 'FA001ABCDEF000000000000000000001';
 const INVOICE_NO = 'INV-DISC-001';
 const BP_ID = 'bp-disc-001';
 const LINE_ID = 'line-disc-001';
@@ -102,6 +101,9 @@ const INVOICE_LINE = {
 // is what the rest of this suite already does.
 async function installInvoiceMocks(page, { headerOverride = {}, lines = [INVOICE_LINE] } = {}) {
   const header = { ...INVOICE_HEADER_DRAFT, ...headerOverride };
+  await page.route('**/api/reports/printables', route => route.fulfill({
+    status: 200, contentType: 'application/pdf', body: '%PDF-1.4\\n%%EOF\\n',
+  }));
 
   // Sales-invoice list endpoint (no specific ID)
   await page.route('**/sws/neo/sales-invoice/header{/**,}**', async (route) => {
@@ -154,33 +156,6 @@ async function installInvoiceMocks(page, { headerOverride = {}, lines = [INVOICE
       status: 200,
       contentType: 'application/json',
       body: JSON.stringify({ response: { data: [] } }),
-    });
-  });
-}
-
-/**
- * Install a jsreport mock that captures the submitted template data object.
- * Collects all calls and resolves with a minimal valid PDF blob.
- *
- * @param {object} opts
- * @param {object[]} opts.jsreportCalls - array to push each submitted data payload into
- */
-async function installJsreportMock(page, { jsreportCalls }) {
-  await page.route('**/jsreport/api/report', async (route) => {
-    if (route.request().method() !== 'POST') return route.fallback();
-    const body = route.request().postData();
-    try {
-      const parsed = JSON.parse(body);
-      jsreportCalls.push(parsed.data ?? {});
-    } catch {
-      jsreportCalls.push({});
-    }
-    // Return a minimal PDF blob so PdfViewer does not error
-    const minimalPdf = '%PDF-1.4\n%%EOF\n';
-    return route.fulfill({
-      status: 200,
-      contentType: 'application/pdf',
-      body: minimalPdf,
     });
   });
 }
@@ -285,117 +260,31 @@ test.describe('Sales Invoice — side panel discount display (mocked)', () => {
 });
 
 // ---------------------------------------------------------------------------
-// Group 3: Invoice preview PDF — desglose (jsreport data inspection)
-//
-// useInvoicePdf is triggered when the side panel (InvoicePreview) opens from
-// the list view. The hook is NOT called on the detail page — it is called
-// inside InvoicePreview.jsx → useInvoicePreview → useInvoicePdf.
-//
-// Strategy:
-//   1. Go to the list view (/sales-invoice)
-//   2. Click the row to open the GenericPreviewModal (InvoicePreview)
-//   3. InvoicePreview calls useInvoicePdf → fetches header + lines from the
-//      API → sends data to /jsreport/api/report
-//   4. Capture the jsreport payload and assert on the data fields
+// Group 3: Invoice preview renders the authorized record by ID.
 // ---------------------------------------------------------------------------
 
-/**
- * Open the sales-invoice list, click the row, wait for jsreport to be called,
- * and return the submitted data object.
- */
-async function openPreviewAndGetJsreportData(page, { jsreportCalls, headerOverride = {}, lines } = {}) {
-  await login(page);
-  await installInvoiceMocks(page, { headerOverride, lines });
-  await installJsreportMock(page, { jsreportCalls });
-
-  await page.goto('/sales-invoice');
-  await page.waitForLoadState('networkidle', { timeout: 10_000 }).catch(() => {});
-
-  // Click the row to open the InvoicePreview side panel
-  const row = page.getByTestId(`row-${INVOICE_ID}`);
-  await expect(row).toBeVisible({ timeout: 10_000 });
-  await openInvoicePreviewPanel(page, row);
-
-  // Wait for jsreport call (PDF generation is async after panel opens)
-  await expect.poll(() => jsreportCalls.length, { timeout: 20_000 }).toBeGreaterThan(0);
-  return jsreportCalls[0];
-}
-
-test.describe('Sales Invoice — PDF preview discount desglose (mocked)', () => {
-  test('preview sends etgoDiscount from invoice line field to jsreport', async ({ page }) => {
-    const jsreportCalls = [];
-    const data = await openPreviewAndGetJsreportData(page, { jsreportCalls });
-
-    // The lines array should contain a line whose `discount` field is 5
-    // (mapped from etgoDiscount=5).
-    // Before the fix the field was read as `l.discount` (wrong) and the line had
-    // the `discount` DB column (old field name) which was undefined in our fixture →
-    // discount would be null. After the fix it reads `l.etgoDiscount` → 5.
-    expect(Array.isArray(data.lines)).toBe(true);
-    expect(data.lines.length).toBeGreaterThan(0);
-
-    const line = data.lines[0];
-    expect(line.discount).toBe(5);
-  });
-
-  test('preview shows discount breakdown flags when etgoTotalDiscount is set', async ({ page }) => {
-    const jsreportCalls = [];
-    const data = await openPreviewAndGetJsreportData(page, { jsreportCalls });
-
-    // hasAnyDiscount must be true when there are line discounts or a total discount
-    expect(data.hasAnyDiscount).toBe(true);
-
-    // hasTotalDiscount is true when etgoTotalDiscount > 0
-    expect(data.hasTotalDiscount).toBe(true);
-
-    // totalDiscountPct matches the invoice header's etgoTotalDiscount
-    expect(data.totalDiscountPct).toBe(TOTAL_DISCOUNT_PCT);
-
-    // Subtotal sin descuento (grossSubtotal) should be > 0
-    expect(Number(data.grossSubtotal)).toBeGreaterThan(0);
-
-    // totalDiscountAmt is sign-flipped for display (ETP-5132): computeDiscountBreakdown()
-    // (documentPdf.js) returns a raw, POSITIVE totalDiscountAmt for a positive-quantity
-    // line (productNetAmount * etgoTotalDiscount / 100 = 475 * 5 / 100 = 23.75 here), and
-    // useInvoicePdf.js then flips its sign before sending it to jsreport
-    // (`totalDiscountAmt !== 0 ? -totalDiscountAmt : null`) — the same convention as
-    // discountPerProduct, matching DocumentTotalsPanel on screen. So for THIS fixture
-    // (invoicedQuantity: 5, a normal positive-qty sale), the value handed to the PDF
-    // template is expected to be NEGATIVE, not positive. See
-    // docs/bug-reports/2026-09-08-etp5132-negative-quantity-discount.md for the full
-    // sign-flip convention (verified live across all windows).
-    expect(Number(data.totalDiscountAmt)).toBeLessThan(0);
-  });
-
-  test('preview with no discount shows hasAnyDiscount=false and no breakdown rows', async ({ page }) => {
-    // Override the invoice to have zero discount
-    const noDiscountHeader = {
-      etgoTotalDiscount: 0,
-      grandTotalAmount: 500,
-      outstandingAmount: 500,
-      summedLineAmount: 500,
-    };
-    const noDiscountLine = {
-      ...INVOICE_LINE,
-      etgoDiscount: 0,
-      listPrice: 100,
-      unitPrice: 100,
-      grossAmount: 500,
-    };
-
-    const jsreportCalls = [];
-    const data = await openPreviewAndGetJsreportData(page, {
-      jsreportCalls,
-      headerOverride: noDiscountHeader,
-      lines: [noDiscountLine],
+test.describe('Sales Invoice — PDF preview discount source (mocked)', () => {
+  for (const discount of [TOTAL_DISCOUNT_PCT, 0]) {
+    test(`requests only the stored invoice when draft discounts are ${discount}%`, async ({ page }) => {
+      await login(page);
+      await installInvoiceMocks(page, {
+        headerOverride: { etgoTotalDiscount: discount },
+        lines: [{ ...INVOICE_LINE, etgoDiscount: discount }],
+      });
+      await page.goto('/sales-invoice');
+      const row = page.getByTestId(`row-${INVOICE_ID}`);
+      await expect(row).toBeVisible({ timeout: 10_000 });
+      const [request] = await Promise.all([
+        page.waitForRequest('**/api/reports/printables', { timeout: 20_000 }),
+        openInvoicePreviewPanel(page, row),
+      ]);
+      expect(request.method()).toBe('POST');
+      const { settings, ...body } = request.postDataJSON();
+      expect(body).toEqual({
+        kind: 'document', format: 'pdf', spec: 'sales-invoice',
+        recordIds: [INVOICE_ID], locale: expect.any(String),
+      });
+      expect(settings).toBeUndefined();
     });
-
-    // No discount in lines (etgoDiscount=0 → null in buildInvoiceData) and
-    // no header discount (etgoTotalDiscount=0) → hasAnyDiscount must be false
-    expect(data.hasAnyDiscount).toBe(false);
-    expect(data.hasTotalDiscount).toBe(false);
-
-    // Verify the line discount is null (not 0, since 0 is falsy → mapped to null)
-    expect(data.lines[0].discount).toBeFalsy();
-  });
+  }
 });

@@ -503,6 +503,45 @@ test.describe('Inventory Stock report — interactive view (ETP-6417)', () => {
       await expect(taburete.getByTestId('DynamicStockTable__avgCost')).toContainText(/12[.,]50/);
       await expect(rows(page).filter({ has: page.getByTestId('DynamicStockTable__name').getByText('Almacén 2', { exact: true }) }).getByTestId('DynamicStockTable__avgCost')).toHaveText('');
       await expect(page.getByTestId('DynamicStockKpis__showZero')).toHaveCount(0);
+
+      // ETP-6942: real text widths, so only a browser shows it.
+      await test.step('long names, codes and tags fit a narrow box; with a comparison the table scrolls and Concepto stays in view', async () => {
+        const LONG = 'Estantería modular de acero galvanizado con cinco baldas regulables';
+        await page.route(`**/api/reports/${REPORT_ID}/query`, (route) => {
+          const { params } = route.request().postDataJSON();
+          const compared = Boolean(params.compareDate);
+          return route.fulfill(json({
+            ...stockAnswer(params),
+            rows: [
+              group('W1', 'Almacén central de distribución y logística de la zona norte', 1234567, 98765432.1, 2, compared, 'Ud'),
+              item('W1', 'Almacén 1', 'P1', 'REF-2024-ESTANTERIA-GALV-000123', LONG, 1234567, 98765432.1, compared),
+              { ...item('W1', 'Almacén 1', 'P2', 'REF-2024-ESTANTERIA-GALV-000124', `${LONG} (repuesto)`, 0, 0, compared, 'Ud', { cost: 1234.5 }), soldOut: compared },
+            ],
+          }));
+        });
+        await page.setViewportSize({ width: 1024, height: 900 });
+        await page.getByTestId('DynamicReportPanel__shortcut-lastMonthEnd').click(); // asks for the long rows
+        await expect(rows(page)).toHaveCount(3);
+        await expect(page.getByTestId('DynamicStockTable__noStock')).toBeVisible();
+        const box = page.getByTestId('DynamicReportTable__scroll');
+        const overflow = () => box.evaluate((el) => el.scrollWidth - el.clientWidth);
+        await expect(page.getByTestId('DynamicReportPanel__strip')).toHaveCount(0); // the panel is open: the narrowest box
+        expect(await overflow()).toBeLessThanOrEqual(1);
+
+        await chooseReportOption(page, 'DynamicReportPanel__compare', 'previous-month');
+        await expect(page.getByTestId('DynamicStockTable__soldOut')).toBeVisible();
+        await expect(page.getByTestId('DynamicReportPanel__strip')).toBeVisible();
+        await expect.poll(overflow).toBeGreaterThan(1);
+        const scrolled = await box.evaluate((el) => {
+          el.scrollLeft = el.scrollWidth;
+          const left = (node) => node.getBoundingClientRect().left - el.getBoundingClientRect().left;
+          const [concept, figure] = el.querySelector('tbody tr').children;
+          return { scrollLeft: el.scrollLeft, concept: left(concept), figure: left(figure) };
+        });
+        expect(scrolled.scrollLeft).toBeGreaterThan(1);
+        expect(Math.abs(scrolled.concept)).toBeLessThanOrEqual(1);
+        expect(scrolled.figure).toBeLessThan(await rows(page).first().locator('td').first().evaluate((el) => el.offsetWidth)); // the figures moved under it
+      });
     });
 
     // ETP-6711: products that never had a movement. The resize handle of the drill panels (role="separator") is not covered here:

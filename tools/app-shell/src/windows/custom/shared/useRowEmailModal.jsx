@@ -28,7 +28,7 @@ import SendDocumentModal from '@/components/contract-ui/SendDocumentModal';
  *   // render {emailModalPortal}
  *
  * @param {object}   opts
- * @param {Function} opts.usePdf       window PDF hook: (id, apiBaseUrl, token) => { pdfUrl, loading }
+ * @param {Function} opts.usePdf       window PDF hook: (id, apiBaseUrl, token) => { pdfUrl, pdfBlob, loading }
  * @param {string}   opts.apiBaseUrl
  * @param {string}   opts.token
  * @param {string}   opts.windowName
@@ -39,7 +39,7 @@ import SendDocumentModal from '@/components/contract-ui/SendDocumentModal';
 // Stable no-op fallback so the hook is always called (rules of hooks) even when
 // a caller does not supply a PDF hook — the modal then simply has no preview.
 function useNoPdf() {
-  return { pdfUrl: null, loading: false };
+  return { pdfUrl: null };
 }
 
 export function useRowEmailModal({ usePdf, apiBaseUrl, token, windowName, documentType, allowEmail = true }) {
@@ -48,7 +48,7 @@ export function useRowEmailModal({ usePdf, apiBaseUrl, token, windowName, docume
   // window; it stays constant across renders, so selecting the hook here and
   // calling it unconditionally respects the rules of hooks.
   const pdfHook = typeof usePdf === 'function' ? usePdf : useNoPdf;
-  const { pdfUrl, loading } = pdfHook(emailRow?.id ?? null, apiBaseUrl, token);
+  const { pdfUrl, pdfBlob, loading } = pdfHook(emailRow?.id ?? null, apiBaseUrl, token);
 
   const onEmail = useCallback((row) => setEmailRow(row), []);
 
@@ -65,6 +65,7 @@ export function useRowEmailModal({ usePdf, apiBaseUrl, token, windowName, docume
           token={token}
           allowEmail={allowEmail}
           pdfBlobUrl={pdfUrl}
+          pdfBlob={pdfBlob}
           pdfBlobLoading={loading}
           onClose={() => setEmailRow(null)}
           data-testid="SendDocumentModal__rowEmail" />,
