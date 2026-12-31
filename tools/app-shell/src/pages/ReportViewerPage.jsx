@@ -1,4 +1,5 @@
-import { useState, useEffect, useRef, useCallback, useMemo, lazy, Suspense } from 'react';
+import { useState, useEffect, useRef, useCallback, useMemo, Suspense } from 'react';
+import { lazyWithPreloadRecovery } from '@/lib/lazyWithPreloadRecovery.js';
 import { useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
@@ -292,15 +293,15 @@ function useDynamicReportFlags() {
 }
 
 // ETP-6080: loaded only when its flag opens it.
-const DynamicReportView = lazy(() => import('@/components/reports/dynamic/DynamicReportView.jsx'));
+const DynamicReportView = lazyWithPreloadRecovery(() => import('@/components/reports/dynamic/DynamicReportView.jsx'));
 // ETP-6417: a grouped listing (`tree: 'groups'`, the Stock report) has its own interactive view.
-const DynamicStockView = lazy(() => import('@/components/reports/dynamic/DynamicStockView.jsx'));
+const DynamicStockView = lazyWithPreloadRecovery(() => import('@/components/reports/dynamic/DynamicStockView.jsx'));
 // ETP-6513: a report whose body is a list of entries (Journal) instead of an account tree.
-const DynamicJournalView = lazy(() => import('@/components/reports/dynamic/DynamicJournalView.jsx'));
-const DynamicLedgerView = lazy(() => import('@/components/reports/dynamic/DynamicLedgerView.jsx'));
+const DynamicJournalView = lazyWithPreloadRecovery(() => import('@/components/reports/dynamic/DynamicJournalView.jsx'));
+const DynamicLedgerView = lazyWithPreloadRecovery(() => import('@/components/reports/dynamic/DynamicLedgerView.jsx'));
 // ETP-6618: the Tax Report's tree (`body: 'taxes'`), built by its NEO handler.
-const DynamicTaxView = lazy(() => import('@/components/reports/dynamic/DynamicTaxView.jsx'));
-const DynamicAgingView = lazy(() => import('@/components/reports/dynamic/DynamicAgingView.jsx'));
+const DynamicTaxView = lazyWithPreloadRecovery(() => import('@/components/reports/dynamic/DynamicTaxView.jsx'));
+const DynamicAgingView = lazyWithPreloadRecovery(() => import('@/components/reports/dynamic/DynamicAgingView.jsx'));
 
 // Dropdown / search-as-you-type selector.
 // minLength=0 → shows all options on focus (used for small catalogs like org, accounting schema).

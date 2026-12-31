@@ -1,4 +1,5 @@
-import { useRef, useState, lazy, Suspense } from 'react';
+import { useRef, useState, Suspense } from 'react';
+import { lazyWithPreloadRecovery } from '@/lib/lazyWithPreloadRecovery.js';
 import { FileTextIcon, CircleNotchIcon, WarningCircleIcon } from '@phosphor-icons/react';
 import { useUI } from '@/i18n';
 import { matchOcrDocType, getOcrDocType } from '@/components/copilot/ocr/ocrDocTypes';
@@ -6,8 +7,8 @@ import { useMainAttachment } from './useMainAttachment.js';
 import { useLocation } from 'react-router-dom';
 import { ACCEPTED_TYPES, ACCEPT_ATTR } from './attachmentFileTypes.js';
 
-const LazyOcrInlineUploader = lazy(() => import('@/components/copilot/ocr/OcrInlineUploader.jsx'));
-const LazyUploadedFileViewer = lazy(() => import('./UploadedFileViewer.jsx'));
+const LazyOcrInlineUploader = lazyWithPreloadRecovery(() => import('@/components/copilot/ocr/OcrInlineUploader.jsx'));
+const LazyUploadedFileViewer = lazyWithPreloadRecovery(() => import('./UploadedFileViewer.jsx'));
 
 /* eslint-disable react/prop-types */
 

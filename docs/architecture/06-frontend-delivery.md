@@ -239,7 +239,7 @@ For QA and support scenarios, the authenticated user context switcher exposes a 
 2. **Shared chunks**: Vite automatically deduplicates shared dependencies (React, contract-ui, shadcn)
 3. **Tree shaking**: Vite/Rollup eliminates unused exports from ES modules
 4. **TailwindCSS purging**: Only used utility classes are included in production CSS
-5. **Dynamic imports for non-critical routes**: `OnboardingPage` and `SmartScanPage` use `lazy()`
+5. **Dynamic imports for non-critical routes**: `OnboardingPage` and `SmartScanPage` use `lazy()`; every lazy route or component is created with `lazyWithPreloadRecovery` (`src/lib/lazyWithPreloadRecovery.js`, enforced by `test/no-raw-react-lazy.test.js`)
 6. **Image optimization**: Icons via @phosphor-icons/react (SVG, tree-shakeable); logos are small PNGs
 7. **Font loading**: WOFF2 format (smallest); included in precache glob pattern
 
@@ -256,6 +256,7 @@ If `index.html` is served with long cache headers, users get the old version tha
 When a new build produces different chunk hashes, users with the old `index.html` (or old SW cache) will request chunks that no longer exist on the server.
 - **Prevention**: Keep old chunk files on the server for at least one deployment cycle. Use the SW update flow to move users to the new version.
 - **Recovery**: `clearCacheAndReload()` in `useServiceWorker` deletes all caches and unregisters the SW, forcing a clean load.
+- **Automatic recovery**: `installVitePreloadRecovery` reloads once per session on `vite:preloadError`. It prevents the event, so Vite resolves the import to `undefined`; `lazyWithPreloadRecovery` (`resolveLazyModule`) keeps the Suspense fallback until the reload navigates instead of throwing a `TypeError` on `.default`. Real rejections (second failure, `safe-sw-update` with work in progress) still reach the error boundary.
 
 **Service worker serves old chunks indefinitely (broken update flow)**
 If the SW update detection fails (e.g., `sw.js` itself is cached, or the `updatefound` event never fires), users are stuck on the old version.

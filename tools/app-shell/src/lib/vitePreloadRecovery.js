@@ -16,6 +16,8 @@ export function installVitePreloadRecovery(target = window) {
     } catch {
       return; // no storage, no way to bound the reloads: do not risk a loop
     }
+    // preventDefault() makes Vite's import() resolve `undefined` instead of rejecting, so every
+    // lazy component must be built with lazyWithPreloadRecovery (see lazyWithPreloadRecovery.js).
     event.preventDefault?.();
     target.location.reload();
   };

@@ -877,7 +877,7 @@ scrolls horizontally; the numeric line cells keep the design widths and carry th
   The lazy PDF viewer is wrapped in a local error boundary (`ViewerBoundary`): if its chunk fails to
   load (a deploy, a dropped network) only the pane shows `invoiceInboxReviewViewerFailed` and a
   "Reintentar" button (`invoice-inbox-review-viewer-retry`); the form, lines, totals and confirm keep
-  working. Retry remounts the boundary and creates a fresh `React.lazy` (a rejected one is cached).
+  working. Retry remounts the boundary and creates a fresh lazy component (a rejected one is cached). The viewer is created with `lazyWithPreloadRecovery`, so a chunk import that resolves `undefined` during the one-per-session preload reload keeps the loading state instead of throwing.
   A file that cannot be opened as a PDF (ETP-6843, QA CP-16: a corrupt or renamed file) no longer shows pdf.js's raw English message
   ("Invalid PDF structure.") under the invoice heading: the shared `PdfViewer` takes an optional `errorMessage` prop (the heading;
   omitted, it keeps `invoicePdfError` for every other consumer) and the inbox passes `invoiceInboxReviewViewerPdfError` ("No se pudo

@@ -1,4 +1,5 @@
-import { Suspense, lazy, useCallback, useMemo, useState } from 'react';
+import { Suspense, useCallback, useMemo, useState } from 'react';
+import { lazyWithPreloadRecovery } from '@/lib/lazyWithPreloadRecovery.js';
 import './remittance-lines.css';
 import { ClockIcon, DownloadSimpleIcon } from '@phosphor-icons/react';
 import { toast, useNotificationStyle } from '@/lib/notify.jsx';
@@ -29,7 +30,7 @@ import { RecordPreviewContext } from '@/components/contract-ui/RecordPreviewCont
 import { parseInvoicePreviewTarget } from '@/components/contract-ui/invoicePreviewTarget.js';
 
 // Loaded when the first preview opens: the drawer brings the PDF viewer, which the list and the form never need.
-const InvoicePreviewDrawer = lazy(() => import('@/components/contract-ui/InvoicePreviewDrawer.jsx'));
+const InvoicePreviewDrawer = lazyWithPreloadRecovery(() => import('@/components/contract-ui/InvoicePreviewDrawer.jsx'));
 
 /**
  * Classic "Remittance" AD window (module org.openbravo.module.remittance): the page's access

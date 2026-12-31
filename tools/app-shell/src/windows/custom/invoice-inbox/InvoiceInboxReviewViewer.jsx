@@ -1,4 +1,5 @@
-import { Component, lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { Component, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazyWithPreloadRecovery } from '@/lib/lazyWithPreloadRecovery.js';
 import {
   DownloadSimpleIcon,
   FileTextIcon,
@@ -19,9 +20,9 @@ const loadPdfViewer = () => import('@/windows/custom/shared/PdfViewer.jsx');
  * `React.lazy` caches a rejected import for good, so a retry needs a NEW lazy component. Each
  * attempt number gets its own (attempt 0 is the module-level one), kept in a small map.
  */
-const lazyByAttempt = new Map([[0, lazy(loadPdfViewer)]]);
+const lazyByAttempt = new Map([[0, lazyWithPreloadRecovery(loadPdfViewer)]]);
 function lazyPdfViewerFor(attempt) {
-  if (!lazyByAttempt.has(attempt)) lazyByAttempt.set(attempt, lazy(loadPdfViewer));
+  if (!lazyByAttempt.has(attempt)) lazyByAttempt.set(attempt, lazyWithPreloadRecovery(loadPdfViewer));
   return lazyByAttempt.get(attempt);
 }
 

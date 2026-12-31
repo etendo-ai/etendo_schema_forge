@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useEffect, useCallback, useRef, lazy, Suspense } from 'react';
+import React, { useState, useMemo, useEffect, useCallback, useRef, Suspense } from 'react';
+import { lazyWithPreloadRecovery } from '@/lib/lazyWithPreloadRecovery.js';
 import { useChromelessEmbed } from '@/lib/embeddedWindow.js';
 import { ProcessParamDialog } from './ProcessParamDialog';
 import RecordUnavailable from './RecordUnavailable.jsx';
@@ -47,7 +48,6 @@ import {
   resolveSnapshotIdentifiers,
 } from '@/lib/lineFieldChange.js';
 import { getCatalogOptions } from '@/lib/selectorCatalog.js';
-
 import { useRegisterWindowContext } from '@/components/CurrentWindowContext';
 import { matchOcrDocType } from '@/components/copilot/ocr/ocrDocTypes';
 import { isDeleteVisibleForRecord } from '@/utils/recordActions.js';
@@ -58,7 +58,7 @@ import { resolveStatusPill } from '@/lib/postedStatus.js';
 import { useCapabilitiesSafe } from '@/hooks/useCapabilitiesSafe.js';
 import DocumentStatusPill from './DocumentStatusPill.jsx';
 
-const LazyOcrInlineUploader = lazy(() => import('@/components/copilot/ocr/OcrInlineUploader.jsx'));
+const LazyOcrInlineUploader = lazyWithPreloadRecovery(() => import('@/components/copilot/ocr/OcrInlineUploader.jsx'));
 
 import DocumentPrintDrawer from './DocumentPrintDrawer.jsx';
 import { toast } from '@/lib/notify.jsx';
