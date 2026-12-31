@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { safeGetItem, safeSetItem, safeRemoveItem } from '@/lib/safeStorage.js';
 
 /**
  * "Play Store" easter-egg lock.
@@ -29,11 +30,7 @@ const RESET_MS = 3000;
 
 function readFromStorage() {
   if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(STORAGE_KEY) === '1';
-  } catch {
-    return false;
-  }
+  return safeGetItem(STORAGE_KEY) === '1';
 }
 
 let cached = readFromStorage();
@@ -42,9 +39,9 @@ function write(next) {
   if (cached === next) return;
   cached = next;
   if (next) {
-    window.localStorage.setItem(STORAGE_KEY, '1');
+    safeSetItem(STORAGE_KEY, '1');
   } else {
-    window.localStorage.removeItem(STORAGE_KEY);
+    safeRemoveItem(STORAGE_KEY);
   }
   window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
 }

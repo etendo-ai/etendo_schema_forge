@@ -42,3 +42,9 @@ Save errors (`handleSaveErrorResponse`, the save network catch, add-line refusal
 Full reference: `docs/ui-customization.md` (inline edit → "The same reopen contract…").
 
 
+
+## Browser Storage (localStorage)
+
+Some WebViews, restricted modes and non-window contexts have no `localStorage` (a bare reference throws `ReferenceError`) or throw `SecurityError` on access. In app-shell, read and write it only through `@/lib/safeStorage.js` (`safeGetItem`, `safeSetItem`, `safeRemoveItem`, `safeGetJSON`, `safeSetJSON`), never the bare identifier. Storage is optional: the feature must work with its default when it is missing, and a write must never block what follows it (e.g. `logout()`). `sessionStorage` and functions that receive an injected `storage` are out of scope.
+
+follow-up: Migrate remaining guarded localStorage sites in app-shell and add a guardrail

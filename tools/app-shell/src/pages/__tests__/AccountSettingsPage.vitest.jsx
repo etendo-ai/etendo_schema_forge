@@ -1,5 +1,6 @@
 // @covers tools/app-shell/src/pages/AccountSettingsPage.jsx
 
+import { installMemoryLocalStorage } from '@/test/localStorage.js';
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 
@@ -279,6 +280,20 @@ describe('AccountSettingsPage', () => {
       expect(localStorage.getItem('sf_onboarding_initial_view')).toBe('login');
     });
 
+    it('still signs the user out when localStorage is absent', async () => {
+      const user = userEvent.setup();
+      fetchAccount.mockRejectedValue(httpError(401));
+      render(<AccountSettingsPage />);
+      const button = await screen.findByTestId('account-settings-sign-in-again');
+      Object.defineProperty(globalThis, 'localStorage', { value: undefined, configurable: true, writable: true });
+      try {
+        await user.click(button);
+        expect(logout).toHaveBeenCalledTimes(1);
+      } finally {
+        installMemoryLocalStorage();
+      }
+    });
+
     it('does not sign the user out on its own', async () => {
       fetchAccount.mockRejectedValue(httpError(401));
 
@@ -550,6 +565,20 @@ describe('AccountSettingsPage', () => {
       await user.click(screen.getByTestId('change-password-success'));
 
       expect(logout).toHaveBeenCalledTimes(1);
+    });
+
+    it('still signs the user out after a password change when localStorage is absent', async () => {
+      const user = userEvent.setup();
+      render(<AccountSettingsPage />);
+      await user.click(await screen.findByTestId('auth-method-change-password'));
+      const success = screen.getByTestId('change-password-success');
+      Object.defineProperty(globalThis, 'localStorage', { value: undefined, configurable: true, writable: true });
+      try {
+        await user.click(success);
+        expect(logout).toHaveBeenCalledTimes(1);
+      } finally {
+        installMemoryLocalStorage();
+      }
     });
 
     it('leaves the onboarding screen pointed at login with the password-changed notice', async () => {

@@ -12,6 +12,7 @@ import {
 import { formatTrendPct, trendDirection } from '@/lib/dashboardTrendPct.js';
 import { parseCalendarDate } from '@/lib/dateOnly.js';
 import { resolveRangeCopySuffix, RANGE_COPY_SUFFIX } from '@/lib/dashboardRangeCopy.js';
+import { safeGetItem, safeSetItem } from '@/lib/safeStorage.js';
 
 const CHART_W = 869;
 const CHART_H = 196;
@@ -158,7 +159,7 @@ export function FinancialTrendChart({
   const navigate = useNavigate();
   const { locale } = useLocaleSwitch();
   const numberLocale = localeFromUi(locale);
-  const [chartType, setChartType] = useState(() => localStorage.getItem('dashboard_chart_type') || 'line');
+  const [chartType, setChartType] = useState(() => safeGetItem('dashboard_chart_type') || 'line');
   const [tooltip, setTooltip] = useState(null);
   const svgWrapperRef = useRef(null);
   const [chartW, setChartW] = useState(CHART_W);
@@ -206,7 +207,7 @@ export function FinancialTrendChart({
 
   const switchChartType = (type) => {
     setChartType(type);
-    localStorage.setItem('dashboard_chart_type', type);
+    safeSetItem('dashboard_chart_type', type);
   };
 
   const normalizedExpenses = values.map((_, idx) => {

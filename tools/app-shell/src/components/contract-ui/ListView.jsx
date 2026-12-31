@@ -69,6 +69,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu.jsx';
+import { safeGetItem, safeSetItem } from '@/lib/safeStorage.js';
 
 // Keyboard focus ring for the split "New" group segments: the design-system focus
 // token, offset from the dark button so it stays visible (focus-visible only).
@@ -1408,12 +1409,12 @@ export function ListView({
   const printHidden = listViewOptions?.hidePrint ?? hidePrint;
   const showToolbarPrint = isToolbarPrintShown(printHidden, selectedRows);
   const [viewMode, setViewMode] = useState(() =>
-    localStorage.getItem(`viewMode:${entity}`) || 'list'
+    safeGetItem(`viewMode:${entity}`) || 'list'
   );
 
   const handleViewMode = (mode) => {
     setViewMode(mode);
-    localStorage.setItem(`viewMode:${entity}`, mode);
+    safeSetItem(`viewMode:${entity}`, mode);
   };
 
 

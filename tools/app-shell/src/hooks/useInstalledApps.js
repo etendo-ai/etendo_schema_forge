@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react';
+import { safeGetItem, safeSetItem } from '@/lib/safeStorage.js';
 
 /**
  * Mock installed-apps store.
@@ -20,7 +21,7 @@ const CHANGE_EVENT = 'etendo:installed-apps-changed';
 function readFromStorage() {
   if (typeof window === 'undefined') return [];
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY);
+    const raw = safeGetItem(STORAGE_KEY);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed) ? parsed : [];
@@ -67,7 +68,7 @@ function writeList(list) {
   const deduped = Array.from(new Set(list));
   cachedSnapshot = deduped;
   cachedSerialized = JSON.stringify(deduped);
-  window.localStorage.setItem(STORAGE_KEY, cachedSerialized);
+  safeSetItem(STORAGE_KEY, cachedSerialized);
   window.dispatchEvent(new CustomEvent(CHANGE_EVENT));
 }
 

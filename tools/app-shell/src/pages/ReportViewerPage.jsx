@@ -45,6 +45,7 @@ import DynamicReportBadge, { DYNAMIC_REPORT_CARD_CLASS } from '@/components/repo
 import { reportDocumentUrl } from '@/components/reports/reportDocumentUrl.js';
 import { buildReportFilename } from '@/components/reports/reportFilename.js';
 import { PopupMultiSelector, ETENDO_BASE } from '@/components/reports/PopupMultiSelector.jsx';
+import { safeGetItem, safeSetItem } from '@/lib/safeStorage.js';
 export { PopupMultiSelector };
 
 export { buildReportFilename };
@@ -1854,10 +1855,10 @@ function ReportList({ reports, loading, searchQuery, setSearchQuery, categoryFil
   // (`viewMode:<entity>` in localStorage). Gallery (the existing card grid)
   // stays the default — this only ADDS the list option, never changes what a
   // returning user without a stored preference sees.
-  const [viewMode, setViewMode] = useState(() => localStorage.getItem('viewMode:report-catalog') || 'gallery');
+  const [viewMode, setViewMode] = useState(() => safeGetItem('viewMode:report-catalog') || 'gallery');
   const handleViewMode = (mode) => {
     setViewMode(mode);
-    localStorage.setItem('viewMode:report-catalog', mode);
+    safeSetItem('viewMode:report-catalog', mode);
   };
 
   const categoryBreadcrumb = categoryFilter && CATEGORY_LABELS[categoryFilter]

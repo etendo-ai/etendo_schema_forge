@@ -1,15 +1,12 @@
 import { createContext, useCallback, useContext, useMemo, useState } from 'react';
+import { safeGetItem, safeSetItem } from '@/lib/safeStorage.js';
 
 const SidebarContext = createContext(null);
 
 const STORAGE_KEY = 'sidebar-expanded';
 
 function readInitialExpanded() {
-  try {
-    return localStorage.getItem(STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
+  return safeGetItem(STORAGE_KEY) === 'true';
 }
 
 export function SidebarProvider({ children }) {
@@ -18,7 +15,7 @@ export function SidebarProvider({ children }) {
   const toggle = useCallback(() => {
     setExpanded((prev) => {
       const next = !prev;
-      try { localStorage.setItem(STORAGE_KEY, String(next)); } catch {}
+      safeSetItem(STORAGE_KEY, String(next));
       return next;
     });
   }, []);

@@ -7,6 +7,7 @@
 // jsdom does no layout: the real column count per viewport / rail state is guarded by
 // e2e/tests/flows/platform/gallery-min-width.mocked.spec.js.
 
+import { installMemoryLocalStorage } from '@/test/localStorage.js';
 import { render, screen, waitFor, within, fireEvent } from '@testing-library/react';
 import { mockFullReportAccess } from './reportViewerTestHelpers.js';
 
@@ -146,6 +147,18 @@ describe('ReportViewerPage — report gallery grid (ETP-5516)', () => {
     render(<ReportViewerPage />);
     await waitFor(() => expect(screen.getByText('noResults')).toBeInTheDocument());
     expect(screen.queryByTestId('gallery-grid')).not.toBeInTheDocument();
+  });
+
+  it('shows the gallery default when localStorage is absent', async () => {
+    Object.defineProperty(globalThis, 'localStorage', { value: undefined, configurable: true, writable: true });
+    try {
+      await renderCatalog(SALES_REPORTS);
+      expect(screen.getByTestId('gallery-grid')).toBeInTheDocument();
+      fireEvent.click(within(screen.getByTestId('view-toggle')).getAllByRole('button')[0]);
+      expect(screen.queryByTestId('gallery-grid')).not.toBeInTheDocument();
+    } finally {
+      installMemoryLocalStorage();
+    }
   });
 
   it('renders no gallery-grid in list view mode', async () => {

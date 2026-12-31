@@ -43,6 +43,7 @@ import { firstChargeSummary, planFromDeepLink, yearlySavedMonths } from '@/lib/u
 import {
   PLAN_SOURCES, trackPaymentCompleted, trackPlanSelected, trackPlansViewed, trackSalesContact,
 } from '@/lib/upgrade/upgradeTracking.js';
+import { safeSetItem } from '@/lib/safeStorage.js';
 
 /** Backend step name to i18n key. */
 const STEP_LABELS = {
@@ -1080,7 +1081,7 @@ export default function UpgradePage() {
   const selectedPlan = plans.find(plan => plan.planKey === selectedPlanKey) || null;
   // Same exit as AccountSettings' expired session: land on the login view, not the account picker.
   const handleSignInAgain = () => {
-    localStorage.setItem('sf_onboarding_initial_view', 'login');
+    safeSetItem('sf_onboarding_initial_view', 'login');
     logout();
   };
   const goToCheckoutStep = step => {

@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react';
+import { safeGetItem, safeSetItem } from '@/lib/safeStorage.js';
 
 // Single global UI preference (not per product): is the product side panel collapsed to its strip
 // (ETP-5908 RF-16). Storage can be unavailable or blocked, so every access is guarded and the
@@ -6,17 +7,11 @@ import { useCallback, useState } from 'react';
 export const SIDEBAR_COLLAPSED_KEY = 'etendo.product.sidebar.collapsed';
 
 function readCollapsed() {
-  try {
-    return localStorage.getItem(SIDEBAR_COLLAPSED_KEY) === 'true';
-  } catch {
-    return false;
-  }
+  return safeGetItem(SIDEBAR_COLLAPSED_KEY) === 'true';
 }
 
 function writeCollapsed(value) {
-  try {
-    localStorage.setItem(SIDEBAR_COLLAPSED_KEY, String(value));
-  } catch { /* storage unavailable: keep the in-memory state only */ }
+  safeSetItem(SIDEBAR_COLLAPSED_KEY, String(value));
 }
 
 export function useSidebarCollapsed() {

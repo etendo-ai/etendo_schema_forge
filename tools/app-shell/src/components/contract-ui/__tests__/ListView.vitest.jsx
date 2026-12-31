@@ -1,5 +1,6 @@
 // @covers tools/app-shell/src/components/contract-ui/ListView.jsx
-import { render, screen, fireEvent, act } from '@testing-library/react';
+import { installMemoryLocalStorage } from '@/test/localStorage.js';
+import { render, screen, fireEvent, act, within } from '@testing-library/react';
 import { PrinterIcon } from '@phosphor-icons/react';
 import { findIcon } from '@/test/iconGlyph.js';
 import userEvent from '@testing-library/user-event';
@@ -342,6 +343,19 @@ describe('ListView', () => {
       await user.keyboard('{Escape}');
       await user.click(screen.getByTestId('grid-view-save'));
       expect(gridViewTestState.save).toHaveBeenCalledTimes(1);
+    });
+
+    it('mounts on the list default and switches view mode without localStorage', () => {
+      Object.defineProperty(globalThis, 'localStorage', { value: undefined, configurable: true, writable: true });
+      try {
+        render(<ListView {...defaultProps} Table={CapturingMockTable} initialColumns={gridColumns}
+          galleryRenderer={() => <div data-testid="no-storage-gallery" />} />);
+        expect(screen.getByTestId('mock-table')).toBeInTheDocument();
+        fireEvent.click(within(screen.getByTestId('view-toggle')).getAllByRole('button')[1]);
+        expect(screen.getByTestId('no-storage-gallery')).toBeInTheDocument();
+      } finally {
+        installMemoryLocalStorage();
+      }
     });
 
     it('hides fallback controls for a gallery renderer and restores them when only the table renders', () => {
